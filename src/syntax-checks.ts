@@ -2,16 +2,23 @@ import type {
   Loc,
   Pos
 } from 'obsidian';
+import type { Document } from 'yaml';
 
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
-import { parseDocument } from 'yaml';
+import {
+  isSeq,
+  parseDocument,
+  visit
+} from 'yaml';
 
 /**
-An insertion that repairs a syntax issue, applied to the text the issue was found in.
+An edit that repairs a syntax issue, applied to the text the issue was found in: the `length` characters at `offset`
+(none for a plain insertion) are replaced with `insert`.
 */
 export interface SyntaxFix {
   readonly insert: string;
   readonly label: string;
+  readonly length: number;
   readonly offset: number;
 }
 
@@ -36,6 +43,7 @@ export type SyntaxIssueCode =
   | 'unclosed-code-span'
   | 'unclosed-comment'
   | 'unclosed-link-destination'
+  | 'unquoted-frontmatter-link'
   | 'unterminated-quote';
 
 interface Fence extends Range {
@@ -71,6 +79,14 @@ const FENCE_PATTERN = /^ {0,3}(?<marker>`{3,}|~{3,})/u;
 const KEY_LINE_PATTERN = /^[ \t]*[^\s#"'-][^#]*?:(?:[ \t]|$)/u;
 const LIST_LINE_PATTERN = /^[ \t]*-[ \t]+\S/u;
 const QUOTE_OPENER_PATTERN = /^(?<prefix>[ \t]*(?:-[ \t]+)*(?:[^\s#"'-][^#]*?:[ \t]+)?)(?<quote>["'])/u;
+const UNQUOTED_LINK_PATTERN = /^\[\[(?<target>[^[\]\r\n"\\]+)\]\]$/u;
+
+/**
+Applies a syntax fix to the text it was computed from.
+*/
+export function applySyntaxFix(content: string, fix: SyntaxFix): string {
+  return content.slice(0, fix.offset) + fix.insert + content.slice(fix.offset + fix.length);
+}
 
 /**
 Checks the frontmatter and the Markdown body of one note, in source order.
@@ -119,6 +135,7 @@ function createUnclosedFenceIssue(content: string, fence: Fence, locate: (offset
     fix: {
       insert: hasTrailingNewline ? `${fence.marker}${newline}` : `${newline}${fence.marker}`,
       label: `Close the code block with ${fence.marker} at the end of the note`,
+      length: 0,
       offset: content.length
     },
     message: `The code block opened with ${fence.marker} is never closed, so the rest of the note is code and its links and headings are ignored.`,
@@ -278,9 +295,10 @@ function findFrontmatterIssues(content: string, lines: readonly Line[], locate: 
   const yamlText = content.slice(first.start, last.end);
   // Obsidian parses frontmatter with the same `yaml` package and its default unique keys, so a repeated key rejects the
   // whole block: no property applies and the Properties panel shows "Invalid properties" (verified live on 1.15.1).
-  const error = parseDocument(yamlText, { prettyErrors: false }).errors[0];
+  const document = parseDocument(yamlText, { prettyErrors: false });
+  const error = document.errors[0];
   if (!error) {
-    return [];
+    return findUnquotedLinks(document, yamlText, first.start, locate);
   }
   const start = first.start + Math.min(error.pos[0], yamlText.length);
   // Keep the range at least one character wide where the text allows, so the editor can underline it.
@@ -300,6 +318,41 @@ function findFrontmatterIssues(content: string, lines: readonly Line[], locate: 
     message: `The frontmatter does not parse, so none of its properties apply: ${error.message.split('\n', 1).join('')}`,
     position: { end: locate(end), start: locate(start) }
   }];
+}
+
+/**
+Reports a frontmatter value written as a bare wikilink, such as `related: [[Note]]`. YAML reads the brackets as a flow
+list holding a flow list, so the property holds the nested list `[["Note"]]` rather than a link, and the note silently
+stops linking. The fix wraps the link in double quotes. The parsed document is walked, rather than the lines, so a
+link inside a block scalar or a quoted string is never reported; a link holding `"` or `\` is left alone, because
+quoting it would need escapes.
+
+The idea and the shapes it accepts (a value or a list item that is exactly one wikilink) come from
+`Frontmatter Link Repair` (https://github.com/theluckystrike/frontmatter-link-repair, MIT), which quotes such links in
+bulk; its line scanner is not copied.
+*/
+function findUnquotedLinks(document: Document, yamlText: string, base: number, locate: (offset: number) => Loc): SyntaxIssue[] {
+  const issues: SyntaxIssue[] = [];
+  visit(document, {
+    Seq(key, node) {
+      const inner = node.items[0];
+      const isLinkShape = key !== 'key' && node.flow && node.items.length === 1 && isSeq(inner) && inner.flow;
+      // A parsed node always carries its source range.
+      const [start, end] = ensureNonNullable(node.range);
+      const text = yamlText.slice(start, end);
+      const target = isLinkShape ? UNQUOTED_LINK_PATTERN.exec(text)?.groups?.['target'] : undefined;
+      // The inner list of a match holds one scalar, so it can never match again and its children need no skipping.
+      if (target !== undefined) {
+        issues.push({
+          code: 'unquoted-frontmatter-link',
+          fix: { insert: `"${text}"`, label: `Quote ${text}`, length: text.length, offset: base + start },
+          message: `The value ${text} is not quoted, so YAML reads it as a nested list and the property does not link to ${target}.`,
+          position: { end: locate(base + end), start: locate(base + start) }
+        });
+      }
+    }
+  });
+  return issues;
 }
 
 function findUnterminatedQuotes(lines: readonly Line[], locate: (offset: number) => Loc): SyntaxIssue[] {
@@ -327,7 +380,7 @@ function findUnterminatedQuotes(lines: readonly Line[], locate: (offset: number)
       const lineNumber = locate(line.start).line + 1;
       issues.push({
         code: 'unterminated-quote',
-        fix: { insert: quote, label: `Close the quote at the end of line ${String(lineNumber)}`, offset: line.start + line.text.trimEnd().length },
+        fix: { insert: quote, label: `Close the quote at the end of line ${String(lineNumber)}`, length: 0, offset: line.start + line.text.trimEnd().length },
         message: `The quoted value is not closed on its line, so it swallows ${String(swallowed)} property line(s) after it.`,
         position: { end: locate(line.end), start: locate(line.start + prefix.length) }
       });

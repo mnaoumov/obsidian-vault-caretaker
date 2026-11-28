@@ -1,3 +1,4 @@
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import {
   describe,
   expect,
@@ -5,6 +6,7 @@ import {
 } from 'vitest';
 
 import {
+  applySyntaxFix,
   findSyntaxIssues,
   isWarningSyntaxIssue
 } from './syntax-checks.ts';
@@ -14,12 +16,51 @@ function applyFix(content: string): string {
   if (!fix) {
     throw new Error('No fix');
   }
-  return content.slice(0, fix.offset) + fix.insert + content.slice(fix.offset);
+  return applySyntaxFix(content, fix);
 }
 
 function codes(content: string): string[] {
   return findSyntaxIssues(content).map((issue) => issue.code);
 }
+
+describe('unquoted frontmatter links', () => {
+  it('reports a bare wikilink value and quotes it', () => {
+    const content = '---\nrelated: [[Note]]\n---\nBody\n';
+    const [issue] = findSyntaxIssues(content);
+    expect(issue?.code).toBe('unquoted-frontmatter-link');
+    expect(issue?.position.start).toEqual({ col: 9, line: 1, offset: 13 });
+    expect(issue?.position.end.offset).toBe(21);
+    expect(issue?.message).toContain('does not link to Note');
+    expect(issue?.fix?.label).toBe('Quote [[Note]]');
+    const fixed = applyFix(content);
+    expect(fixed).toBe('---\nrelated: "[[Note]]"\n---\nBody\n');
+    expect(findSyntaxIssues(fixed)).toEqual([]);
+  });
+
+  it('reports each bare wikilink list item, keeping aliases, headings and CRLF', () => {
+    const content = '---\r\nup:\r\n  - [[A|Alias]]\r\n  - "[[B]]"\r\n  - [[C#Part]]\r\n---\r\n';
+    const issues = findSyntaxIssues(content);
+    expect(issues.map((issue) => issue.fix?.insert)).toEqual(['"[[A|Alias]]"', '"[[C#Part]]"']);
+    let fixed = content;
+    for (const issue of [...issues].reverse()) {
+      fixed = applySyntaxFix(fixed, ensureNonNullable(issue.fix));
+    }
+    expect(fixed).toBe('---\r\nup:\r\n  - "[[A|Alias]]"\r\n  - "[[B]]"\r\n  - "[[C#Part]]"\r\n---\r\n');
+  });
+
+  it('reports a bare wikilink inside a flow list and a nested mapping', () => {
+    expect(findSyntaxIssues('---\na: [[[X]], "[[Y]]"]\nb:\n  c: [[Z]]\n---\n').map((issue) => issue.fix?.insert)).toEqual(['"[[X]]"', '"[[Z]]"']);
+  });
+
+  it('leaves quoted links, block scalars, real nested lists and links that need escapes alone', () => {
+    expect(codes('---\na: "[[X]]"\nb: \'[[Y]]\'\nc: |\n  [[Z]]\nd: [[1, 2], [3]]\ne: [[x "y"]]\nf: [[a]] # c\n---\n')).toEqual(['unquoted-frontmatter-link']);
+    expect(codes('---\nf: [[a], [b]]\ng: []\n---\n')).toEqual([]);
+  });
+
+  it('defers to a parse error', () => {
+    expect(codes('---\na: [[X]]\na: [[Y]]\n---\n')).toEqual(['duplicate-frontmatter-key']);
+  });
+});
 
 describe('findSyntaxIssues', () => {
   it('accepts a clean note', () => {
