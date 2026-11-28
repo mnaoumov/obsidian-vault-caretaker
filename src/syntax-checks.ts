@@ -337,7 +337,8 @@ function findUnquotedLinks(document: Document, yamlText: string, base: number, l
     Seq(key, node) {
       const inner = node.items[0];
       const isLinkShape = key !== 'key' && node.flow && node.items.length === 1 && isSeq(inner) && inner.flow;
-      const [start, end] = node.range ?? [0, 0];
+      // A parsed node always carries its source range.
+      const [start, end] = ensureNonNullable(node.range);
       const text = yamlText.slice(start, end);
       const target = isLinkShape ? UNQUOTED_LINK_PATTERN.exec(text)?.groups?.['target'] : undefined;
       // The inner list of a match holds one scalar, so it can never match again and its children need no skipping.
