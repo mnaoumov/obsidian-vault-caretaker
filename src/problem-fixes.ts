@@ -64,7 +64,10 @@ import {
   MissingTargetClassifier
 } from './missing-targets.ts';
 import { removeReference } from './remove-reference.ts';
-import { findSyntaxIssues } from './syntax-checks.ts';
+import {
+  applySyntaxFix,
+  findSyntaxIssues
+} from './syntax-checks.ts';
 
 const BLOCK_PREFIX_LENGTH = 2;
 const BLOCK_PREVIEW_LENGTH = 60;
@@ -472,7 +475,7 @@ export class ProblemFixes {
         if (before === null || !current) {
           throw new Error('The note changed since the problem was found. Open quick fixes again.');
         }
-        await this.commit([{ after: before.slice(0, fix.offset) + fix.insert + before.slice(fix.offset), before, path }]);
+        await this.commit([{ after: applySyntaxFix(before, fix), before, path }]);
       }
     }];
   }
@@ -661,7 +664,7 @@ function applySyntaxFixes(content: string, intents: readonly SyntaxIntent[], app
     if (!fix) {
       continue;
     }
-    result = result.slice(0, fix.offset) + fix.insert + result.slice(fix.offset);
+    result = applySyntaxFix(result, fix);
     applied.add(intent);
   }
   return result;

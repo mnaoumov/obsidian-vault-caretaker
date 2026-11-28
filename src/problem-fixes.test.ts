@@ -307,6 +307,19 @@ describe('Fix all unambiguous', () => {
     expect(await app.vault.read(source)).toBe(content);
   });
 
+  it('quotes every bare frontmatter wikilink of a note as one edit with one undo', async () => {
+    const content = '---\nup: [[A]]\nrelated:\n  - [[B|Alias]]\n---\n[[Missing]]\n';
+    const { app, notify, service, source } = await fixture(content);
+    const problems = findSyntaxIssues(content).map((issue) => ({ ...syntaxProblem(source.path, content), message: issue.message, syntax: issue }));
+    const plan = await service.planUnambiguousFixes(problems);
+    expect(plan.fixes.map((fix) => fix.label)).toEqual(['Quote [[A]]', 'Quote [[B|Alias]]']);
+    expect(plan.edits).toHaveLength(1);
+    await service.applyPlan(plan);
+    expect(await app.vault.read(source)).toBe('---\nup: "[[A]]"\nrelated:\n  - "[[B|Alias]]"\n---\n[[Missing]]\n');
+    await ensureNonNullable(notify.mock.calls[0])[1]();
+    expect(await app.vault.read(source)).toBe(content);
+  });
+
   it('leaves links with several candidates, only a near-miss name, or no candidate', async () => {
     const { app, caches, engine, notify, service, source } = await fixture('[[Missing|A]] [[Planned]] [[Projet]]');
     const renamed = await app.vault.create('Renamed.md', '');
