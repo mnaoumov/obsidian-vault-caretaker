@@ -109,7 +109,14 @@ async function settle(): Promise<void> {
   });
 }
 
-describe('Editor fix command', () => {
+/**
+ * Every test here loads the whole plugin (`fixture` runs `onload`, which builds the link engine and every
+ * component) before its first assertion. That costs well under a second on an idle machine, but on a loaded one
+ * (several suites on two processors) it alone can pass Vitest's 5 s default, though no assertion is slow.
+ */
+const PLUGIN_LOAD_TIMEOUT_IN_MILLISECONDS = 60_000;
+
+describe('Editor fix command', { timeout: PLUGIN_LOAD_TIMEOUT_IN_MILLISECONDS }, () => {
   it('checks availability, opens shared actions, applies them and reports load and action errors', async () => {
     const { command, editor, engine, fixes, menus, plugin, view } = await fixture();
     const action = vi.fn<() => Promise<void>>().mockResolvedValue();
