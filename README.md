@@ -183,4 +183,4 @@ Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing 
 
 ## License
 
-© [mnaoumov](https://github.com/mnaoumov/)
+© [Michael Naumov](https://github.com/mnaoumov/)
