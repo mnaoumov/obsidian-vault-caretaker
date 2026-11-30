@@ -37,7 +37,7 @@ import { AutoRepairComponent } from './auto-repair-component.ts';
 import { LinkEngine } from './link-engine.ts';
 
 vi.mock('obsidian', async (importOriginal) => ({
-  ...await importOriginal<typeof import('obsidian')>(),
+  ...(await importOriginal<typeof import('obsidian')>()),
   resolveSubpath: vi.fn()
 }));
 
@@ -340,7 +340,7 @@ describe('Automatic repairs', () => {
     component.observe(target.path, transaction);
     await app.vault.modify(target, '# Replacement\n');
     const cache = heading('Replacement');
-    caches.set(target.path, { headings: [...cache.headings ?? [], ...cache.headings ?? []] });
+    caches.set(target.path, { headings: [...(cache.headings ?? []), ...(cache.headings ?? [])] });
     app.metadataCache.trigger('resolved');
     await new Promise<void>((resolve) => {
       window.setTimeout(resolve, 0);

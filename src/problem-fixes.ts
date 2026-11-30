@@ -204,9 +204,9 @@ export class ProblemFixes {
     const fixes: ProblemFix[] = [];
     const target = row.targetPath && app.vault.getFileByPath(row.targetPath);
     if (target) {
-      fixes.push(...await this.getFragmentFixes(row, target, parsed.subpath));
+      fixes.push(...(await this.getFragmentFixes(row, target, parsed.subpath)));
     } else {
-      fixes.push(...await this.getFileFixes(problem, parsed.subpath));
+      fixes.push(...(await this.getFileFixes(problem, parsed.subpath)));
     }
     fixes.push({ label: 'Remove link, keep text', run: () => this.rewrite([row]) });
     return fixes;
@@ -252,7 +252,7 @@ export class ProblemFixes {
         fileProblems.push(problem);
       }
     }
-    intents.push(...await this.planMissingFileFixes(fileProblems));
+    intents.push(...(await this.planMissingFileFixes(fileProblems)));
     return this.buildPlan(intents);
   }
 

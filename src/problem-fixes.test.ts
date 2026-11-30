@@ -45,7 +45,7 @@ interface MockSubpath {
 }
 
 vi.mock('obsidian', async (importOriginal) => ({
-  ...await importOriginal<typeof import('obsidian')>(),
+  ...(await importOriginal<typeof import('obsidian')>()),
   resolveSubpath: (cache: CachedMetadata, subpath: string): MockSubpath | null => {
     const heading = cache.headings?.find((item) => `#${item.heading}` === subpath);
     return heading ? { start: heading.position.start, type: 'heading' } : null;

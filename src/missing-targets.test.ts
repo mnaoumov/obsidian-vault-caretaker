@@ -15,11 +15,17 @@ import {
   MissingTargetClassifier
 } from './missing-targets.ts';
 
-function problem(link: string, overrides: Partial<LinkProblem['row']> = {}, extra: Partial<LinkProblem> = {}): LinkProblem {
+interface ProblemOptions {
+  readonly extra?: Partial<LinkProblem>;
+  readonly row?: Partial<LinkProblem['row']>;
+}
+
+function problem(link: string, options: ProblemOptions = {}): LinkProblem {
+  const { extra = {}, row = {} } = options;
   return {
     cause: null,
     message: `Cannot resolve ${link}`,
-    row: { id: link, key: null, kind: 'link', link, position: null, sourcePath: 'Folder/Source.md', target: null, targetPath: null, ...overrides },
+    row: { id: link, key: null, kind: 'link', link, position: null, sourcePath: 'Folder/Source.md', target: null, targetPath: null, ...row },
     status: 'standing',
     ...extra
   };
@@ -38,9 +44,9 @@ describe('missing link targets', () => {
 
   it('takes only links to a missing file, not missing headings, findings or misplaced attachments', () => {
     expect(getMissingFilePath(problem('Note'))).toBe('Note.md');
-    expect(getMissingFilePath(problem('Note#Gone', { targetPath: 'Note.md' }))).toBeNull();
-    expect(getMissingFilePath(problem('Note', { kind: 'syntax' }))).toBeNull();
-    expect(getMissingFilePath(problem('Note', {}, { misplacedAttachment: { attachmentPath: 'a.png', properAttachmentFolderPath: '/' } }))).toBeNull();
+    expect(getMissingFilePath(problem('Note#Gone', { row: { targetPath: 'Note.md' } }))).toBeNull();
+    expect(getMissingFilePath(problem('Note', { row: { kind: 'syntax' } }))).toBeNull();
+    expect(getMissingFilePath(problem('Note', { extra: { misplacedAttachment: { attachmentPath: 'a.png', properAttachmentFolderPath: '/' } } }))).toBeNull();
   });
 
   it('tells a near miss from a planned note, and keeps its answers until the vault changes', async () => {
@@ -49,8 +55,8 @@ describe('missing link targets', () => {
     const classifier = new MissingTargetClassifier(app);
     const typo = problem('Meeting nots');
     const planned = problem('Someday project');
-    const heading = problem('Meeting notes#Gone', { targetPath: 'Meeting notes.md' });
-    const classes = classifier.classify([typo, planned, heading, problem('Meeting nots', { id: 'second' })]);
+    const heading = problem('Meeting notes#Gone', { row: { targetPath: 'Meeting notes.md' } });
+    const classes = classifier.classify([typo, planned, heading, problem('Meeting nots', { row: { id: 'second' } })]);
     expect(classes.get(typo)).toBe('near-miss');
     expect(classes.get(planned)).toBe('planned');
     expect(classes.has(heading)).toBe(false);
