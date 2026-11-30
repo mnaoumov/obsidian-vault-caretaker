@@ -9,11 +9,11 @@ caption: Open problems
 app.commands.executeCommandById('vault-problems:open-problems');
 ```
 
-Manual equivalent: run **`Vault Problems`: Open problems** from the command palette, or select its checklist ribbon icon.
+Manual equivalent: run `Vault Problems: Open problems` from the command palette, or select its checklist ribbon icon.
 
 The panel groups problems by note and shows their location, severity and cause. Click the broken heading link to select its source. Choose **Quick fixes** and select the replacement heading. The notice offers **Undo** for that repair. You can also create the missing heading, or remove the link while keeping its caption.
 
-In the editor, the same broken link has a wavy underline. Hover over it and press **Quick fixes**, or place the cursor inside it and run **`Vault Problems`: Quick fixes at cursor**. Both offer the panel's repairs and Undo. Underlines clear while your edits await fresh metadata. Frontmatter links appear in the panel because their metadata has no exact text range.
+In the editor, the same broken link has a wavy underline. Hover over it and press **Quick fixes**, or place the cursor inside it and run `Vault Problems: Quick fixes at cursor`. Both offer the panel's repairs and Undo. Underlines clear while your edits await fresh metadata. Frontmatter links appear in the panel because their metadata has no exact text range.
 
 For a missing block id, quick fixes list paragraphs on which to restore it. Choose the paragraph you meant. For a missing note, candidates explain their evidence; the plugin never silently selects among them. When several links share a renamed endpoint, a grouped action updates them together.
 
