@@ -54,7 +54,7 @@ describe('Automatic link repair', () => {
           const repaired = [await app.vault.read(source), await app.vault.read(other)];
           // An earlier suite's notice can still be showing its own Undo, so take the one this repair added.
           const repairNotice = [...document.querySelectorAll<HTMLElement>('.notice')].find((notice) => !earlierNotices.has(notice) && notice.textContent.includes('Updated links:'));
-          const undo = [...repairNotice?.querySelectorAll<HTMLButtonElement>('button') ?? []].find((button) => button.textContent === 'Undo');
+          const undo = [...(repairNotice?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((button) => button.textContent === 'Undo');
           if (!undo) {
             throw new Error('The repair notice has no Undo button.');
           }
