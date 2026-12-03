@@ -261,7 +261,6 @@ export class AutoRepairComponent extends ComponentEx {
     const { app } = this.params;
     const ready: RepairIntent[] = [];
     const groups = new Map<string, RepairIntent[]>();
-    // eslint-disable-next-line unicorn/prefer-group-by -- Map.groupBy exceeds the supported ES2022 mobile baseline.
     for (const intent of this.intents) {
       const key = JSON.stringify([intent.oldPath, intent.newPath, intent.expected]);
       const group = groups.get(key) ?? [];
