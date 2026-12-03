@@ -35,6 +35,8 @@ import {
 import type { LinkRow } from './link-model.ts';
 
 import {
+  countBlockIds,
+  detectBlockIdEdit,
   detectHeadingEdit,
   isSplitImePasteStart,
   matchCutPaste,
@@ -62,6 +64,19 @@ export interface RepairFileEdit {
   readonly path: string;
 }
 
+interface AutoRepairComponentRecordInPlaceEditParams {
+  /**
+  Links that resolved to the edited endpoint, used unless an earlier keystroke already captured them.
+  */
+  readonly captured: readonly LinkRow[];
+  readonly expected: string;
+  readonly inPlaceKey: string;
+  readonly newSubpath: string;
+  readonly offset: null | number;
+  readonly path: string;
+  readonly previous: readonly RepairIntent[];
+}
+
 interface CutEvidence {
   readonly path: string;
   readonly rows: readonly LinkRow[];
@@ -79,9 +94,17 @@ interface ImePasteEvidence {
 
 interface RepairIntent {
   readonly expected: string;
+  /**
+  Names the line edited in place, so consecutive keystrokes there continue one edit; nothing for a move.
+  */
+  readonly inPlaceKey: null | string;
   readonly newPath: string;
   readonly newSubpath: string;
-  readonly offset: number;
+  /**
+  Where the new endpoint must start, or nothing for a block id edit: a block starts anywhere before its id, so the id's
+  only occurrence identifies it instead.
+  */
+  readonly offset: null | number;
   readonly oldPath: string;
   readonly oldSubpath: string;
   readonly rows: readonly LinkRow[];
@@ -163,22 +186,33 @@ export class AutoRepairComponent extends ComponentEx {
     this.observePaste(path, transaction);
     const before = transaction.startState.doc.toString();
     const after = transaction.newDoc.toString();
-    const edit = detectHeadingEdit(before, after);
-    const previous = this.intents.filter((intent) => intent.oldPath === path && intent.newPath === path && intent.expected === before && intent.offset === edit?.offset);
+    const previous = this.intents.filter((intent) => intent.oldPath === path && intent.newPath === path && intent.expected === before);
     this.intents = this.intents.filter((intent) => intent.newPath !== path);
-    if (edit && (transaction.isUserEvent('input') || transaction.isUserEvent('delete'))) {
-      const file = this.params.app.vault.getFileByPath(path);
-      const cache = file && this.params.app.metadataCache.getFileCache(file);
-      const captured = previous.length > 0 ? previous.flatMap((intent) => intent.rows) : captureRows(rows, path, cache, 'heading', edit.offset);
-      for (const oldSubpath of new Set(captured.map((row) => ensureNonNullable(row.target).subpath))) {
-        this.intents.push({
+    if (transaction.isUserEvent('input') || transaction.isUserEvent('delete')) {
+      const headingEdit = detectHeadingEdit(before, after);
+      if (headingEdit) {
+        const file = this.params.app.vault.getFileByPath(path);
+        const cache = file && this.params.app.metadataCache.getFileCache(file);
+        this.recordInPlaceEdit({
+          captured: captureRows(rows, path, cache, 'heading', headingEdit.offset),
           expected: after,
-          newPath: path,
-          newSubpath: `#${edit.newName}`,
-          offset: edit.offset,
-          oldPath: path,
-          oldSubpath,
-          rows: captured.filter((row) => ensureNonNullable(row.target).subpath === oldSubpath)
+          inPlaceKey: `heading:${String(headingEdit.offset)}`,
+          newSubpath: `#${headingEdit.newName}`,
+          offset: headingEdit.offset,
+          path,
+          previous
+        });
+      }
+      const blockIdEdit = detectBlockIdEdit(before, after);
+      if (blockIdEdit) {
+        this.recordInPlaceEdit({
+          captured: countBlockIds(before, blockIdEdit.oldId) === 1 ? captureBlockRows(rows, path, blockIdEdit.oldId) : [],
+          expected: after,
+          inPlaceKey: `block:${String(blockIdEdit.offset)}`,
+          newSubpath: `#^${blockIdEdit.newId}`,
+          offset: null,
+          path,
+          previous
         });
       }
     }
@@ -283,7 +317,7 @@ export class AutoRepairComponent extends ComponentEx {
       for (const intent of group) {
         const resolved = resolveSubpath(cache, intent.newSubpath);
         const oldResolved = resolveSubpath(oldCache, intent.oldSubpath);
-        if (!oldResolved && resolved?.start.offset === intent.offset && countEndpoints(cache, intent.newSubpath, intent.expected) === 1) {
+        if (!oldResolved && resolved && (intent.offset === null || resolved.start.offset === intent.offset) && countEndpoints(cache, intent.newSubpath, intent.expected) === 1) {
           ready.push(intent);
         }
       }
@@ -340,6 +374,24 @@ export class AutoRepairComponent extends ComponentEx {
     return readSafe(this.params.app, file);
   }
 
+  private recordInPlaceEdit(params: AutoRepairComponentRecordInPlaceEditParams): void {
+    const { expected, inPlaceKey, newSubpath, offset, path } = params;
+    const previous = params.previous.filter((intent) => intent.inPlaceKey === inPlaceKey);
+    const captured = previous.length > 0 ? previous.flatMap((intent) => intent.rows) : params.captured;
+    for (const oldSubpath of new Set(captured.map((row) => ensureNonNullable(row.target).subpath))) {
+      this.intents.push({
+        expected,
+        inPlaceKey,
+        newPath: path,
+        newSubpath,
+        offset,
+        oldPath: path,
+        oldSubpath,
+        rows: captured.filter((row) => ensureNonNullable(row.target).subpath === oldSubpath)
+      });
+    }
+  }
+
   private async recordMove(cut: CutEvidence, path: string, paste: Transaction, from: number, to: number, length: number): Promise<void> {
     const cache = await parseMetadata(this.params.app, cut.transaction.startState.doc.toString());
     const endpoints = [
@@ -358,6 +410,7 @@ export class AutoRepairComponent extends ComponentEx {
       for (const oldSubpath of new Set(captured.map((row) => ensureNonNullable(row.target).subpath))) {
         this.intents.push({
           expected: paste.newDoc.toString(),
+          inPlaceKey: null,
           newPath: path,
           newSubpath: endpoint.subpath,
           offset: to + endpoint.offset - from,
@@ -505,18 +558,16 @@ export class AutoRepairComponent extends ComponentEx {
   }
 }
 
+function captureBlockRows(rows: readonly LinkRow[], path: string, id: string): readonly LinkRow[] {
+  return rows.filter((row) => row.target?.path === path && row.target.kind === 'block' && row.target.subpath.toLowerCase() === `#^${id.toLowerCase()}`);
+}
+
 function captureRows(rows: readonly LinkRow[], path: string, cache: CachedMetadata | null, kind: 'block' | 'heading', offset: number): readonly LinkRow[] {
   return cache ? rows.filter((row) => row.target?.path === path && row.target.kind === kind && resolveSubpath(cache, row.target.subpath)?.start.offset === offset) : [];
 }
 
 function countEndpoints(cache: CachedMetadata, subpath: string, content: string): number {
-  if (subpath.startsWith('#^')) {
-    // The block cache retains just one entry for a duplicated id. Count textual occurrences too;
-    // an id inside code can only make this conservative, never cause a wrong repair.
-    const id = subpath.slice('#^'.length);
-    return content.split('\n').filter((line) => line.trimEnd().endsWith(` ^${id}`) || line.trim() === `^${id}`).length;
-  }
-  return ensureNonNullable(cache.headings).filter((heading) => resolveSubpath({ ...cache, headings: [heading] }, subpath)?.type === 'heading').length;
+  return subpath.startsWith('#^') ? countBlockIds(content, subpath.slice('#^'.length)) : ensureNonNullable(cache.headings).filter((heading) => resolveSubpath({ ...cache, headings: [heading] }, subpath)?.type === 'heading').length;
 }
 
 function hasTouchedSource(operationPaths: readonly string[], rows: readonly LinkRow[]): boolean {

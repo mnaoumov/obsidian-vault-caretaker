@@ -9,6 +9,8 @@ import {
 } from 'vitest';
 
 import {
+  countBlockIds,
+  detectBlockIdEdit,
   detectHeadingEdit,
   isSplitImePasteStart,
   matchCutPaste,
@@ -21,6 +23,28 @@ describe('repair evidence', () => {
     expect(detectHeadingEdit('# Original\nBody\n', '# Replacement\nChanged\n')).toBeNull();
     expect(detectHeadingEdit('# Original\nBody\n', 'Body\n')).toBeNull();
     expect(detectHeadingEdit('# Original\n', '## Original\n')).toBeNull();
+  });
+
+  it('recognizes a block id edited at the end of a paragraph, under a table and while it is empty', () => {
+    expect(detectBlockIdEdit('Intro\n\nA block. ^abc123\n', 'Intro\n\nA block. ^xyz789\n')).toEqual({ newId: 'xyz789', offset: 7, oldId: 'abc123' });
+    expect(detectBlockIdEdit('| A |\n| - |\n\n^table\n', '| A |\n| - |\n\n^grid\n')).toEqual({ newId: 'grid', offset: 13, oldId: 'table' });
+    expect(detectBlockIdEdit('A block. ^abc\r\n', 'A block. ^\r\n')).toEqual({ newId: '', offset: 0, oldId: 'abc' });
+    expect(detectBlockIdEdit('- Item\t^\n', '- Item\t^x-1 \n')).toEqual({ newId: 'x-1', offset: 0, oldId: '' });
+  });
+
+  it('refuses a block id added, removed, left unchanged, or edited together with other text', () => {
+    expect(detectBlockIdEdit('A block. ^abc\n', 'A block.\n')).toBeNull();
+    expect(detectBlockIdEdit('A block.\n', 'A block. ^abc\n')).toBeNull();
+    expect(detectBlockIdEdit('A block. ^abc\n', 'A block. ^abc \n')).toBeNull();
+    expect(detectBlockIdEdit('A block. ^abc\n', 'Other. ^xyz\n')).toBeNull();
+    expect(detectBlockIdEdit('A ^abc\nB ^def\n', 'A ^xyz\nB ^uvw\n')).toBeNull();
+    expect(detectBlockIdEdit('A ^abc\n', 'A ^abc\n\n')).toBeNull();
+    expect(detectBlockIdEdit('Power 2^abc\n', 'Power 2^xyz\n')).toBeNull();
+    expect(detectBlockIdEdit('A ^abc\n', 'A ^abc.\n')).toBeNull();
+  });
+
+  it('counts block ids without regard to case', () => {
+    expect(countBlockIds('A ^abc\n^ABC\n2^abc\nB ^abcd\n', 'Abc')).toBe(2);
   });
 
   it('requires a real cut deletion followed by an identical paste insertion', () => {

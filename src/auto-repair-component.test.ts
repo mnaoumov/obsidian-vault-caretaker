@@ -60,6 +60,10 @@ beforeEach(() => {
   });
 });
 
+interface BlockFixture extends Fixture {
+  readonly setTarget: (this: void, text: string, id: null | string) => Promise<void>;
+}
+
 interface Fixture {
   readonly app: AppOriginal;
   readonly caches: Map<string, CachedMetadata>;
@@ -71,6 +75,37 @@ interface Fixture {
   readonly resourceLockComponent: ResourceLockComponent;
   readonly source: import('obsidian').TFile;
   readonly target: import('obsidian').TFile;
+}
+
+async function blockFixture(text: string): Promise<BlockFixture> {
+  const result = await fixture();
+  const { app, caches, engine, parsed, source, target } = result;
+  async function setTarget(newText: string, newId: null | string): Promise<void> {
+    await app.vault.modify(target, newText);
+    // Obsidian keys the cached blocks by the lowercase id, and a block starts before the line of its id.
+    caches.set(target.path, newId === null ? {} : { blocks: { [newId.toLowerCase()]: castTo({ id: newId, position: position(newText.length) }) } });
+  }
+  const id = 'alpha';
+  await setTarget(text, id);
+  const links = [`[[Target#^${id}|Label]]`, `[[Target#^${id.toUpperCase()}]]`, '[[Target]]'];
+  const sourceText = links.join('\n');
+  let offset = 0;
+  const sourceCache: CachedMetadata = {
+    links: links.map((original) => {
+      const link = { link: original.slice('[['.length, -']]'.length).replace(/\|.*/u, ''), original, position: position(offset + original.length, offset) };
+      offset += original.length + 1;
+      return link;
+    })
+  };
+  await app.vault.modify(source, sourceText);
+  caches.set(source.path, sourceCache);
+  parsed.set(sourceText, sourceCache);
+  vi.mocked(resolveSubpath).mockImplementation((cache, subpath) => {
+    const block = cache.blocks?.[subpath.slice('#^'.length).toLowerCase()];
+    return block ? { block, end: null, start: block.position.start, type: 'block' } : null;
+  });
+  engine.updateMany([{ kind: 'changed', path: target.path }, { kind: 'changed', path: source.path }]);
+  return { ...result, setTarget };
 }
 
 async function fixture(isEnabled = true): Promise<Fixture> {
@@ -97,6 +132,11 @@ async function fixture(isEnabled = true): Promise<Fixture> {
   });
   component.load();
   return { app, caches, component, engine, isEnabledMock, notify, parsed, resourceLockComponent, source, target };
+}
+
+function replaceText(state: EditorState, from: string, to: string, userEvent = 'input.type'): Transaction {
+  const index = state.doc.toString().lastIndexOf(from);
+  return state.update({ annotations: Transaction.userEvent.of(userEvent), changes: { from: index, insert: to, to: index + from.length } });
 }
 
 async function settle(): Promise<void> {
@@ -328,6 +368,76 @@ describe('Automatic repairs', () => {
     const undo = castTo<() => Promise<void>>(notify.mock.calls[0]?.[1]);
     await undo();
     expect(await app.vault.read(source)).toBe('[[Target#Original|Label]]\n');
+    component.unload();
+  });
+
+  it.each([
+    ['in a paragraph', 'Intro\nA block. ^alpha\n'],
+    ['under a table', '| A |\n| - |\n\n^alpha\n']
+  ])('repairs backlinks after a block id edit %s and restores them in one Undo', async (_name, text) => {
+    const { app, component, notify, setTarget, source, target } = await blockFixture(text);
+    const original = await app.vault.read(source);
+    component.observe(target.path, replaceText(EditorState.create({ doc: text }), '^alpha', '^bravo'));
+    await setTarget(text.replace('^alpha', '^bravo'), 'bravo');
+    app.metadataCache.trigger('resolved');
+    await vi.waitFor(() => {
+      expect(notify).toHaveBeenCalledOnce();
+    });
+    expect(await app.vault.read(source)).toBe('[[Target#^bravo|Label]]\n[[Target#^bravo]]\n[[Target]]');
+    await castTo<() => Promise<void>>(notify.mock.calls[0]?.[1])();
+    expect(await app.vault.read(source)).toBe(original);
+    component.unload();
+  });
+
+  it('keeps the backlinks of a block id while it is emptied and retyped, even if its cached position is stale', async () => {
+    const text = 'A block. ^alpha\n';
+    const { app, component, notify, setTarget, source, target } = await blockFixture(text);
+    const body = replaceText(EditorState.create({ doc: text }), 'A block', 'A longer block');
+    component.observe(target.path, body);
+    const emptied = replaceText(body.state, 'alpha', '', 'delete.backward');
+    component.observe(target.path, emptied);
+    await setTarget('A longer block. ^\n', null);
+    app.metadataCache.trigger('resolved');
+    await settle();
+    expect(notify).not.toHaveBeenCalled();
+    component.observe(target.path, replaceText(emptied.state, '^', '^Bravo'));
+    await setTarget('A longer block. ^Bravo\n', 'Bravo');
+    app.metadataCache.trigger('resolved');
+    await vi.waitFor(() => {
+      expect(notify).toHaveBeenCalledOnce();
+    });
+    expect(await app.vault.read(source)).toContain('[[Target#^Bravo|Label]]');
+    component.unload();
+  });
+
+  it.each([
+    ['the old id was already duplicated', 'One. ^ALPHA\n\nTwo. ^alpha\n', 'bravo'],
+    ['the new id already exists in another case', 'One. ^BRAVO\n\nTwo. ^alpha\n', 'bravo'],
+    ['only the case of the id changed', 'Two. ^alpha\n', 'Alpha']
+  ])('does not repair a block id edit when %s', async (_name, text, newId) => {
+    const { app, component, notify, setTarget, source, target } = await blockFixture(text);
+    const original = await app.vault.read(source);
+    component.observe(target.path, replaceText(EditorState.create({ doc: text }), '^alpha', `^${newId}`));
+    await setTarget(text.replace('^alpha', () => `^${newId}`), newId);
+    app.metadataCache.trigger('resolved');
+    await settle();
+    expect(notify).not.toHaveBeenCalled();
+    expect(await app.vault.read(source)).toBe(original);
+    component.unload();
+  });
+
+  it('drops a pending block id edit when the editor undoes it', async () => {
+    const text = 'A block. ^alpha\n';
+    const { app, component, notify, setTarget, source, target } = await blockFixture(text);
+    const original = await app.vault.read(source);
+    const edit = replaceText(EditorState.create({ doc: text }), '^alpha', '^bravo');
+    component.observe(target.path, edit);
+    component.observe(target.path, replaceText(edit.state, '^bravo', '^alpha', 'undo'));
+    await setTarget(text, 'alpha');
+    app.metadataCache.trigger('resolved');
+    await settle();
+    expect(notify).not.toHaveBeenCalled();
+    expect(await app.vault.read(source)).toBe(original);
     component.unload();
   });
 
