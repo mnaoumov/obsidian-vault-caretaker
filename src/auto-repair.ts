@@ -8,6 +8,15 @@ A single typed character is never taken for an input-method paste, even when it 
 const MINIMUM_INPUT_METHOD_PASTE_LENGTH = 2;
 
 /**
+Evidence for a block id edited in place. Either id is empty while its name is being retyped.
+*/
+export interface BlockIdEdit {
+  readonly newId: string;
+  readonly offset: number;
+  readonly oldId: string;
+}
+
+/**
 A single cut deletion matched to one paste insertion.
 */
 export interface CutPaste {
@@ -25,6 +34,18 @@ export interface HeadingEdit {
   readonly oldName: string;
 }
 
+interface BlockIdLine {
+  readonly id: string;
+  readonly prefix: string;
+}
+
+interface ChangedLine {
+  readonly index: number;
+  readonly newLines: readonly string[];
+  readonly offset: number;
+  readonly oldLines: readonly string[];
+}
+
 interface HeadingLine {
   readonly level: string;
   readonly name: string;
@@ -38,29 +59,39 @@ interface TextChange {
 }
 
 /**
+Counts the lines that define a block id. Obsidian matches block ids case-insensitively, and its cache keeps only one
+entry for a duplicated id. An id inside code only makes the count larger, so it can prevent a repair, never cause a wrong one.
+*/
+export function countBlockIds(content: string, id: string): number {
+  return content.split('\n').filter((line) => readBlockIdLine(line)?.id.toLowerCase() === id.toLowerCase()).length;
+}
+
+/**
+Refuses changes outside a single block id, including a change of the text before it, and an id added or removed whole.
+*/
+export function detectBlockIdEdit(before: string, after: string): BlockIdEdit | null {
+  const change = findChangedLine(before, after);
+  const oldLine = change && readBlockIdLine(ensureNonNullable(change.oldLines[change.index]));
+  const newLine = change && readBlockIdLine(ensureNonNullable(change.newLines[change.index]));
+  return !oldLine || oldLine.prefix !== newLine?.prefix || oldLine.id === newLine.id
+    ? null
+    : { newId: newLine.id, offset: change.offset, oldId: oldLine.id };
+}
+
+/**
 Refuses changes outside a single heading line, including heading insertion and deletion.
 */
 export function detectHeadingEdit(before: string, after: string): HeadingEdit | null {
-  const oldLines = before.split('\n');
-  const newLines = after.split('\n');
-  if (oldLines.length !== newLines.length) {
+  const change = findChangedLine(before, after);
+  if (!change) {
     return null;
   }
-  let result: HeadingEdit | null = null;
-  let offset = 0;
-  for (const [index, oldLine] of oldLines.entries()) {
-    const newLine = newLines[index];
-    if (oldLine !== newLine) {
-      const oldHeading = readHeadingLine(oldLine, oldLines[index + 1]);
-      const newHeading = readHeadingLine(ensureNonNullable(newLine), newLines[index + 1]);
-      if (result || !newHeading || oldHeading?.level !== newHeading.level || oldHeading.name === newHeading.name) {
-        return null;
-      }
-      result = { newName: newHeading.name, offset, oldName: oldHeading.name };
-    }
-    offset += oldLine.length + 1;
-  }
-  return result;
+  const { index, newLines, offset, oldLines } = change;
+  const oldHeading = readHeadingLine(ensureNonNullable(oldLines[index]), oldLines[index + 1]);
+  const newHeading = readHeadingLine(ensureNonNullable(newLines[index]), newLines[index + 1]);
+  return !newHeading || oldHeading?.level !== newHeading.level || oldHeading.name === newHeading.name
+    ? null
+    : { newName: newHeading.name, offset, oldName: oldHeading.name };
 }
 
 /**
@@ -110,10 +141,38 @@ export function matchSplitImePaste(cut: Transaction, first: Transaction, second:
 }
 
 /**
+Finds the only line that differs, or nothing when several lines differ or the number of lines does.
+*/
+function findChangedLine(before: string, after: string): ChangedLine | null {
+  const oldLines = before.split('\n');
+  const newLines = after.split('\n');
+  if (oldLines.length !== newLines.length) {
+    return null;
+  }
+  let result: ChangedLine | null = null;
+  let offset = 0;
+  for (const [index, oldLine] of oldLines.entries()) {
+    if (oldLine !== newLines[index]) {
+      if (result) {
+        return null;
+      }
+      result = { index, newLines, offset, oldLines };
+    }
+    offset += oldLine.length + 1;
+  }
+  return result;
+}
+
+/**
 Typing composes (`input.type.compose`); an input method committing finished text, such as a clipboard suggestion, does not.
 */
 function isImeCommit(transaction: Transaction): boolean {
   return transaction.isUserEvent('input.type') && !transaction.isUserEvent('input.type.compose');
+}
+
+function readBlockIdLine(line: string): BlockIdLine | null {
+  const match = /^(?<prefix>(?:.*[\t ])?)\^(?<id>[\dA-Za-z-]*)[\t ]*\r?$/u.exec(line)?.groups;
+  return match ? { id: ensureNonNullable(match['id']), prefix: ensureNonNullable(match['prefix']) } : null;
 }
 
 function readHeadingLine(line: string, next: string | undefined): HeadingLine | null {

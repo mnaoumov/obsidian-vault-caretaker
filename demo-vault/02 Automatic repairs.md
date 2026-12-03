@@ -12,6 +12,15 @@ When an editor operation has exactly one repair, `Vault Problems` updates the li
 
 Undo restores the links changed by the repair. It refuses to overwrite a rewritten note if you have edited that note since the repair.
 
+## Edit a block id
+
+1. In [the target](<./Materials/02 Automatic repairs/Target.md>), change the block id `^alpha` at the end of the paragraph to `^revised`.
+2. Open [the source](<./Materials/02 Automatic repairs/Source.md>). The block link in its `related` property now points to `^revised`.
+3. Press **Undo** in the repair notice. The link returns to `^alpha`.
+4. Restore the block id to `^alpha` to reset this exercise.
+
+Change only the id. A change to the text before it in the same edit, or an id that another block already has, leaves the problem reported for review.
+
 ## Move a heading and a block
 
 1. In [the target](<./Materials/02 Automatic repairs/Target.md>), select its entire contents and cut them.
