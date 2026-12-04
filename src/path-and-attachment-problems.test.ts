@@ -3,17 +3,20 @@ import type {
   App as AppOriginal,
   CachedMetadata,
   Pos,
-  Reference
+  Reference,
+  TAbstractFile
 } from 'obsidian';
 
 import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import {
+  NameCollisionKind,
   PathCompatibilityPlatform,
   PathCompatibilityViolationType
 } from '@mnaoumov/obsidian-lib/path-compatibility';
 import { ResourceLockComponent } from '@mnaoumov/obsidian-lib/resource-lock';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
+import { getDataAdapterEx } from '@obsidian-typings/obsidian-public-latest/implementations';
 import { App } from 'obsidian-test-mocks/obsidian';
 import {
   describe,
@@ -34,6 +37,10 @@ import {
   PROBLEM_KIND_LABELS
 } from './problem-filter.ts';
 import { ProblemFixes } from './problem-fixes.ts';
+import {
+  UnicodeNameNormalizer,
+  UnicodeNormalizationOutcome
+} from './unicode-name-normalizer.ts';
 
 interface Fixture {
   readonly app: AppOriginal;
@@ -46,10 +53,14 @@ interface Fixture {
   readonly setScope: (scope: PathRepairScope) => void;
 }
 
-const WINDOWS: PathRepairScope = { forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 10, platforms: [PathCompatibilityPlatform.Windows] };
+// `й` composed (U+0439); its decomposed form is U+0438 U+0306.
+const NFC_NAME = 'й.md';
+const WINDOWS: PathRepairScope = { forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 10, platforms: [PathCompatibilityPlatform.Windows], shouldNormalizeUnicodeNames: false };
 
 async function fixture(files: Readonly<Record<string, string>> = {}): Promise<Fixture> {
   const app = App.createConfigured__().asOriginalType__();
+  // Obsidian's adapter keeps each name as stored on disk here; the mock has no such index.
+  Object.assign(app.vault.adapter, { files: {} });
   const caches = new Map<string, CachedMetadata>();
   for (const [path, content] of Object.entries(files)) {
     const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -79,7 +90,7 @@ async function fixture(files: Readonly<Record<string, string>> = {}): Promise<Fi
     scope = value;
   }
   const repairs = new AutoRepairComponent({ app, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(app, 'vault-problems') });
-  const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: getScope, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), notify, repairs });
+  const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: getScope, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
   return {
     app,
     caches,
@@ -127,6 +138,7 @@ describe('LinkEngine path problems', () => {
     [{ platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.TrailingCharacter }, 'ending in a dot or a space'],
     [{ collidingNames: ['a.md', 'A.md'], platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.NameCollision }, 'Windows cannot keep this name beside "a.md", "A.md"'],
     [{ platform: null, type: PathCompatibilityViolationType.NameCollision }, 'cannot keep this name'],
+    [{ collidingNames: ['x', 'y'], collisionKind: NameCollisionKind.UnicodeForm, platform: null, type: PathCompatibilityViolationType.NameCollision }, 'differ only in Unicode form, so most tools see one name: "x", "y"'],
     [{ platform: null, type: PathCompatibilityViolationType.UnicodeNotNormalized }, 'Unicode NFC']
   ])('describes %j', async (violation, message) => {
     const { engine } = await fixture({ 'Note.md': '' });
@@ -173,10 +185,99 @@ describe('PathCompatibilityComponent', () => {
     expect(engine.getProblems('Folder')).toEqual([]);
     await app.vault.delete(created);
     expect(engine.getProblems('New?.md')).toEqual([]);
-    setScope({ ...WINDOWS, platforms: [] });
+    setScope({ ...WINDOWS, platforms: [], shouldNormalizeUnicodeNames: false });
     component.refresh();
     expect(kindProblems(engine, 'path')).toEqual([]);
     component.unload();
+  });
+
+  it('reports names of one folder that differ only in letter case, and clears the survivor when one goes', async () => {
+    const { app, engine, getScope, ready } = await fixture({ 'Sub/A.md': '', 'Sub/a.md': '', 'Sub/b.md': '' });
+    const component = new PathCompatibilityComponent({ app, engine, getScope });
+    component.load();
+    ready();
+    function collisions(): string[] {
+      return kindProblems(engine, 'path').filter((problem) => problem.pathViolation?.type === PathCompatibilityViolationType.NameCollision).map((problem) => problem.row.sourcePath).sort();
+    }
+    expect(collisions()).toEqual(['Sub/A.md', 'Sub/a.md']);
+    expect(engine.getProblems('Sub/a.md')[0]?.message).toBe('Windows cannot keep this name beside "A.md", "a.md"');
+    await app.vault.delete(ensureNonNullable(app.vault.getFileByPath('Sub/A.md')));
+    expect(collisions()).toEqual([]);
+    const created = await app.vault.create('Sub/B.md', '');
+    expect(collisions()).toEqual(['Sub/B.md', 'Sub/b.md']);
+    await app.vault.rename(created, 'Other.md');
+    expect(collisions()).toEqual([]);
+    // A child of a renamed folder reports an old path whose folder is gone.
+    app.vault.trigger('rename', ensureNonNullable(app.vault.getFileByPath('Other.md')), 'Gone/Other.md');
+    expect(collisions()).toEqual([]);
+    component.unload();
+  });
+
+  it('on demand, re-checks only the entries already listed when another entry of the folder changes', async () => {
+    const { app, getScope, ready } = await fixture({ 'A.md': '', 'a.md': '' });
+    const engine = new LinkEngine({ app, isContinuous: (): boolean => false, notify: vi.fn() });
+    const component = new PathCompatibilityComponent({ app, engine, getScope });
+    component.load();
+    ready();
+    expect(kindProblems(engine, 'path')).toEqual([]);
+    component.checkTree(ensureNonNullable(app.vault.getFileByPath('a.md')));
+    expect(kindProblems(engine, 'path').map((problem) => problem.row.sourcePath)).toEqual(['a.md']);
+    await app.vault.delete(ensureNonNullable(app.vault.getFileByPath('A.md')));
+    expect(kindProblems(engine, 'path')).toEqual([]);
+    component.unload();
+  });
+
+  it('reports a name stored on disk in another Unicode form, while the setting is on', async () => {
+    const { app, engine, getScope, ready, setScope } = await fixture({ [NFC_NAME]: '' });
+    getDataAdapterEx(app).files[NFC_NAME] = { realpath: NFC_NAME.normalize('NFD'), type: 'file' };
+    setScope({ ...WINDOWS, platforms: [], shouldNormalizeUnicodeNames: true });
+    const component = new PathCompatibilityComponent({ app, engine, getScope });
+    component.load();
+    ready();
+    const file = ensureNonNullable(app.vault.getFileByPath(NFC_NAME));
+    expect(component.isUnicodeNormalized(file)).toBe(false);
+    expect(engine.getProblems(NFC_NAME).map((problem) => problem.pathViolation?.type)).toEqual([PathCompatibilityViolationType.UnicodeNotNormalized]);
+    setScope({ ...WINDOWS, platforms: [], shouldNormalizeUnicodeNames: false });
+    component.refresh();
+    expect(engine.getProblems(NFC_NAME)).toEqual([]);
+    component.unload();
+  });
+
+  it('stores the name and the folders above it in NFC outermost first, stopping at a collision, then checks again', async () => {
+    const { app, engine, getScope, ready } = await fixture({ 'Sub/Note.md': '' });
+    const component = new PathCompatibilityComponent({ app, engine, getScope });
+    component.load();
+    ready();
+    const normalize = vi.spyOn(UnicodeNameNormalizer.prototype, 'normalize').mockResolvedValueOnce(UnicodeNormalizationOutcome.Normalized).mockResolvedValueOnce(UnicodeNormalizationOutcome.NotNeeded);
+    const file = ensureNonNullable(app.vault.getFileByPath('Sub/Note.md'));
+    expect(await component.normalizeUnicodeName(file)).toBe(UnicodeNormalizationOutcome.Normalized);
+    expect(normalize.mock.calls.map(([item]) => item.path)).toEqual(['Sub', 'Sub/Note.md']);
+    normalize.mockReset().mockResolvedValueOnce(UnicodeNormalizationOutcome.Collision);
+    expect(await component.normalizeUnicodeName(file)).toBe(UnicodeNormalizationOutcome.Collision);
+    expect(normalize).toHaveBeenCalledTimes(1);
+    normalize.mockReset().mockResolvedValue(UnicodeNormalizationOutcome.NotNeeded);
+    expect(await component.normalizeUnicodeName(file)).toBe(UnicodeNormalizationOutcome.NotNeeded);
+    normalize.mockRestore();
+    component.unload();
+  });
+});
+
+describe('ProblemFixes Unicode form fix', () => {
+  it('stores the name in NFC, reports a collision on disk, and offers nothing for a name collision', async () => {
+    const { app, engine, getScope, notify } = await fixture({ [NFC_NAME]: '' });
+    const normalizeUnicodeName = vi.fn<(file: TAbstractFile) => Promise<UnicodeNormalizationOutcome>>().mockResolvedValueOnce(UnicodeNormalizationOutcome.Normalized).mockResolvedValueOnce(UnicodeNormalizationOutcome.Collision);
+    const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: getScope, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName, notify, repairs: castTo({}) });
+    engine.setPathViolations(NFC_NAME, [
+      { platform: null, type: PathCompatibilityViolationType.UnicodeNotNormalized },
+      { collidingNames: [NFC_NAME, 'Й.md'], platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.NameCollision }
+    ]);
+    const [unicodeProblem, collisionProblem] = engine.getProblems(NFC_NAME);
+    const [fix] = await fixes.getFixes(ensureNonNullable(unicodeProblem));
+    expect(fix?.label).toBe('Store the name in Unicode NFC');
+    await ensureNonNullable(fix).run();
+    expect(normalizeUnicodeName).toHaveBeenCalledWith(app.vault.getFileByPath(NFC_NAME));
+    await expect(ensureNonNullable(fix).run()).rejects.toThrow('already holds that spelling');
+    expect(await fixes.getFixes(ensureNonNullable(collisionProblem))).toEqual([]);
   });
 });
 
@@ -209,7 +310,7 @@ describe('ProblemFixes path fix', () => {
     const problem = ensureNonNullable(engine.getProblems('Bad:name.md')[0]);
     const [fix] = await fixes.getFixes(problem);
     await expect(ensureNonNullable(fix).run()).rejects.toThrow('already exists');
-    setScope({ ...WINDOWS, platforms: [] });
+    setScope({ ...WINDOWS, platforms: [], shouldNormalizeUnicodeNames: false });
     expect(await fixes.getFixes(problem)).toEqual([]);
     await app.vault.delete(ensureNonNullable(app.vault.getFileByPath('Bad:name.md')));
     expect(await fixes.getFixes(problem)).toEqual([]);

@@ -7,6 +7,7 @@ import type {
 } from 'obsidian';
 
 import {
+  NameCollisionKind,
   PATH_COMPATIBILITY_PLATFORM_LABELS,
   PathCompatibilityViolationType
 } from '@mnaoumov/obsidian-lib/path-compatibility';
@@ -730,7 +731,10 @@ function describePathViolation(violation: PathCompatibilityViolation): string {
       return `${owner} cannot store a name holding ${characters}`;
     }
     case PathCompatibilityViolationType.NameCollision: {
-      return `${owner} cannot keep this name beside ${(violation.collidingNames ?? []).map((name) => JSON.stringify(name)).join(', ')}`;
+      const names = (violation.collidingNames ?? []).map((name) => JSON.stringify(name)).join(', ');
+      return violation.collisionKind === NameCollisionKind.UnicodeForm
+        ? `These names differ only in Unicode form, so most tools see one name: ${names}`
+        : `${owner} cannot keep this name beside ${names}`;
     }
     case PathCompatibilityViolationType.NameTooLong: {
       return `${owner} cannot store a name this long${length}`;

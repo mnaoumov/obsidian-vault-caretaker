@@ -28,6 +28,7 @@ import type { RangedLinkProblem } from './editor-problems.ts';
 import type { ExternalUrlCheckSettings } from './external-url-check-component.ts';
 import type { LinkProblem } from './link-model.ts';
 import type { PathRepairScope } from './problem-fixes.ts';
+import type { UnicodeNormalizationOutcome } from './unicode-name-normalizer.ts';
 import type {
   VaultCheck,
   VaultCheckerConstructorParams
@@ -77,7 +78,7 @@ interface AppliedSettings {
   readonly checkMode: CheckMode;
   readonly externalAttachmentLinkMode: ExternalAttachmentLinkMode;
   readonly externalUrlRules: readonly unknown[];
-  readonly pathRules: readonly (number | string)[];
+  readonly pathRules: readonly (boolean | number | string)[];
 }
 
 /**
@@ -166,7 +167,8 @@ export class Plugin extends PluginBase {
     return {
       forbiddenCharacterReplacement: this.pluginSettings.forbiddenCharacterReplacement,
       maxVaultRootPathLength: this.pluginSettings.maxVaultRootPathLength === 0 ? getDataAdapterEx(this.app).basePath.length : this.pluginSettings.maxVaultRootPathLength,
-      platforms: this.pluginSettings.pathCompatibilityPlatforms
+      platforms: this.pluginSettings.pathCompatibilityPlatforms,
+      shouldNormalizeUnicodeNames: this.pluginSettings.shouldNormalizeUnicodeNames
     };
   }
 
@@ -253,7 +255,7 @@ export class Plugin extends PluginBase {
     );
     // Obsidian's CJS declarations and CodeMirror's ESM declarations have distinct private type identities.
     this.registerEditorExtension(castTo(repairs.extension));
-    this.problemFixes = new ProblemFixes({ addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern), app: this.app, getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(), getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(), notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent), repairs });
+    this.problemFixes = new ProblemFixes({ addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern), app: this.app, getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(), getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(), normalizeUnicodeName: (file): Promise<UnicodeNormalizationOutcome> => pathCompatibilityComponent.normalizeUnicodeName(file), notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent), repairs });
     const engine = this.linkEngine;
     const diagnostics = new EditorProblems({
       getPath: (state): null | string => state.field(castTo<StateField<MarkdownFileInfo>>(editorInfoField), false)?.file?.path ?? null,
@@ -457,6 +459,6 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
     checkMode: settings.checkMode,
     externalAttachmentLinkMode: settings.externalAttachmentLinkMode,
     externalUrlRules: [settings.isExternalUrlCheckEnabled, [...settings.externalUrlIgnorePatterns], { ...settings.externalUrlSeverities }],
-    pathRules: [settings.maxVaultRootPathLength, ...settings.pathCompatibilityPlatforms]
+    pathRules: [settings.maxVaultRootPathLength, settings.shouldNormalizeUnicodeNames, ...settings.pathCompatibilityPlatforms]
   };
 }

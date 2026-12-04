@@ -20,6 +20,7 @@ import {
 } from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
+import { getDataAdapterEx } from '@obsidian-typings/obsidian-public-latest/implementations';
 import { MarkdownView } from 'obsidian';
 import {
   App,
@@ -48,6 +49,10 @@ import { MisplacedAttachmentComponent } from './misplaced-attachment-component.t
 import { CheckMode } from './plugin-settings.ts';
 import { Plugin } from './plugin.ts';
 import { ProblemsView } from './problems-view.ts';
+import {
+  UnicodeNameNormalizer,
+  UnicodeNormalizationOutcome
+} from './unicode-name-normalizer.ts';
 
 const { getAttachmentPlacement, selectItem } = vi.hoisted(() => ({
   getAttachmentPlacement: vi.fn<(params: PlacementCall) => Promise<PlacementResult>>(),
@@ -99,6 +104,8 @@ const ON_DEMAND_DATA = { checkMode: CheckMode.OnDemand, pathCompatibilityPlatfor
 
 async function fixture(data: object = ON_DEMAND_DATA): Promise<Fixture> {
   const app = App.createConfigured__().asOriginalType__();
+  // Obsidian's adapter keeps each name as stored on disk here; the mock has no such index.
+  Object.assign(app.vault.adapter, { files: {} });
   const caches = new Map<string, CachedMetadata>();
   await app.vault.createFolder('Folder');
   await app.vault.create('Folder/Broken.md', '[[Missing]]');
@@ -495,6 +502,21 @@ describe('Continuous mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
     expect(fixes.map((fix) => fix.label)).toEqual(['Rename to Bad_name.md']);
     castTo<RepairOwner>(plugin.problemFixes).params.repairs.observe('Other.md', EditorState.create({ doc: 'a' }).update({ changes: { from: 0, insert: 'b' } }));
     expect(plugin.pluginSettings.isAutoRepairEnabled).toBe(checkMode === CheckMode.OnDemand);
+    plugin.unload();
+  });
+
+  it('reports a name stored in another Unicode form, and stores it in NFC through the path check', async () => {
+    const { app, plugin } = await fixture({ checkMode: CheckMode.OnDemand, pathCompatibilityPlatforms: [] });
+    // `й` composed; the disk holds it decomposed.
+    await app.vault.create('й.md', '');
+    getDataAdapterEx(app).files['й.md'] = { realpath: 'й.md'.normalize('NFD'), type: 'file' };
+    await plugin.runCheck({ kind: 'file', path: 'й.md' });
+    const problem = ensureNonNullable(plugin.getProblems().find((item) => item.row.kind === 'path'));
+    const [fix] = await ensureNonNullable(plugin.problemFixes).getFixes(problem);
+    const normalize = vi.spyOn(UnicodeNameNormalizer.prototype, 'normalize').mockResolvedValue(UnicodeNormalizationOutcome.Normalized);
+    await ensureNonNullable(fix).run();
+    expect(normalize).toHaveBeenCalled();
+    normalize.mockRestore();
     plugin.unload();
   });
 
