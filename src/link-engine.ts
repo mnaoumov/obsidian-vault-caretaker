@@ -22,6 +22,7 @@ import {
 
 import type { HtmlDiagnostic } from './advanced-metadata-cache.ts';
 import type {
+  ExternalUrlFinding,
   LinkChange,
   LinkEngineChange,
   LinkEngineEventMap,
@@ -32,10 +33,20 @@ import type {
 } from './link-model.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
 
+import { URL_STATUS_LABELS } from './url-checker.ts';
+
 /**
 Longest tag source quoted in a problem message; a long tag is cut, never rewritten.
 */
 const MAX_HTML_MESSAGE_LENGTH = 80;
+
+/**
+One external address in a note, and what checking it found.
+*/
+export interface ExternalUrlEntry {
+  readonly finding: ExternalUrlFinding;
+  readonly position: Pos;
+}
 
 /**
 Collaborators for a metadata-backed link engine.
@@ -76,6 +87,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   private readonly app: App;
   private batchDepth = 0;
   private readonly communityPluginProblems = new Map<string, readonly LinkProblem[]>();
+  private readonly externalUrlProblems = new Map<string, readonly LinkProblem[]>();
   private readonly htmlProblems = new Map<string, readonly LinkProblem[]>();
   private initialized = false;
   private readonly isContinuousCallback: () => boolean;
@@ -124,6 +136,13 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   /**
+  Drops every external address problem, when the check is turned off.
+  */
+  public clearExternalUrlProblems(): void {
+    this.clearStore(this.externalUrlProblems, () => true);
+  }
+
+  /**
   Drops every HTML problem, when their provider goes away; a later scan publishes them again.
   */
   public clearHtmlDiagnostics(): void {
@@ -157,6 +176,13 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   */
   public getAllProblems(): readonly LinkProblem[] {
     return [...this.problems.values(), ...this.getTextStores().flatMap((store) => [...store.values()])].flat();
+  }
+
+  /**
+  The notes that list an external address problem.
+  */
+  public getExternalUrlSourcePaths(): readonly string[] {
+    return [...this.externalUrlProblems.keys()];
   }
 
   /**
@@ -239,6 +265,29 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     } finally {
       end();
     }
+  }
+
+  /**
+  Replaces a note's external address problems, one per address written in it, and publishes the change when it differs.
+  */
+  public setExternalUrlProblems(sourcePath: string, entries: readonly ExternalUrlEntry[]): void {
+    const problems = entries.map(({ finding, position }): LinkProblem => ({
+      cause: null,
+      externalUrl: finding,
+      message: describeExternalUrlFinding(finding),
+      row: {
+        id: `external-url:${String(position.start.offset)}`,
+        key: null,
+        kind: 'external-url',
+        link: finding.url,
+        position,
+        sourcePath,
+        target: null,
+        targetPath: null
+      },
+      status: 'standing'
+    }));
+    this.replaceNoteProblems(this.externalUrlProblems, sourcePath, problems, (problem) => [problem.row.position?.start.offset, problem.externalUrl]);
   }
 
   /**
@@ -432,7 +481,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
       this.problems.delete(change.oldPath);
       this.rows.set(change.path, oldRows);
       this.problems.set(change.path, oldProblems);
-      for (const store of [this.syntaxProblems, this.htmlProblems, this.misplacedProblems]) {
+      for (const store of [this.syntaxProblems, this.htmlProblems, this.misplacedProblems, this.externalUrlProblems]) {
         const oldNoteProblems = store.get(change.oldPath);
         store.delete(change.oldPath);
         if (oldNoteProblems) {
@@ -470,7 +519,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   private getTextStores(): readonly Map<string, readonly LinkProblem[]>[] {
-    return [this.syntaxProblems, this.htmlProblems, this.misplacedProblems, this.pathProblems, this.communityPluginProblems];
+    return [this.syntaxProblems, this.htmlProblems, this.externalUrlProblems, this.misplacedProblems, this.pathProblems, this.communityPluginProblems];
   }
 
   private readRows(sourcePath: string, cache: CachedMetadata): LinkRow[] {
@@ -568,6 +617,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
         this.syntaxProblems.delete(path);
         this.htmlProblems.delete(path);
         this.misplacedProblems.delete(path);
+        this.externalUrlProblems.delete(path);
       }
     }
     this.trigger('changed', { newProblems, sourcePaths: paths } satisfies LinkEngineChange);
@@ -634,6 +684,24 @@ function decodeLink(link: string): string {
     return decodeURI(link);
   } catch {
     return link;
+  }
+}
+
+/**
+Says what was found at an address, and what a reader can do when the check could not tell.
+*/
+function describeExternalUrlFinding(finding: ExternalUrlFinding): string {
+  const label = URL_STATUS_LABELS[finding.status];
+  switch (finding.status) {
+    case 'needs-login': {
+      return `${label}: ${finding.url}. ${finding.detail}. Open it in a browser where you are signed in to check it`;
+    }
+    case 'unreachable': {
+      return `${label}: ${finding.url}. ${finding.detail}. It may need a VPN, a proxy or a network this device is not on`;
+    }
+    default: {
+      return `${label}: ${finding.url}. ${finding.detail}`;
+    }
   }
 }
 

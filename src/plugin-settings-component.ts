@@ -10,8 +10,12 @@ import {
 
 import {
   CheckMode,
-  PluginSettings
+  PluginSettings,
+  UrlProblemSeverity
 } from './plugin-settings.ts';
+import { REPORTABLE_URL_STATUSES } from './url-checker.ts';
+
+const MAX_TIMEOUT_IN_SECONDS = 120;
 
 interface PluginSettingsComponentConstructorParams {
   readonly dataHandler: DataHandler;
@@ -29,6 +33,9 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
   protected override registerValidators(): void {
     this.registerValidator('checkMode', (value) => validate(Object.values(CheckMode).includes(value), 'Choose one of the listed modes.'));
     this.registerValidator('externalAttachmentLinkMode', (value) => validate(Object.values(ExternalAttachmentLinkMode).includes(value), 'Choose one of the listed modes.'));
+    this.registerValidator('externalUrlCacheHours', (value) => validate(Number.isSafeInteger(value) && value >= 0, 'Enter a whole number of hours, 0 to ask every time.'));
+    this.registerValidator('externalUrlSeverities', (value) => validate(REPORTABLE_URL_STATUSES.every((status) => Object.values(UrlProblemSeverity).includes(value[status])), 'Choose one of the listed severities for every status.'));
+    this.registerValidator('externalUrlTimeoutInSeconds', (value) => validate(Number.isSafeInteger(value) && value >= 1 && value <= MAX_TIMEOUT_IN_SECONDS, `Enter a whole number of seconds from 1 to ${String(MAX_TIMEOUT_IN_SECONDS)}.`));
     this.registerValidator('forbiddenCharacterReplacement', (value) => getForbiddenCharacterReplacementValidationMessage(value));
     this.registerValidator('maxVaultRootPathLength', (value) => validate(Number.isSafeInteger(value) && value >= 0, 'Enter a whole number of characters, 0 for this vault\'s own folder.'));
     this.registerValidator('pathCompatibilityPlatforms', (value) => validate(value.every((platform) => PATH_COMPATIBILITY_PLATFORMS.includes(platform)), 'Choose only the listed platforms.'));

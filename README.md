@@ -46,6 +46,7 @@ A copy of the vault ships with every release. You can access it via any of the f
 7. **Path and attachment checks.** A file or folder name that a platform the vault syncs to cannot store, and a link to an attachment kept outside the note's attachment folder. See [Path and attachment checks](<./demo-vault/06 Path and attachment checks.md>).
 8. **Check modes.** Check continuously, or only when you ask: one file, one folder or the entire vault, with a report note to export. See [Check modes](<./demo-vault/07 Check modes.md>).
 9. **Community plugin check.** A community plugin id that is enabled but not installed, which Obsidian skips silently. See [Community plugin check](#community-plugin-check).
+10. **Web address check.** Off by default. When you run a check, it asks each website your notes link to whether the page still opens, and says why when it cannot tell: the page is gone, it moved, the site wants a sign-in, or the site did not answer. See [Web address check](#web-address-check).
 
 ## Check modes and commands
 
@@ -121,6 +122,31 @@ Both quick fixes offer **Undo**, which moves the file back. See [Path and attach
 Obsidian loads the community plugins listed in `community-plugins.json` in the vault's config folder (`.obsidian` by default). An id listed there with no installed plugin is skipped at startup with no notice, so the plugin never loads and nothing says why. Such an id is often left over after a plugin changed its id, or after its folder was deleted by hand.
 
 Each such id is a **Warning** row under the **community-plugin** kind, grouped under that file, because it can also be a plugin that has not finished syncing to this device yet. The check runs when the layout is ready and again whenever a plugin is installed, enabled, disabled or uninstalled. The quick fix removes the id from the enabled list through Obsidian's own plugin manager, which rewrites the file; **Undo** puts it back.
+
+## Web address check
+
+Turn on **Check web addresses** in settings. From then on, each check command (one file, one folder or the entire vault) also asks every website the checked notes link to whether the page still opens. It never runs on its own, even in continuous mode. Addresses inside code blocks and code spans are skipped.
+
+Each address gets one of these answers:
+
+1. **Gone**: the site says the page does not exist (HTTP 404 or 410).
+2. **Moved**: the site sends it to another address for good (a permanent redirect).
+3. **Needs sign-in**: the site asks for a sign-in, or refuses automated checks (HTTP 401 or 403). The page may still open in your browser.
+4. **Site error**: the site answered with an error, such as HTTP 500.
+5. **Unreachable**: no answer. The host name does not exist, the connection failed, or the site took too long. The page may need a VPN or a network this device is not on.
+6. **Not checked**: an address on your own device or a private network (such as `localhost` or `192.168.1.1`), one on the **Web addresses to skip** list, or a site that limited the requests.
+
+They appear in the Problems view under the **external-url** kind and as editor underlines. Each answer has its own setting: **Error**, **Warning** or **Do not report**. By default only **Gone** is an error, **Not checked** is not reported, and the rest are warnings, because the check cannot always tell a broken page from one it is not allowed to see.
+
+Quick fixes put the new address in place of a moved one, link the [Wayback Machine](https://web.archive.org/) copy of a gone one, or add the address or its whole host to **Web addresses to skip**. A host name there, such as `example.com`, also covers its subdomains. An address there skips exactly that page, and one ending in `*` skips every page under it.
+
+Answers are kept in memory for **Remember web address answers** hours (24 by default), so checking again soon sends no new requests. The **Web address timeout** (10 seconds by default) is how long a site has to answer. Requests to one site go one at a time with a short pause between them, and at most four sites are asked at once.
+
+On desktop, the check follows redirects itself, so it can tell a permanent move from a temporary one. On mobile, requests go through Obsidian's own `requestUrl`. When that follows a redirect by itself, the plugin sees only the final page, so the move is not reported.
+
+### Network use
+
+With **Check web addresses** turned on, the plugin sends a `HEAD` request, and a `GET` request when `HEAD` is refused, to each website your checked notes link to. That uses data, and it tells each site which of its pages your notes link to. The body of each answer is not read and nothing is stored outside the current session. The plugin sends nothing over the network while this setting is off, and nothing to any other server.
 
 ## See also
 

@@ -35,6 +35,7 @@ How each row kind is named as a group heading.
 export const PROBLEM_KIND_LABELS: Readonly<Record<LinkProblem['row']['kind'], string>> = {
   'community-plugin': 'Community plugins',
   'embed': 'Embeds',
+  'external-url': 'Web addresses',
   'frontmatter': 'Frontmatter links',
   'html': 'HTML',
   'link': 'Links',
@@ -136,8 +137,9 @@ export function isIgnoredPath(path: string, patterns: readonly string[]): boolea
 
 /**
 Whether a problem is a candidate to review rather than a break: an HTML finding comes from a lexical index, a
-misplaced attachment still resolves, and an enabled id with no plugin may be one still syncing to this device.
+misplaced attachment still resolves, an enabled id with no plugin may be one still syncing to this device, and a web
+address takes the severity its status is set to.
 */
 export function isWarningProblem(problem: LinkProblem): boolean {
-  return Boolean(problem.html ?? problem.misplacedAttachment ?? problem.missingCommunityPluginId) || (problem.syntax !== undefined && isWarningSyntaxIssue(problem.syntax));
+  return Boolean(problem.html ?? problem.misplacedAttachment ?? problem.missingCommunityPluginId) || problem.externalUrl?.severity === 'warning' || (problem.syntax !== undefined && isWarningSyntaxIssue(problem.syntax));
 }

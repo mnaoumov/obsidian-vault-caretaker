@@ -22,6 +22,8 @@ Open [06 Path and attachment checks](<./06 Path and attachment checks.md>) for n
 
 Open [07 Check modes](<./07 Check modes.md>) to check one file, one folder or the entire vault when you ask, and to export the problems to a note.
 
+Open [08 Web addresses](<./08 Web addresses.md>) to check whether the websites your notes link to still open.
+
 ## Materials
 
 The [source note](<./Materials/01 Live links/Source.md>) and [target note](<./Materials/01 Live links/Target.md>) supply the walkthrough's linked material.

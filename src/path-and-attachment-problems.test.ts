@@ -79,7 +79,7 @@ async function fixture(files: Readonly<Record<string, string>> = {}): Promise<Fi
     scope = value;
   }
   const repairs = new AutoRepairComponent({ app, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(app, 'vault-problems') });
-  const fixes = new ProblemFixes({ app, getPathRepairScope: getScope, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), notify, repairs });
+  const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: getScope, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), notify, repairs });
   return {
     app,
     caches,

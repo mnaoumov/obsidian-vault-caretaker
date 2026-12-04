@@ -9,6 +9,7 @@ import { MarkdownView } from 'obsidian';
 
 import type { CheckScope } from './check-scope.ts';
 import type { CommunityPluginComponent } from './community-plugin-component.ts';
+import type { ExternalUrlCheckComponent } from './external-url-check-component.ts';
 import type { HtmlCheckComponent } from './html-check-component.ts';
 import type { LinkEngine } from './link-engine.ts';
 import type { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
@@ -37,6 +38,7 @@ export interface VaultCheckerConstructorParams {
   readonly app: App;
   readonly communityPluginComponent: CommunityPluginComponent;
   readonly engine: LinkEngine;
+  readonly externalUrlCheckComponent: ExternalUrlCheckComponent;
   readonly htmlCheckComponent: HtmlCheckComponent;
   readonly misplacedAttachmentComponent: MisplacedAttachmentComponent;
   readonly pathCompatibilityComponent: PathCompatibilityComponent;
@@ -126,6 +128,10 @@ export class VaultChecker {
     }
     if (scope.kind === 'vault') {
       communityPluginComponent.check();
+    }
+    // Last, because it waits on the network; the other problems are already listed while it runs.
+    if (!await this.params.externalUrlCheckComponent.checkNotes(notes, this.params.abortSignal)) {
+      return false;
     }
     this._lastCheck = { finishedAt: new Date(), noteCount: notes.length, scope };
     return true;

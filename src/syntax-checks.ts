@@ -12,6 +12,26 @@ import {
 } from 'yaml';
 
 /**
+A paragraph outside fenced code, and the code spans inside it, as offsets into the note's text.
+*/
+export interface ProseSegment {
+  readonly codeSpans: readonly TextRange[];
+  readonly end: number;
+  readonly start: number;
+}
+
+/**
+The prose of a note, from {@link readProseText}.
+*/
+export interface ProseText {
+  /**
+  Turns an offset into the note's text into a line, a column and the offset.
+  */
+  readonly locate: (offset: number) => Loc;
+  readonly segments: readonly ProseSegment[];
+}
+
+/**
 An edit that repairs a syntax issue, applied to the text the issue was found in: the `length` characters at `offset`
 (none for a plain insertion) are replaced with `insert`.
 */
@@ -45,6 +65,14 @@ export type SyntaxIssueCode =
   | 'unclosed-link-destination'
   | 'unquoted-frontmatter-link'
   | 'unterminated-quote';
+
+/**
+A stretch of a note's text, from `start` up to but not including `end`.
+*/
+export interface TextRange {
+  readonly end: number;
+  readonly start: number;
+}
 
 interface Fence extends Range {
   readonly marker: string;
@@ -108,6 +136,15 @@ Tells whether a syntax issue is a warning: the note still renders, but part of i
 */
 export function isWarningSyntaxIssue(issue: SyntaxIssue): boolean {
   return WARNING_CODES.has(issue.code);
+}
+
+/**
+Reads the prose of a note: each paragraph outside fenced code, with its code spans, and a way to turn an offset into a
+line and column. Other checks use it to skip what Obsidian shows as code.
+*/
+export function readProseText(content: string): ProseText {
+  const lines = splitLines(content);
+  return { locate: createLocator(lines), segments: readSegments(content, lines).segments };
 }
 
 function createLocator(lines: readonly Line[]): (offset: number) => Loc {

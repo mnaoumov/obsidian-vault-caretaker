@@ -25,6 +25,7 @@ import {
 
 import type { CheckScope } from './check-scope.ts';
 import type { RangedLinkProblem } from './editor-problems.ts';
+import type { ExternalUrlCheckSettings } from './external-url-check-component.ts';
 import type { LinkProblem } from './link-model.ts';
 import type { PathRepairScope } from './problem-fixes.ts';
 import type {
@@ -44,6 +45,7 @@ import {
 } from './command-handlers/check-command-handlers.ts';
 import { CommunityPluginComponent } from './community-plugin-component.ts';
 import { EditorProblems } from './editor-problems.ts';
+import { ExternalUrlCheckComponent } from './external-url-check-component.ts';
 import { HtmlCheckComponent } from './html-check-component.ts';
 import { LinkEngineComponent } from './link-engine-component.ts';
 import { LinkEngine } from './link-engine.ts';
@@ -68,17 +70,20 @@ import { SyntaxCheckComponent } from './syntax-check-component.ts';
 import { VaultChecker } from './vault-checker.ts';
 
 const DEFAULT_SETTINGS: ReadonlyPluginSettings<PluginSettings> = new PluginSettings();
+const MILLISECONDS_PER_SECOND = 1000;
+const MILLISECONDS_PER_HOUR = 3_600_000;
 
 interface AppliedSettings {
   readonly checkMode: CheckMode;
   readonly externalAttachmentLinkMode: ExternalAttachmentLinkMode;
+  readonly externalUrlRules: readonly unknown[];
   readonly pathRules: readonly (number | string)[];
 }
 
 /**
 The components that judge the vault, which a mode change restarts.
 */
-type CheckComponents = Pick<VaultCheckerConstructorParams, 'communityPluginComponent' | 'htmlCheckComponent' | 'misplacedAttachmentComponent' | 'pathCompatibilityComponent' | 'syntaxCheckComponent'>;
+type CheckComponents = Pick<VaultCheckerConstructorParams, 'communityPluginComponent' | 'externalUrlCheckComponent' | 'htmlCheckComponent' | 'misplacedAttachmentComponent' | 'pathCompatibilityComponent' | 'syntaxCheckComponent'>;
 
 export class Plugin extends PluginBase {
   /**
@@ -111,6 +116,17 @@ export class Plugin extends PluginBase {
   private vaultChecker: null | VaultChecker = null;
 
   /**
+  Adds one line to the web address ignore list, unless it is there already, and saves the settings.
+  */
+  public async addExternalUrlIgnorePattern(pattern: string): Promise<void> {
+    await this.settingsComponent?.editAndSave((settings) => {
+      if (!settings.externalUrlIgnorePatterns.includes(pattern)) {
+        settings.externalUrlIgnorePatterns = [...settings.externalUrlIgnorePatterns, pattern];
+      }
+    });
+  }
+
+  /**
   Writes the problems the Problems view shows, or every problem not ignored when it is closed, to the report note.
   */
   public async exportProblems(): Promise<void> {
@@ -125,6 +141,22 @@ export class Plugin extends PluginBase {
     } catch (error) {
       this.showProblemError(error);
     }
+  }
+
+  /**
+  The web address check's settings as they apply now.
+  */
+  public getExternalUrlCheckSettings(): ExternalUrlCheckSettings {
+    const settings = this.pluginSettings;
+    return {
+      isEnabled: settings.isExternalUrlCheckEnabled,
+      options: {
+        cacheDurationInMilliseconds: settings.externalUrlCacheHours * MILLISECONDS_PER_HOUR,
+        ignorePatterns: settings.externalUrlIgnorePatterns,
+        timeoutInMilliseconds: settings.externalUrlTimeoutInSeconds * MILLISECONDS_PER_SECOND
+      },
+      severities: settings.externalUrlSeverities
+    };
   }
 
   /**
@@ -192,7 +224,16 @@ export class Plugin extends PluginBase {
         }
       })
     );
-    const checks: CheckComponents = { communityPluginComponent, htmlCheckComponent: this.htmlCheckComponent, misplacedAttachmentComponent, pathCompatibilityComponent, syntaxCheckComponent };
+    const externalUrlCheckComponent = this.addChild(
+      new ExternalUrlCheckComponent({
+        app: this.app,
+        engine: this.linkEngine,
+        getSettings: (): ExternalUrlCheckSettings => this.getExternalUrlCheckSettings(),
+        pluginNoticeComponent: this.pluginNoticeComponent,
+        userAgent: `Mozilla/5.0 (compatible; ObsidianVaultProblems/${this.manifest.version}; +https://github.com/mnaoumov/obsidian-vault-problems)`
+      })
+    );
+    const checks: CheckComponents = { communityPluginComponent, externalUrlCheckComponent, htmlCheckComponent: this.htmlCheckComponent, misplacedAttachmentComponent, pathCompatibilityComponent, syntaxCheckComponent };
     this.vaultChecker = new VaultChecker({
       abortSignal: this.abortSignalComponent.abortSignal,
       app: this.app,
@@ -212,7 +253,7 @@ export class Plugin extends PluginBase {
     );
     // Obsidian's CJS declarations and CodeMirror's ESM declarations have distinct private type identities.
     this.registerEditorExtension(castTo(repairs.extension));
-    this.problemFixes = new ProblemFixes({ app: this.app, getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(), getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(), notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent), repairs });
+    this.problemFixes = new ProblemFixes({ addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern), app: this.app, getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(), getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(), notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent), repairs });
     const engine = this.linkEngine;
     const diagnostics = new EditorProblems({
       getPath: (state): null | string => state.field(castTo<StateField<MarkdownFileInfo>>(editorInfoField), false)?.file?.path ?? null,
@@ -313,6 +354,9 @@ export class Plugin extends PluginBase {
       if (applied.externalAttachmentLinkMode !== previous.externalAttachmentLinkMode) {
         checks.misplacedAttachmentComponent.refresh();
       }
+      if (!isDeepEqual(applied.externalUrlRules, previous.externalUrlRules)) {
+        checks.externalUrlCheckComponent.refreshAll();
+      }
       this.renderProblemsViews();
     };
     registerAsyncEvent(this, settingsComponent.on('saveSettings', apply));
@@ -412,6 +456,7 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
   return {
     checkMode: settings.checkMode,
     externalAttachmentLinkMode: settings.externalAttachmentLinkMode,
+    externalUrlRules: [settings.isExternalUrlCheckEnabled, [...settings.externalUrlIgnorePatterns], { ...settings.externalUrlSeverities }],
     pathRules: [settings.maxVaultRootPathLength, ...settings.pathCompatibilityPlatforms]
   };
 }

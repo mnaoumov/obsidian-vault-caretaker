@@ -8,11 +8,34 @@ import {
 import { PluginSettingsTabBase } from '@mnaoumov/obsidian-lib/plugin/plugin-settings-tab';
 
 import type { PluginSettings } from './plugin-settings.ts';
+import type { ReportableUrlStatus } from './url-checker.ts';
 
 import {
   CheckMode,
-  togglePlatform
+  togglePlatform,
+  UrlProblemSeverity
 } from './plugin-settings.ts';
+import {
+  REPORTABLE_URL_STATUSES,
+  URL_STATUS_LABELS
+} from './url-checker.ts';
+
+const SEVERITY_LABELS: Readonly<Record<UrlProblemSeverity, string>> = {
+  [UrlProblemSeverity.Error]: 'Error',
+  [UrlProblemSeverity.Off]: 'Do not report',
+  [UrlProblemSeverity.Warning]: 'Warning'
+};
+
+const SEVERITY_BY_VALUE: ReadonlyMap<string, UrlProblemSeverity> = new Map(Object.values(UrlProblemSeverity).map((severity) => [severity, severity]));
+
+const URL_STATUS_DESCRIPTIONS: Readonly<Record<ReportableUrlStatus, string>> = {
+  'gone': 'The site says the page does not exist (HTTP 404 or 410).',
+  'moved': 'The page has moved for good to another address. A quick fix puts the new address in the note.',
+  'needs-login': 'The site asks for a sign-in, or refuses automated checks (HTTP 401 or 403). The page may open fine in your browser.',
+  'not-checked': 'Addresses that were skipped: local and private network addresses, the skip list, and sites that limited the requests.',
+  'site-error': 'The site answered with an error, such as HTTP 500.',
+  'unreachable': 'No answer: the host name does not exist, the connection failed, or the site took too long. It may need a VPN or a network this device is not on.'
+};
 
 const MODE_LABELS: Readonly<Record<CheckMode, string>> = {
   [CheckMode.Continuous]: 'Continuous',
@@ -105,6 +128,63 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.settingEx({
+        desc: 'When a check command runs, also ask each website linked from the checked notes whether the page still opens. This sends a request to every site the notes link, which uses data and tells each site which of its pages the notes hold. Nothing is sent until a check command runs.',
+        name: 'Check web addresses',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'isExternalUrlCheckEnabled', valueComponent: toggle });
+          });
+        }
+      }),
+      ...REPORTABLE_URL_STATUSES.map((status) =>
+        this.settingEx({
+          desc: URL_STATUS_DESCRIPTIONS[status],
+          name: `Web addresses: ${URL_STATUS_LABELS[status]}`,
+          render: (setting) => {
+            setting.addDropdown((dropdown) => {
+              dropdown.addOptions(SEVERITY_LABELS);
+              this.bind({
+                componentToPluginSettingsValueConverter: (severity: string) => ({ ...this.pluginSettingsComponent.settings.externalUrlSeverities, [status]: parseSeverity(severity) }),
+                pluginSettingsToComponentValueConverter: (severities) => severities[status],
+                propertyName: 'externalUrlSeverities',
+                valueComponent: dropdown
+              });
+            });
+          },
+          visible: () => this.pluginSettingsComponent.settings.isExternalUrlCheckEnabled
+        })
+      ),
+      this.settingEx({
+        desc: 'One host name or address per line. A host name such as example.com also covers its subdomains. An address skips exactly that page; end it with * to skip every page under it.',
+        name: 'Web addresses to skip',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'externalUrlIgnorePatterns', valueComponent: multipleText });
+          });
+        },
+        visible: () => this.pluginSettingsComponent.settings.isExternalUrlCheckEnabled
+      }),
+      this.settingEx({
+        desc: 'How many seconds a site has to answer before its address is reported as unreachable.',
+        name: 'Web address timeout',
+        render: (setting) => {
+          setting.addNumber(($number) => {
+            this.bind({ propertyName: 'externalUrlTimeoutInSeconds', valueComponent: $number });
+          });
+        },
+        visible: () => this.pluginSettingsComponent.settings.isExternalUrlCheckEnabled
+      }),
+      this.settingEx({
+        desc: 'How many hours an answer is reused before the site is asked again. 0 asks every time.',
+        name: 'Remember web address answers',
+        render: (setting) => {
+          setting.addNumber(($number) => {
+            this.bind({ propertyName: 'externalUrlCacheHours', valueComponent: $number });
+          });
+        },
+        visible: () => this.pluginSettingsComponent.settings.isExternalUrlCheckEnabled
+      }),
+      this.settingEx({
         desc: 'The note Export problems writes. Each export replaces it.',
         name: 'Report note',
         render: (setting) => {
@@ -115,4 +195,8 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
       })
     ];
   }
+}
+
+function parseSeverity(value: string): UrlProblemSeverity {
+  return SEVERITY_BY_VALUE.get(value) ?? UrlProblemSeverity.Off;
 }

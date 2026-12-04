@@ -26,7 +26,8 @@ import { PluginSettingsTab } from './plugin-settings-tab.ts';
 import {
   CheckMode,
   PluginSettings,
-  togglePlatform
+  togglePlatform,
+  UrlProblemSeverity
 } from './plugin-settings.ts';
 import { Plugin } from './plugin.ts';
 
@@ -84,6 +85,10 @@ describe('Plugin settings', () => {
 
   it.each([
     ['checkMode', 'Sometimes'],
+    ['externalUrlCacheHours', -1],
+    ['externalUrlSeverities', { gone: 'Loud' }],
+    ['externalUrlTimeoutInSeconds', 0],
+    ['externalUrlTimeoutInSeconds', 121],
     ['externalAttachmentLinkMode', 'Other'],
     ['forbiddenCharacterReplacement', ':'],
     ['maxVaultRootPathLength', -1],
@@ -129,6 +134,16 @@ describe('Settings tab', () => {
     expect(visible()).toBe(true);
     await component.setProperty('checkMode', CheckMode.OnDemand);
     expect(visible()).toBe(false);
+    const severities = bound.filter((params) => params.propertyName === 'externalUrlSeverities');
+    expect(severities).toHaveLength(6);
+    expect(severities[0]?.pluginSettingsToComponentValueConverter?.(component.settings.externalUrlSeverities)).toBe(UrlProblemSeverity.Error);
+    expect(severities[0]?.componentToPluginSettingsValueConverter?.(UrlProblemSeverity.Warning)).toMatchObject({ gone: UrlProblemSeverity.Warning, moved: UrlProblemSeverity.Warning });
+    expect(severities[0]?.componentToPluginSettingsValueConverter?.('Unknown')).toMatchObject({ gone: UrlProblemSeverity.Off });
+    const webSettings = definitions.filter((definition) => 'name' in definition && /^Web address|^Remember web/u.test(definition.name));
+    expect(webSettings).toHaveLength(9);
+    expect(webSettings.map((definition) => castTo<Record<'visible', () => boolean>>(definition).visible())).toEqual(Array.from({ length: 9 }, () => false));
+    await component.setProperty('isExternalUrlCheckEnabled', true);
+    expect(webSettings.map((definition) => castTo<Record<'visible', () => boolean>>(definition).visible())).toEqual(Array.from({ length: 9 }, () => true));
     tab.hide();
   });
 });
