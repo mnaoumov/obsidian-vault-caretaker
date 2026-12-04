@@ -218,7 +218,7 @@ describe('ProblemFixes HTML problems', () => {
   it('offers no fix, because a lexical candidate never justifies deleting markup', async () => {
     const { app, engine, file } = await engineFixture();
     engine.setHtmlDiagnostics(file.path, [diagnostic('sanitized', 0)]);
-    const fixes = new ProblemFixes({ app, getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), notify: vi.fn(), repairs: castTo({}) });
+    const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), notify: vi.fn(), repairs: castTo({}) });
     expect(await fixes.getFixes(ensureNonNullable(engine.getProblems(file.path)[0]))).toEqual([]);
   });
 });

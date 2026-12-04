@@ -42,6 +42,7 @@ import type {
   RepairFileEdit
 } from './auto-repair-component.ts';
 import type {
+  ExternalUrlFinding,
   LinkChange,
   LinkProblem,
   LinkRow,
@@ -71,6 +72,10 @@ import {
 
 const BLOCK_PREFIX_LENGTH = 2;
 const BLOCK_PREVIEW_LENGTH = 60;
+/**
+The Wayback Machine serves its latest copy of the address that follows this prefix.
+*/
+const WAYBACK_MACHINE_PREFIX = 'https://web.archive.org/web/';
 
 /**
 The rules a repaired name is held to, and what replaces each forbidden character.
@@ -102,6 +107,10 @@ export interface ProblemFix {
 Dependencies shared by quick fixes and their single-operation undo.
 */
 export interface ProblemFixesConstructorParams {
+  /**
+  Adds one line to the web address ignore list and saves the settings.
+  */
+  readonly addExternalUrlIgnorePattern: (pattern: string) => Promise<void>;
   readonly app: App;
   /**
   Read when the fixes are offered, so a repaired name follows the current settings.
@@ -195,6 +204,9 @@ export class ProblemFixes {
     }
     if (problem.missingCommunityPluginId !== undefined) {
       return this.getCommunityPluginFixes(problem.missingCommunityPluginId);
+    }
+    if (problem.externalUrl) {
+      return this.getExternalUrlFixes(row, problem.externalUrl);
     }
     // An HTML candidate comes from a lexical index; deleting markup on its word could lose content.
     if (problem.html) {
@@ -354,6 +366,30 @@ export class ProblemFixes {
         });
       }
     }];
+  }
+
+  /**
+  A moved address can take its new one, and a gone one its Wayback Machine copy. Any address the check could not tell
+  about can go on the ignore list, alone or with its whole host.
+  */
+  private getExternalUrlFixes(row: LinkRow, finding: ExternalUrlFinding): ProblemFix[] {
+    const fixes: ProblemFix[] = [];
+    if (finding.status === 'moved' && finding.movedTo !== null) {
+      const { movedTo } = finding;
+      fixes.push({ label: `Use ${movedTo}`, run: () => this.replaceUrl(row, finding.url, movedTo) });
+    }
+    if (finding.status === 'gone') {
+      const archived = `${WAYBACK_MACHINE_PREFIX}${finding.url}`;
+      fixes.push({ label: `Use the Wayback Machine copy ${archived}`, run: () => this.replaceUrl(row, finding.url, archived) });
+    }
+    if (finding.status !== 'not-checked') {
+      fixes.push({ label: 'Ignore this address in web address checks', run: () => this.params.addExternalUrlIgnorePattern(finding.url) });
+      const host = getHostName(finding.url);
+      if (host !== null) {
+        fixes.push({ label: `Ignore every address on ${host} in web address checks`, run: () => this.params.addExternalUrlIgnorePattern(host) });
+      }
+    }
+    return fixes;
   }
 
   private async getFileFixes(problem: LinkProblem, subpath: string): Promise<ProblemFix[]> {
@@ -536,6 +572,19 @@ export class ProblemFixes {
     return intents;
   }
 
+  /**
+  Replaces one written address, only if the note still holds it where the check found it.
+  */
+  private async replaceUrl(row: LinkRow, url: string, replacement: string): Promise<void> {
+    const offset = row.position?.start.offset ?? -1;
+    const file = this.params.app.vault.getFileByPath(row.sourcePath);
+    const before = file ? await readSafe(this.params.app, file) : null;
+    if (before?.slice(offset, offset + url.length) !== url) {
+      throw new Error('The note changed since the problem was found. Open quick fixes again.');
+    }
+    await this.commit([{ after: before.slice(0, offset) + replacement + before.slice(offset + url.length), before, path: row.sourcePath }]);
+  }
+
   private async retarget(rows: readonly LinkRow[], path: string, subpath: string): Promise<void> {
     const file = this.params.app.vault.getFileByPath(path);
     if (!file || (subpath && !resolveSubpath(this.params.app.metadataCache.getFileCache(file) ?? {}, subpath))) {
@@ -675,6 +724,14 @@ function getCauseChanges(problem: LinkProblem): readonly LinkChange[] {
     return [];
   }
   return problem.cause.kind === 'batch' ? problem.cause.changes ?? [] : [problem.cause];
+}
+
+function getHostName(url: string): null | string {
+  try {
+    return new URL(url).hostname || null;
+  } catch {
+    return null;
+  }
 }
 
 function getParentPath(path: string): string {

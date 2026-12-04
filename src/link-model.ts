@@ -3,6 +3,27 @@ import type { Pos } from 'obsidian';
 
 import type { HtmlDiagnostic } from './advanced-metadata-cache.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
+import type { ReportableUrlStatus } from './url-checker.ts';
+
+/**
+What checking one external address found, on the problem that reports it.
+*/
+export interface ExternalUrlFinding {
+  /**
+  Why, in a sentence: the HTTP status, the network error, or why it was not checked.
+  */
+  readonly detail: string;
+  /**
+  Where a permanent redirect leads; `null` unless the status is `moved`.
+  */
+  readonly movedTo: null | string;
+  readonly severity: 'error' | 'warning';
+  readonly status: ReportableUrlStatus;
+  /**
+  The address exactly as written in the note.
+  */
+  readonly url: string;
+}
 
 /**
 The operation against which a snapshot is compared.
@@ -38,6 +59,10 @@ An unresolved row; a new break keeps its cause until it is repaired.
 export interface LinkProblem {
   readonly cause: LinkChange | null;
   /**
+  Present only on an external address problem, whose row has the external-url kind and no target.
+  */
+  readonly externalUrl?: ExternalUrlFinding;
+  /**
   Present only on an HTML problem, whose row has the html kind and no target.
   */
   readonly html?: HtmlDiagnostic;
@@ -69,7 +94,7 @@ One metadata reference and its current resolution.
 export interface LinkRow {
   readonly id: string;
   readonly key: null | string;
-  readonly kind: 'community-plugin' | 'embed' | 'frontmatter' | 'html' | 'link' | 'misplaced-attachment' | 'path' | 'reference' | 'syntax';
+  readonly kind: 'community-plugin' | 'embed' | 'external-url' | 'frontmatter' | 'html' | 'link' | 'misplaced-attachment' | 'path' | 'reference' | 'syntax';
   readonly link: string;
   /**
   Frontmatter metadata supplies a key rather than an exact text range.

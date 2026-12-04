@@ -54,6 +54,9 @@ const { getAttachmentPlacement, selectItem } = vi.hoisted(() => ({
   selectItem: vi.fn<(params: SelectItemCall) => Promise<unknown>>()
 }));
 vi.mock('@mnaoumov/obsidian-lib/modals/select-item', () => ({ selectItem }));
+const { webTransport } = vi.hoisted(() => ({ webTransport: vi.fn<() => Promise<unknown>>() }));
+vi.mock('./desktop-http-transport.ts', () => ({ createDesktopHttpTransport: (): unknown => webTransport }));
+vi.mock('./request-url-transport.ts', () => ({ createRequestUrlTransport: (): unknown => webTransport }));
 vi.mock('@mnaoumov/obsidian-lib/misplaced-attachment', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@mnaoumov/obsidian-lib/misplaced-attachment')>()),
   getAttachmentPlacement
@@ -503,5 +506,47 @@ describe('Continuous mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
     expect(plugin.getProblems().filter((problem) => problem.status === 'new')).toEqual([]);
     expect(kinds(plugin, 'Folder/Broken.md')).toEqual(['link']);
     plugin.unload();
+  });
+});
+
+describe('Web address check', () => {
+  it('runs with a check command only when turned on, and follows the ignore list', async () => {
+    const { app, plugin } = await fixture();
+    await app.vault.create('Web.md', 'See https://example.com/gone');
+    webTransport.mockResolvedValue({ location: null, status: 404 });
+    await plugin.runCheck({ kind: 'file', path: 'Web.md' });
+    expect(webTransport).not.toHaveBeenCalled();
+    const settings = ensureNonNullable(plugin.settingsComponent);
+    await settings.editAndSave((value) => {
+      value.isExternalUrlCheckEnabled = true;
+    });
+    await plugin.runCheck({ kind: 'file', path: 'Web.md' });
+    expect(kinds(plugin, 'Web.md')).toEqual(['external-url']);
+    expect(plugin.getExternalUrlCheckSettings().options.timeoutInMilliseconds).toBe(10_000);
+    const problem = ensureNonNullable(plugin.getProblems().find((candidate) => candidate.row.kind === 'external-url'));
+    const fixes = await ensureNonNullable(plugin.problemFixes).getFixes(problem);
+    await ensureNonNullable(fixes.find((fix) => fix.label.startsWith('Ignore every address on example.com'))).run();
+    await plugin.addExternalUrlIgnorePattern('example.com');
+    expect(settings.settings.externalUrlIgnorePatterns).toEqual(['example.com']);
+    await settle();
+    expect(kinds(plugin, 'Web.md')).toEqual([]);
+    plugin.unload();
+  });
+
+  it('keeps the last check when the plugin unloads while the sites are asked', async () => {
+    const { app, plugin } = await fixture({ ...ON_DEMAND_DATA, isExternalUrlCheckEnabled: true });
+    await app.vault.create('Web.md', 'See https://example.com/slow');
+    await plugin.runCheck(VAULT_SCOPE);
+    const last = plugin.lastCheck;
+    webTransport.mockImplementation(async () => {
+      castTo<AbortOwner>(plugin).abortSignalComponent.unload();
+      await noopAsync();
+      return { location: null, status: 200 };
+    });
+    await ensureNonNullable(plugin.settingsComponent).editAndSave((value) => {
+      value.externalUrlCacheHours = 0;
+    });
+    await plugin.runCheck(VAULT_SCOPE);
+    expect(plugin.lastCheck).toBe(last);
   });
 });
