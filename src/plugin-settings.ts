@@ -100,6 +100,11 @@ export class PluginSettings {
   The note the problems are exported to.
   */
   public reportPath = 'problems-report.md';
+  /**
+  Whether a name stored on disk in a Unicode form other than NFC is reported. Such names come from outside Obsidian, and
+  sync, git and backup tools see the two forms as two different names.
+  */
+  public shouldNormalizeUnicodeNames = true;
 }
 
 /**

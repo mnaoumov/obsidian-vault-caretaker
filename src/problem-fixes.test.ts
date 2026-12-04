@@ -64,7 +64,7 @@ async function fixture(content = '[[Missing|Label]]\n'): Promise<Fixture> {
   engine.initialize();
   const notify = vi.fn<(message: string, undo: () => Promise<void>) => void>();
   const repairs = new AutoRepairComponent({ app, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(app, 'vault-problems') });
-  const service = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), notify, repairs });
+  const service = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
   const problem = ensureNonNullable(engine.getProblems(source.path)[0]);
   async function run(prefix: string, item: LinkProblem = problem): Promise<void> {
     const fixes = await service.getFixes(item);
@@ -419,7 +419,7 @@ describe('Fix all unambiguous', () => {
 });
 
 function noPathRules(): PathRepairScope {
-  return { forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [] };
+  return { forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [], shouldNormalizeUnicodeNames: false };
 }
 
 function syntaxProblem(sourcePath: string, content: string): LinkProblem {

@@ -1,7 +1,9 @@
 import type { GitRename } from '@mnaoumov/obsidian-lib/broken-link-candidates';
+import type { PathCompatibilityViolation } from '@mnaoumov/obsidian-lib/path-compatibility';
 import type {
   App,
   Reference,
+  TAbstractFile,
   TFile
 } from 'obsidian';
 
@@ -22,7 +24,10 @@ import {
 import { parseMetadata } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { getAttachmentPlacement } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import { parseLink } from '@mnaoumov/obsidian-lib/parse-link';
-import { repairName } from '@mnaoumov/obsidian-lib/path-compatibility';
+import {
+  PathCompatibilityViolationType,
+  repairName
+} from '@mnaoumov/obsidian-lib/path-compatibility';
 import {
   createFolderSafe,
   readSafe
@@ -69,6 +74,7 @@ import {
   applySyntaxFix,
   findSyntaxIssues
 } from './syntax-checks.ts';
+import { UnicodeNormalizationOutcome } from './unicode-name-normalizer.ts';
 
 const BLOCK_PREFIX_LENGTH = 2;
 const BLOCK_PREVIEW_LENGTH = 60;
@@ -117,6 +123,10 @@ export interface ProblemFixesConstructorParams {
   */
   readonly getPathRepairScope: () => PathRepairScope;
   readonly getProblems: () => readonly LinkProblem[];
+  /**
+  Stores the name of an item, and of each folder above it, in Unicode NFC on disk, then checks it again.
+  */
+  readonly normalizeUnicodeName: (file: TAbstractFile) => Promise<UnicodeNormalizationOutcome>;
   readonly notify: (message: string, undo: () => Promise<void>) => void;
   readonly repairs: AutoRepairComponent;
 }
@@ -197,7 +207,7 @@ export class ProblemFixes {
       return this.getSyntaxFixes(row.sourcePath, problem.syntax);
     }
     if (problem.pathViolation) {
-      return this.getPathFixes(row.sourcePath);
+      return this.getPathFixes(row.sourcePath, problem.pathViolation);
     }
     if (problem.misplacedAttachment) {
       return this.getMisplacedAttachmentFixes(row.sourcePath, problem.misplacedAttachment);
@@ -476,10 +486,29 @@ export class ProblemFixes {
     return [{ label: `Move ${attachmentFile.name} to ${folder}`, run: () => this.move(attachmentFile.path, newPath) }];
   }
 
-  private getPathFixes(path: string): ProblemFix[] {
+  private getPathFixes(path: string, violation: PathCompatibilityViolation): ProblemFix[] {
     const file = this.params.app.vault.getAbstractFileByPath(path);
     if (!file) {
       return [];
+    }
+    switch (violation.type) {
+      case PathCompatibilityViolationType.NameCollision: {
+        // Which of the colliding names to keep is the user's choice, so a collision is only reported.
+        return [];
+      }
+      case PathCompatibilityViolationType.UnicodeNotNormalized: {
+        return [{
+          label: 'Store the name in Unicode NFC',
+          run: async (): Promise<void> => {
+            if (await this.params.normalizeUnicodeName(file) === UnicodeNormalizationOutcome.Collision) {
+              throw new Error(`Cannot store ${path} in Unicode NFC: its folder on disk already holds that spelling as a separate entry. Rename or remove one of them.`);
+            }
+          }
+        }];
+      }
+      default: {
+        break;
+      }
     }
     const scope = this.params.getPathRepairScope();
     const parentPath = getParentPath(path);

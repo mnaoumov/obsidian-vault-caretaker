@@ -80,8 +80,9 @@ function fixture(enabledIds: readonly string[], installedIds: readonly string[])
   const fixes = new ProblemFixes({
     addExternalUrlIgnorePattern: vi.fn(),
     app,
-    getPathRepairScope: (): PathRepairScope => ({ forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [] }),
+    getPathRepairScope: (): PathRepairScope => ({ forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [], shouldNormalizeUnicodeNames: false }),
     getProblems: (): readonly LinkProblem[] => engine.getAllProblems(),
+    normalizeUnicodeName: vi.fn(),
     notify,
     repairs
   });

@@ -100,6 +100,15 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         })
       ),
       this.settingEx({
+        desc: 'Report every file and folder name stored on disk in a Unicode form other than NFC, such as a letter stored as a base letter plus a combining mark. Sync, git and backup tools see the two forms as two different names. Its quick fix stores the name in NFC without renaming it in the vault, so no link changes.',
+        name: 'Unicode name form',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldNormalizeUnicodeNames', valueComponent: toggle });
+          });
+        }
+      }),
+      this.settingEx({
         desc: 'The length, in characters, of the deepest folder this vault is synced to. 0 uses this vault\'s own folder.',
         name: 'Longest vault folder path',
         render: (setting) => {

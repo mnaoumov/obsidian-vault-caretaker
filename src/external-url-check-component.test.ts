@@ -304,7 +304,7 @@ describe('ProblemFixes for web addresses', () => {
       await noopAsync();
     });
     const repairs = new AutoRepairComponent({ app: base.app, engine: base.engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(base.app, 'vault-problems') });
-    const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: addPattern, app: base.app, getPathRepairScope: (): PathRepairScope => ({ forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [] }), getProblems: (): readonly LinkProblem[] => base.engine.getAllProblems(), notify, repairs });
+    const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: addPattern, app: base.app, getPathRepairScope: (): PathRepairScope => ({ forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [], shouldNormalizeUnicodeNames: false }), getProblems: (): readonly LinkProblem[] => base.engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
     return { addPattern, fixes, fixture: base, notify };
   }
 
