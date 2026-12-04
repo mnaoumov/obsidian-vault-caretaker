@@ -80,6 +80,17 @@ export class HtmlCheckComponent extends ComponentEx {
     this.onStatusChanged = params.onStatusChanged;
   }
 
+  /**
+  Checks one note now, whatever the check mode; without the provider there is nothing to ask, and the status says so.
+  */
+  public async check(path: string): Promise<void> {
+    const signal = this.abortController.signal;
+    const diagnostics = await this.api?.getHtmlDiagnosticsSafe(path);
+    if (diagnostics !== undefined && !signal.aborted) {
+      this.publish(path, diagnostics);
+    }
+  }
+
   public override onload(): void {
     const ref = watchPluginApi<AdvancedMetadataCacheHtmlApi>({
       apiVersionRange: ADVANCED_METADATA_CACHE_HTML_API_VERSION_RANGE,
@@ -99,6 +110,9 @@ export class HtmlCheckComponent extends ComponentEx {
       if (this.isScanning) {
         this.changedDuringScan.add(file.path);
       }
+      if (!this.engine.isWatched(file.path)) {
+        return;
+      }
       invokeAsyncSafely(() => this.refresh(file.path, this.abortController.signal));
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
@@ -114,6 +128,13 @@ export class HtmlCheckComponent extends ComponentEx {
     connect();
   }
 
+  /**
+  Starts over under the current check mode.
+  */
+  public refreshAll(): void {
+    this.connect(this.api);
+  }
+
   private connect(api: AdvancedMetadataCacheHtmlApi | null): void {
     this.abortController.abort();
     this.abortController = new AbortController();
@@ -121,10 +142,11 @@ export class HtmlCheckComponent extends ComponentEx {
     this.api = api;
     this.uncheckedPaths.clear();
     this.changedDuringScan.clear();
-    this.isScanning = api !== null;
+    const shouldScan = api !== null && this.engine.isContinuous();
+    this.isScanning = shouldScan;
     this.engine.clearHtmlDiagnostics();
     this.onStatusChanged();
-    if (!api) {
+    if (!shouldScan) {
       return;
     }
     this.app.workspace.onLayoutReady(() => {

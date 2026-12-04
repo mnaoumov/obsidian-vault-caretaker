@@ -31,23 +31,34 @@ export class CommunityPluginComponent extends ComponentEx {
     this.engine = params.engine;
   }
 
+  /**
+  Compares the enabled ids with the installed manifests.
+  */
+  public check(): void {
+    const { enabledPlugins, manifests } = this.app.plugins;
+    const missingIds = [...enabledPlugins].filter((id) => !Object.hasOwn(manifests, id)).sort((left, right) => left.localeCompare(right));
+    this.engine.setMissingCommunityPlugins(getCommunityPluginsConfigPath(this.app), missingIds);
+  }
+
   public override onload(): void {
     this.app.workspace.onLayoutReady(() => {
       // The registry fires `changed` after each manifest load, enable, disable, install and uninstall.
       this.registerEvent(this.app.plugins.on('changed', () => {
-        this.check();
+        if (this.engine.isWatched(getCommunityPluginsConfigPath(this.app))) {
+          this.check();
+        }
       }));
-      this.check();
+      this.refresh();
     });
   }
 
   /**
-  Compares the enabled ids with the installed manifests.
+  Checks at once in continuous mode, after startup or a mode change.
   */
-  private check(): void {
-    const { enabledPlugins, manifests } = this.app.plugins;
-    const missingIds = [...enabledPlugins].filter((id) => !Object.hasOwn(manifests, id)).sort((left, right) => left.localeCompare(right));
-    this.engine.setMissingCommunityPlugins(getCommunityPluginsConfigPath(this.app), missingIds);
+  public refresh(): void {
+    if (this.engine.isContinuous()) {
+      this.check();
+    }
   }
 }
 

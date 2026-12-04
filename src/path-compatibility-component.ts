@@ -53,15 +53,34 @@ export class PathCompatibilityComponent extends ComponentEx {
     this.getScope = params.getScope;
   }
 
+  /**
+  Checks a file name, or a folder name and every name under it, now, whatever the check mode.
+
+  A folder's path is a prefix of every path under it, so a rename of the folder changes them all.
+  */
+  public checkTree(file: TAbstractFile): void {
+    this.check(file);
+    if (!isFolder(file)) {
+      return;
+    }
+    for (const child of file.children) {
+      this.checkTree(child);
+    }
+  }
+
   public override onload(): void {
     this.app.workspace.onLayoutReady(() => {
       // Obsidian replays a create event for every file while it loads the vault; the scan below covers those.
       this.registerEvent(this.app.vault.on('create', (file) => {
-        this.check(file);
+        if (this.engine.isContinuous()) {
+          this.check(file);
+        }
       }));
       this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
-        this.engine.clearPathViolations(oldPath);
-        this.checkTree(file);
+        const clearedPaths = this.engine.clearPathViolations(oldPath);
+        if (this.engine.isContinuous() || clearedPaths.length > 0) {
+          this.checkTree(file);
+        }
       }));
       this.registerEvent(this.app.vault.on('delete', (file) => {
         this.engine.clearPathViolations(file.path);
@@ -72,14 +91,23 @@ export class PathCompatibilityComponent extends ComponentEx {
   }
 
   /**
-  Checks every name again, after a setting changed.
+  Checks every name again, after a setting changed; on demand, only the names already listed.
   */
   public refresh(): void {
     if (!this.isReady) {
       return;
     }
-    this.engine.clearPathViolations(null);
-    this.checkTree(this.app.vault.getRoot());
+    const clearedPaths = this.engine.clearPathViolations(null);
+    if (this.engine.isContinuous()) {
+      this.checkTree(this.app.vault.getRoot());
+      return;
+    }
+    for (const path of clearedPaths) {
+      const file = this.app.vault.getAbstractFileByPath(path);
+      if (file) {
+        this.check(file);
+      }
+    }
   }
 
   private check(file: TAbstractFile): void {
@@ -92,18 +120,5 @@ export class PathCompatibilityComponent extends ComponentEx {
       file.path,
       findPathCompatibilityViolations({ isFolder: isFolder(file), maxVaultRootPathLength: scope.maxVaultRootPathLength, path: file.path, platforms: scope.platforms })
     );
-  }
-
-  /**
-  A folder's path is a prefix of every path under it, so a rename of the folder changes them all.
-  */
-  private checkTree(file: TAbstractFile): void {
-    this.check(file);
-    if (!isFolder(file)) {
-      return;
-    }
-    for (const child of file.children) {
-      this.checkTree(child);
-    }
   }
 }

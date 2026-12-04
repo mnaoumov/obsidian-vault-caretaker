@@ -303,14 +303,13 @@ describe('Problems panel', () => {
     plugin.unload();
   });
 
-  it('persists ignore globs without discarding other plugin data and refreshes existing views', async () => {
+  it('refreshes existing views when the ignored paths change', async () => {
     const { app, leaf, plugin, view } = await fixture();
     leaf.view = view;
-    vi.spyOn(plugin, 'loadData').mockResolvedValue({ other: 'kept' });
-    const save = vi.spyOn(plugin, 'saveData').mockResolvedValue();
     vi.spyOn(app.workspace, 'getLeavesOfType').mockReturnValue([leaf, app.workspace.getLeaf(false)]);
-    await plugin.setIgnoredPaths(' Folder/** \n\narchive ');
-    expect(save).toHaveBeenCalledWith({ ignoredPaths: ['Folder/**', 'archive'], other: 'kept' });
+    await ensureNonNullable(plugin.settingsComponent).editAndSave((settings) => {
+      settings.ignoredPaths = ['Folder/**', 'archive'];
+    });
     expect(view.contentEl.textContent).toContain('No problems match');
     const command = PluginHost.fromOriginalType2__(plugin).commands__.get('open-problems');
     command?.callback?.();

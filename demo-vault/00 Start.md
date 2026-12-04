@@ -20,6 +20,8 @@ Open [05 HTML problems](<./05 HTML problems.md>) for HTML tags that Obsidian doe
 
 Open [06 Path and attachment checks](<./06 Path and attachment checks.md>) for names a platform cannot store or a link cannot reach, and attachments kept outside their folder.
 
+Open [07 Check modes](<./07 Check modes.md>) to check one file, one folder or the entire vault when you ask, and to export the problems to a note.
+
 ## Materials
 
 The [source note](<./Materials/01 Live links/Source.md>) and [target note](<./Materials/01 Live links/Target.md>) supply the walkthrough's linked material.

@@ -64,6 +64,37 @@ interface Setup {
  */
 class ProviderPlugin extends Plugin {}
 
+describe('On-demand HTML checks', () => {
+  it('asks the provider only for a note that is checked, or that already lists a problem', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    const file = await app.vault.create('Note.md', '<foo>');
+    vi.spyOn(app.metadataCache, 'getFileCache').mockReturnValue({} satisfies CachedMetadata);
+    const engine = new LinkEngine({ app, isContinuous: (): boolean => false, notify: noop });
+    engine.initialize();
+    const component = new HtmlCheckComponent({ app, engine, onStatusChanged: noop });
+    component.load();
+    await component.check(file.path);
+    expect(engine.getProblems(file.path)).toEqual([]);
+    let answer: Answer = [diagnostic('unknown', 0)];
+    const { query } = publish(app, () => Promise.resolve(answer));
+    expect(component.statusMessage).toBeNull();
+    app.metadataCache.trigger('changed', file, '', {});
+    expect(query).not.toHaveBeenCalled();
+    await component.check(file.path);
+    expect(engine.getProblems(file.path)).toHaveLength(1);
+    answer = [];
+    app.metadataCache.trigger('changed', file, '', {});
+    await vi.waitFor(() => {
+      expect(engine.getProblems(file.path)).toEqual([]);
+    });
+    answer = [diagnostic('unknown', 0)];
+    const check = component.check(file.path);
+    component.unload();
+    await check;
+    expect(engine.getProblems(file.path)).toEqual([]);
+  });
+});
+
 const owners: Component[] = [];
 
 afterEach(() => {

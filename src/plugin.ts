@@ -1,30 +1,47 @@
 import type { StateField } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
+import type { ReadonlyPluginSettings } from '@mnaoumov/obsidian-lib/components/plugin-settings-component';
+import type { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import type { MarkdownFileInfo } from 'obsidian';
 
 import { OpenBugReportCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-bug-report-command-handler';
 import { OpenDemoVaultCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-demo-vault-command-handler';
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
-import {
-  getCurrentPathCompatibilityPlatform,
-  getForbiddenCharacterReplacementValidationMessage,
-  PATH_COMPATIBILITY_PLATFORMS,
-  PathCompatibilityPlatform
-} from '@mnaoumov/obsidian-lib/path-compatibility';
+import { registerAsyncEvent } from '@mnaoumov/obsidian-lib/components/async-events-component';
+import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/plugin-settings-tab-component';
+import { PluginDataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 import { PluginBase } from '@mnaoumov/obsidian-lib/plugin/plugin';
+import { PluginEventSourceImpl } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
-import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import {
+  castTo,
+  isDeepEqual
+} from '@mnaoumov/typescript-lib/object-utils';
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { getDataAdapterEx } from '@obsidian-typings/obsidian-public-latest/implementations';
 import {
   editorInfoField,
   Menu
 } from 'obsidian';
 
+import type { CheckScope } from './check-scope.ts';
 import type { RangedLinkProblem } from './editor-problems.ts';
 import type { LinkProblem } from './link-model.ts';
 import type { PathRepairScope } from './problem-fixes.ts';
+import type {
+  VaultCheck,
+  VaultCheckerConstructorParams
+} from './vault-checker.ts';
 
 import { AutoRepairComponent } from './auto-repair-component.ts';
+import { VAULT_SCOPE } from './check-scope.ts';
+import {
+  CheckFileCommandHandler,
+  CheckFileInEditorCommandHandler,
+  CheckFolderCommandHandler,
+  CheckSelectedFolderCommandHandler,
+  CheckVaultCommandHandler,
+  ExportProblemsCommandHandler
+} from './command-handlers/check-command-handlers.ts';
 import { CommunityPluginComponent } from './community-plugin-component.ts';
 import { EditorProblems } from './editor-problems.ts';
 import { HtmlCheckComponent } from './html-check-component.ts';
@@ -32,66 +49,92 @@ import { LinkEngineComponent } from './link-engine-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
 import { PathCompatibilityComponent } from './path-compatibility-component.ts';
+import { PluginSettingsComponent } from './plugin-settings-component.ts';
+import { PluginSettingsTab } from './plugin-settings-tab.ts';
+import {
+  CheckMode,
+  PluginSettings
+} from './plugin-settings.ts';
+import { groupProblems } from './problem-filter.ts';
 import { ProblemFixes } from './problem-fixes.ts';
+import { writeProblemReport } from './problem-report.ts';
 import {
   PROBLEMS_VIEW_TYPE,
   ProblemsView
 } from './problems-view.ts';
 import { RenameHandlerBatchComponent } from './rename-handler-batch-component.ts';
 import { showRepairNotice } from './repair-notice.ts';
-import { RepairSettingTab } from './repair-setting-tab.ts';
 import { SyntaxCheckComponent } from './syntax-check-component.ts';
+import { VaultChecker } from './vault-checker.ts';
+
+const DEFAULT_SETTINGS: ReadonlyPluginSettings<PluginSettings> = new PluginSettings();
+
+interface AppliedSettings {
+  readonly checkMode: CheckMode;
+  readonly externalAttachmentLinkMode: ExternalAttachmentLinkMode;
+  readonly pathRules: readonly (number | string)[];
+}
+
+/**
+The components that judge the vault, which a mode change restarts.
+*/
+type CheckComponents = Pick<VaultCheckerConstructorParams, 'communityPluginComponent' | 'htmlCheckComponent' | 'misplacedAttachmentComponent' | 'pathCompatibilityComponent' | 'syntaxCheckComponent'>;
 
 export class Plugin extends PluginBase {
-  /**
-  Which references to an attachment outside the referencing note's attachment folder are reported.
-
-  @default {@link ExternalAttachmentLinkMode.Report}
-  */
-  public externalAttachmentLinkMode = ExternalAttachmentLinkMode.Report;
-  /**
-  What a path repair replaces each forbidden character with; empty deletes it.
-
-  @default '-'
-  */
-  public forbiddenCharacterReplacement = '-';
   /**
   The HTML checks, whose status the Problems view shows while HTML is not fully checked.
   */
   public htmlCheckComponent: HtmlCheckComponent | null = null;
-  public ignoredPaths: string[] = [];
-  /**
-  Whether editor operations may repair links automatically.
-  */
-  public isAutoRepairEnabled = true;
   /**
   The shared diagnostics source used by views and editor extensions.
   */
   public linkEngine: LinkEngine | null = null;
-  /**
-  The length of the longest vault root path the vault is expected to live under; `0` means the running vault's own root.
-
-  @default `0`
-  */
-  public maxVaultRootPathLength = 0;
-  /**
-  The platforms whose naming rules every file and folder name is held to. Only the running platform starts on: every
-  other one is the user saying where else the vault is synced.
-  */
-  public pathCompatibilityPlatforms: PathCompatibilityPlatform[] = getDefaultPlatforms();
-
   public problemFixes: null | ProblemFixes = null;
-  private misplacedAttachmentComponent: MisplacedAttachmentComponent | null = null;
-  private pathCompatibilityComponent: null | PathCompatibilityComponent = null;
+  /**
+  Owns the settings once the plugin has loaded.
+  */
+  public settingsComponent: null | PluginSettingsComponent = null;
+  /**
+  The last check the user ran, or `null` before the first since the check mode was chosen.
+  */
+  public get lastCheck(): null | VaultCheck {
+    return this.vaultChecker?.lastCheck ?? null;
+  }
+
+  /**
+  The current settings; the defaults until the plugin has loaded.
+  */
+  public get pluginSettings(): ReadonlyPluginSettings<PluginSettings> {
+    return this.settingsComponent?.settings ?? DEFAULT_SETTINGS;
+  }
+
+  private vaultChecker: null | VaultChecker = null;
+
+  /**
+  Writes the problems the Problems view shows, or every problem not ignored when it is closed, to the report note.
+  */
+  public async exportProblems(): Promise<void> {
+    const { ignoredPaths, reportPath } = this.pluginSettings;
+    const shown = this.getProblemsView()?.getShown() ?? {
+      problems: [...groupProblems(this.getProblems(), { folder: '', ignoredPaths, kind: '' }).values()].flat(),
+      scope: VAULT_SCOPE
+    };
+    try {
+      await writeProblemReport({ app: this.app, createdAt: new Date(), problems: shown.problems, reportPath, scope: shown.scope });
+      await this.app.workspace.openLinkText(reportPath, '', true);
+    } catch (error) {
+      this.showProblemError(error);
+    }
+  }
 
   /**
   The path rules as they apply now, with `0` resolved to the running vault's root.
   */
   public getPathRepairScope(): PathRepairScope {
     return {
-      forbiddenCharacterReplacement: this.forbiddenCharacterReplacement,
-      maxVaultRootPathLength: this.maxVaultRootPathLength === 0 ? getDataAdapterEx(this.app).basePath.length : this.maxVaultRootPathLength,
-      platforms: this.pathCompatibilityPlatforms
+      forbiddenCharacterReplacement: this.pluginSettings.forbiddenCharacterReplacement,
+      maxVaultRootPathLength: this.pluginSettings.maxVaultRootPathLength === 0 ? getDataAdapterEx(this.app).basePath.length : this.pluginSettings.maxVaultRootPathLength,
+      platforms: this.pluginSettings.pathCompatibilityPlatforms
     };
   }
 
@@ -100,61 +143,14 @@ export class Plugin extends PluginBase {
   }
 
   /**
-  Saves the repair preference without discarding other plugin data.
+  Checks a scope and shows the result in the Problems view, narrowed to that scope.
   */
-  public async setAutoRepairEnabled(isEnabled: boolean): Promise<void> {
-    this.isAutoRepairEnabled = isEnabled;
-    const data: unknown = await this.loadData();
-    await this.saveData({ ...(typeof data === 'object' && data !== null && data), isAutoRepairEnabled: isEnabled });
-  }
-
-  /**
-  Saves the external attachment link mode and judges every note again under it.
-  */
-  public async setExternalAttachmentLinkMode(mode: ExternalAttachmentLinkMode): Promise<void> {
-    this.externalAttachmentLinkMode = mode;
-    await this.saveSetting({ externalAttachmentLinkMode: mode });
-    this.misplacedAttachmentComponent?.refresh();
-  }
-
-  /**
-  Saves the forbidden-character replacement after checking that no platform refuses it.
-  */
-  public async setForbiddenCharacterReplacement(value: string): Promise<void> {
-    const message = getForbiddenCharacterReplacementValidationMessage(value);
-    if (message) {
-      throw new Error(message);
+  public async runCheck(scope: CheckScope): Promise<void> {
+    if (!await this.vaultChecker?.check(scope)) {
+      return;
     }
-    this.forbiddenCharacterReplacement = value;
-    await this.saveSetting({ forbiddenCharacterReplacement: value });
-  }
-
-  public async setIgnoredPaths(value: string): Promise<void> {
-    this.ignoredPaths = value.split('\n').map((path) => path.trim()).filter(Boolean);
-    const data: unknown = await this.loadData();
-    await this.saveData({ ...(typeof data === 'object' && data !== null && data), ignoredPaths: this.ignoredPaths });
-    this.renderProblemsViews();
-  }
-
-  /**
-  Saves the vault root length and checks every name again against it.
-  */
-  public async setMaxVaultRootPathLength(value: number): Promise<void> {
-    if (!Number.isSafeInteger(value) || value < 0) {
-      throw new Error('The vault root length must be a whole number of characters, 0 for this vault\'s own root.');
-    }
-    this.maxVaultRootPathLength = value;
-    await this.saveSetting({ maxVaultRootPathLength: value });
-    this.pathCompatibilityComponent?.refresh();
-  }
-
-  /**
-  Turns one platform's naming rules on or off and checks every name again.
-  */
-  public async setPathCompatibilityPlatform(platform: PathCompatibilityPlatform, isEnabled: boolean): Promise<void> {
-    this.pathCompatibilityPlatforms = PATH_COMPATIBILITY_PLATFORMS.filter((candidate) => candidate === platform ? isEnabled : this.pathCompatibilityPlatforms.includes(candidate));
-    await this.saveSetting({ pathCompatibilityPlatforms: this.pathCompatibilityPlatforms });
-    this.pathCompatibilityComponent?.refresh();
+    await this.openProblems();
+    this.getProblemsView()?.setScope(scope);
   }
 
   public showMessage(message: string): void {
@@ -166,25 +162,26 @@ export class Plugin extends PluginBase {
   }
 
   protected override async onloadImpl(): Promise<void> {
-    const data: unknown = await this.loadData();
-    this.isAutoRepairEnabled = !(typeof data === 'object' && data !== null && 'isAutoRepairEnabled' in data && data.isAutoRepairEnabled === false);
-    this.ignoredPaths = typeof data === 'object' && data !== null && 'ignoredPaths' in data && Array.isArray(data.ignoredPaths) ? data.ignoredPaths.filter((path): path is string => typeof path === 'string') : [];
-    this.loadPathAndAttachmentSettings(data);
+    const settingsComponent = this.addChild(new PluginSettingsComponent({ dataHandler: new PluginDataHandler(this), pluginEventSource: new PluginEventSourceImpl(this) }));
+    await settingsComponent.whenLoadedFromFile();
+    this.settingsComponent = settingsComponent;
+    const isContinuous = (): boolean => this.pluginSettings.checkMode === CheckMode.Continuous;
     this.linkEngine = new LinkEngine({
       app: this.app,
+      isContinuous,
       notify: (problems): void => {
         this.pluginNoticeComponent.showNotice(`${String(problems.length)} link(s) just broke: ${problems.map((problem) => problem.row.link).join(', ')}`);
       }
     });
     this.addChild(new LinkEngineComponent({ app: this.app, engine: this.linkEngine }));
     this.addChild(new RenameHandlerBatchComponent({ app: this.app, engine: this.linkEngine }));
-    this.addChild(new SyntaxCheckComponent({ app: this.app, engine: this.linkEngine }));
-    this.pathCompatibilityComponent = this.addChild(
+    const syntaxCheckComponent = this.addChild(new SyntaxCheckComponent({ app: this.app, engine: this.linkEngine }));
+    const pathCompatibilityComponent = this.addChild(
       new PathCompatibilityComponent({ app: this.app, engine: this.linkEngine, getScope: (): PathRepairScope => this.getPathRepairScope() })
     );
-    this.addChild(new CommunityPluginComponent({ app: this.app, engine: this.linkEngine }));
-    this.misplacedAttachmentComponent = this.addChild(
-      new MisplacedAttachmentComponent({ app: this.app, engine: this.linkEngine, getMode: (): ExternalAttachmentLinkMode => this.externalAttachmentLinkMode })
+    const communityPluginComponent = this.addChild(new CommunityPluginComponent({ app: this.app, engine: this.linkEngine }));
+    const misplacedAttachmentComponent = this.addChild(
+      new MisplacedAttachmentComponent({ app: this.app, engine: this.linkEngine, getMode: (): ExternalAttachmentLinkMode => this.pluginSettings.externalAttachmentLinkMode })
     );
     this.htmlCheckComponent = this.addChild(
       new HtmlCheckComponent({
@@ -195,11 +192,20 @@ export class Plugin extends PluginBase {
         }
       })
     );
+    const checks: CheckComponents = { communityPluginComponent, htmlCheckComponent: this.htmlCheckComponent, misplacedAttachmentComponent, pathCompatibilityComponent, syntaxCheckComponent };
+    this.vaultChecker = new VaultChecker({
+      abortSignal: this.abortSignalComponent.abortSignal,
+      app: this.app,
+      engine: this.linkEngine,
+      pluginNoticeComponent: this.pluginNoticeComponent,
+      ...checks
+    });
+    this.followSettings(settingsComponent, checks);
     const repairs = this.addChild(
       new AutoRepairComponent({
         app: this.app,
         engine: this.linkEngine,
-        isEnabled: (): boolean => this.isAutoRepairEnabled,
+        isEnabled: (): boolean => this.pluginSettings.isAutoRepairEnabled && isContinuous(),
         notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent),
         resourceLockComponent: this.resourceLockComponent
       })
@@ -251,7 +257,7 @@ export class Plugin extends PluginBase {
     this.addRibbonIcon('list-checks', 'Open problems', () => {
       invokeAsyncSafely(() => this.openProblems());
     });
-    this.addSettingTab(new RepairSettingTab(this.app, this));
+    const runCheck = (scope: CheckScope): Promise<void> => this.runCheck(scope);
 
     // `OpenDemoVaultCommandHandler` is what makes the README's first demo-vault route real: it downloads
     // The `<plugin-id>-demo-vault.zip` attached to the GitHub release and opens it as a vault in
@@ -270,32 +276,52 @@ export class Plugin extends PluginBase {
         pluginId: this.manifest.id,
         pluginNoticeComponent: this.pluginNoticeComponent,
         pluginVersion: this.manifest.version
-      })
+      }),
+      new CheckFileCommandHandler(runCheck),
+      new CheckFileInEditorCommandHandler(runCheck),
+      new CheckFolderCommandHandler(runCheck),
+      new CheckSelectedFolderCommandHandler(this.app, runCheck),
+      new CheckVaultCommandHandler(runCheck),
+      new ExportProblemsCommandHandler(() => this.exportProblems())
     ]);
+    // After the commands, so the Commands and menus section lists the context-menu ones.
+    this.addChild(
+      new PluginSettingsTabComponent({
+        commandHandlerComponent: this.commandHandlerComponent,
+        plugin: this,
+        pluginSettingsTab: new PluginSettingsTab({ plugin: this, pluginSettingsComponent: settingsComponent })
+      })
+    );
   }
 
   /**
-  Reads each value only when it has the right shape, so a hand-edited or older data.json falls back to the default.
+  Applies a changed setting at once, whether the user changed it here or it synced from another device.
   */
-  private loadPathAndAttachmentSettings(data: unknown): void {
-    if (typeof data !== 'object' || data === null) {
-      return;
-    }
-    if ('externalAttachmentLinkMode' in data) {
-      const mode = Object.values(ExternalAttachmentLinkMode).find((value) => value === data.externalAttachmentLinkMode);
-      this.externalAttachmentLinkMode = mode ?? this.externalAttachmentLinkMode;
-    }
-    if ('forbiddenCharacterReplacement' in data && typeof data.forbiddenCharacterReplacement === 'string' && !getForbiddenCharacterReplacementValidationMessage(data.forbiddenCharacterReplacement)) {
-      this.forbiddenCharacterReplacement = data.forbiddenCharacterReplacement;
-    }
-    if ('maxVaultRootPathLength' in data && Number.isSafeInteger(data.maxVaultRootPathLength) && Number(data.maxVaultRootPathLength) >= 0) {
-      this.maxVaultRootPathLength = Number(data.maxVaultRootPathLength);
-    }
-    if (!('pathCompatibilityPlatforms' in data) || !Array.isArray(data.pathCompatibilityPlatforms)) {
-      return;
-    }
-    const saved: unknown[] = data.pathCompatibilityPlatforms;
-    this.pathCompatibilityPlatforms = PATH_COMPATIBILITY_PLATFORMS.filter((platform) => saved.includes(platform));
+  private followSettings(settingsComponent: PluginSettingsComponent, checks: CheckComponents): void {
+    // Copies, because the settings object is edited in place.
+    let applied = getAppliedSettings(settingsComponent.settings);
+    const apply = (): void => {
+      const previous = applied;
+      applied = getAppliedSettings(settingsComponent.settings);
+      if (applied.checkMode !== previous.checkMode) {
+        this.restartChecks(checks);
+        return;
+      }
+      if (!isDeepEqual(applied.pathRules, previous.pathRules)) {
+        checks.pathCompatibilityComponent.refresh();
+      }
+      if (applied.externalAttachmentLinkMode !== previous.externalAttachmentLinkMode) {
+        checks.misplacedAttachmentComponent.refresh();
+      }
+      this.renderProblemsViews();
+    };
+    registerAsyncEvent(this, settingsComponent.on('saveSettings', apply));
+    registerAsyncEvent(this, settingsComponent.on('loadSettings', apply));
+  }
+
+  private getProblemsView(): null | ProblemsView {
+    const view = this.app.workspace.getLeavesOfType(PROBLEMS_VIEW_TYPE)[0]?.view;
+    return view instanceof ProblemsView ? view : null;
   }
 
   private async openProblems(): Promise<void> {
@@ -316,9 +342,21 @@ export class Plugin extends PluginBase {
     }
   }
 
-  private async saveSetting(values: object): Promise<void> {
-    const data: unknown = await this.loadData();
-    await this.saveData({ ...(typeof data === 'object' && data !== null && data), ...values });
+  /**
+  Drops every problem and starts over under the current check mode: a full scan, or nothing until a check runs.
+  */
+  private restartChecks(checks: CheckComponents): void {
+    const engine = ensureNonNullable(this.linkEngine);
+    this.vaultChecker?.reset();
+    checks.misplacedAttachmentComponent.reset();
+    engine.reset();
+    engine.initialize();
+    checks.syntaxCheckComponent.refresh();
+    checks.pathCompatibilityComponent.refresh();
+    checks.communityPluginComponent.refresh();
+    checks.htmlCheckComponent.refreshAll();
+    checks.misplacedAttachmentComponent.refresh();
+    this.renderProblemsViews();
   }
 
   private showEditorFixes(problem: RangedLinkProblem, view: EditorView): void {
@@ -367,7 +405,13 @@ export class Plugin extends PluginBase {
   }
 }
 
-function getDefaultPlatforms(): PathCompatibilityPlatform[] {
-  // A platform with no profile starts with every check off.
-  return [getCurrentPathCompatibilityPlatform()].filter((platform): platform is PathCompatibilityPlatform => platform !== null);
+/**
+Copies the settings that a running check has to be told about.
+*/
+function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): AppliedSettings {
+  return {
+    checkMode: settings.checkMode,
+    externalAttachmentLinkMode: settings.externalAttachmentLinkMode,
+    pathRules: [settings.maxVaultRootPathLength, ...settings.pathCompatibilityPlatforms]
+  };
 }

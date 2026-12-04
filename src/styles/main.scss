@@ -114,6 +114,10 @@
 }
 
 .vault-problems-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
   color: var(--text-muted);
   font-size: var(--font-ui-small);
 }

@@ -11,20 +11,24 @@ import {
   setIcon
 } from 'obsidian';
 
-import type {
-  LinkProblem,
-  LinkRow
-} from './link-model.ts';
+import type { CheckScope } from './check-scope.ts';
+import type { LinkProblem } from './link-model.ts';
 import type { MissingTargetClass } from './missing-targets.ts';
 import type { Plugin } from './plugin.ts';
 import type { ProblemGrouping } from './problem-filter.ts';
 import type { UnambiguousFixPlan } from './problem-fixes.ts';
 
 import {
+  describeScope,
+  VAULT_SCOPE
+} from './check-scope.ts';
+import {
   MISSING_TARGET_CLASS_LABELS,
   MissingTargetClassifier
 } from './missing-targets.ts';
+import { CheckMode } from './plugin-settings.ts';
 import {
+  describeLocation,
   groupProblems,
   isWarningProblem,
   PROBLEM_KIND_LABELS
@@ -62,6 +66,14 @@ interface ShownGroups {
 }
 
 /**
+What an export of the view writes.
+*/
+interface ShownProblems {
+  readonly problems: readonly LinkProblem[];
+  readonly scope: CheckScope;
+}
+
+/**
 A live, keyboard-accessible projection of the shared diagnostics snapshot.
 */
 export class ProblemsView extends ItemView {
@@ -70,10 +82,15 @@ export class ProblemsView extends ItemView {
   */
   private allExpanded: boolean | null = null;
   /**
+  What the last check covered, or the whole vault.
+  */
+  private checkScope = VAULT_SCOPE;
+  /**
   Each group's explicit toggle, keyed by grouping and group key, kept across live re-renders.
   */
   private readonly expanded = new Map<string, boolean>();
   private folder = '';
+  private folderInputEl: HTMLInputElement | null = null;
   private grouping: ProblemGrouping = 'file';
   private groupLimit = PROBLEMS_PAGE_SIZE;
   /**
@@ -99,6 +116,13 @@ export class ProblemsView extends ItemView {
     return 'list-checks';
   }
 
+  /**
+  The problems the current filters show (every page, collapsed groups included), and the part of the vault they cover.
+  */
+  public getShown(): ShownProblems {
+    return { problems: [...this.getShownGroups().groups.values()].flat(), scope: this.checkScope };
+  }
+
   public override getViewType(): string {
     return PROBLEMS_VIEW_TYPE;
   }
@@ -119,6 +143,7 @@ export class ProblemsView extends ItemView {
     });
     const folder = controls.createEl('input', { attr: { 'aria-label': 'Folder', 'placeholder': 'Folder (including subfolders)', 'type': 'text' } });
     folder.value = this.folder;
+    this.folderInputEl = folder;
     this.registerDomEvent(folder, 'input', () => {
       this.folder = folder.value;
       this.groupLimit = PROBLEMS_PAGE_SIZE;
@@ -170,6 +195,14 @@ export class ProblemsView extends ItemView {
     this.registerDomEvent(fixAll, 'click', () => {
       invokeAsyncSafely(() => this.fixAllUnambiguous(fixAll));
     });
+    const exportButton = controls.createEl('button', {
+      attr: { 'aria-label': 'Write the shown problems to a note' },
+      cls: 'vault-problems-export',
+      text: 'Export'
+    });
+    this.registerDomEvent(exportButton, 'click', () => {
+      invokeAsyncSafely(() => this.owner.exportProblems());
+    });
     this.listEl = this.contentEl.createDiv({ attr: { 'aria-live': 'polite' } });
     const subscription = this.owner.linkEngine?.onChanged(() => {
       this.render();
@@ -197,6 +230,7 @@ export class ProblemsView extends ItemView {
       cls: 'vault-problems-summary',
       text: `${String(total)} problem(s) in ${String(groups.size)} ${unit}${hiddenCount > 0 ? `, ${String(hiddenCount)} planned note link(s) hidden` : ''}`
     });
+    this.renderCheckStatus(list);
     const htmlStatus = this.owner.htmlCheckComponent?.statusMessage;
     if (htmlStatus && (this.kind === '' || this.kind === 'html')) {
       list.createEl('p', { cls: 'vault-problems-status', text: htmlStatus });
@@ -213,8 +247,21 @@ export class ProblemsView extends ItemView {
       this.groupLimit += PROBLEMS_PAGE_SIZE;
     });
     if (groups.size === 0) {
-      list.createEl('p', { text: 'No problems match these filters.' });
+      list.createEl('p', { text: this.isUnchecked() ? 'Nothing has been checked yet.' : 'No problems match these filters.' });
     }
+  }
+
+  /**
+  Narrows the list to what a check covered, clearing the folder filter, which could hide its result.
+  */
+  public setScope(scope: CheckScope): void {
+    this.checkScope = scope;
+    this.folder = '';
+    if (this.folderInputEl) {
+      this.folderInputEl.value = '';
+    }
+    this.groupLimit = PROBLEMS_PAGE_SIZE;
+    this.render();
   }
 
   /**
@@ -228,7 +275,7 @@ export class ProblemsView extends ItemView {
     }
     button.disabled = true;
     try {
-      const problems = [...this.getShownGroups().groups.values()].flat();
+      const { problems } = this.getShown();
       const plan = await problemFixes.planUnambiguousFixes(problems);
       if (plan.fixes.length === 0) {
         this.owner.showMessage('No shown problem has exactly one quick fix: choose each fix by hand.');
@@ -257,8 +304,12 @@ export class ProblemsView extends ItemView {
     const plannedProblems = this.hidePlanned
       ? new Set([...this.missingTargetClasses].filter(([, missingTargetClass]) => missingTargetClass === 'planned').map(([problem]) => problem))
       : new Set<LinkProblem>();
-    const groups = groupProblems(allProblems, { folder: this.folder, ignoredPaths: this.owner.ignoredPaths, kind: this.kind, plannedProblems }, this.grouping);
+    const groups = groupProblems(allProblems, { folder: this.folder, ignoredPaths: this.owner.pluginSettings.ignoredPaths, kind: this.kind, plannedProblems, scope: this.checkScope }, this.grouping);
     return { groups, plannedProblems };
+  }
+
+  private isUnchecked(): boolean {
+    return this.owner.pluginSettings.checkMode === CheckMode.OnDemand && this.owner.lastCheck === null;
   }
 
   private async openProblem(problem: LinkProblem): Promise<void> {
@@ -279,6 +330,34 @@ export class ProblemsView extends ItemView {
     const end = position ? { ch: position.end.col, line: position.end.line } : start;
     view.editor.setSelection(start, end);
     view.editor.scrollIntoView({ from: start, to: end }, true);
+  }
+
+  /**
+  Says what was checked and when while checks run on demand, so an unchecked vault never reads as clean, and offers the
+  way back from a narrowed list.
+  */
+  private renderCheckStatus(list: HTMLElement): void {
+    if (this.owner.pluginSettings.checkMode === CheckMode.OnDemand) {
+      const { lastCheck } = this.owner;
+      const status = list.createEl('p', {
+        cls: 'vault-problems-status',
+        text: lastCheck
+          ? `Checks run on demand. Last check: ${describeScope(lastCheck.scope)}, ${String(lastCheck.noteCount)} note(s), ${lastCheck.finishedAt.toLocaleString()}. `
+          : 'Checks run on demand, and none has run yet. '
+      });
+      const check = status.createEl('button', { cls: 'vault-problems-check-vault', text: 'Check entire vault' });
+      this.rows.registerDomEvent(check, 'click', () => {
+        invokeAsyncSafely(() => this.owner.runCheck(VAULT_SCOPE));
+      });
+    }
+    if (this.checkScope.kind === 'vault') {
+      return;
+    }
+    const scopeEl = list.createEl('p', { cls: 'vault-problems-status', text: `Showing only ${describeScope(this.checkScope)}. ` });
+    const showAll = scopeEl.createEl('button', { cls: 'vault-problems-show-all', text: 'Show all problems' });
+    this.rows.registerDomEvent(showAll, 'click', () => {
+      this.setScope(VAULT_SCOPE);
+    });
   }
 
   private renderGroup(list: HTMLElement, key: string, problems: readonly LinkProblem[]): void {
@@ -373,28 +452,6 @@ export class ProblemsView extends ItemView {
       showMore();
       this.render();
     });
-  }
-}
-
-/**
-Where in its file a problem sits: a line, a frontmatter property, the file or folder name itself, or a plugin id in
-the enabled list.
-*/
-function describeLocation(row: LinkRow): string {
-  if (row.position) {
-    return `Line ${String(row.position.start.line + 1)}`;
-  }
-  switch (row.kind) {
-    case 'community-plugin': {
-      // The row's link is the enabled id itself.
-      return `Plugin ${row.link}`;
-    }
-    case 'path': {
-      return 'Name';
-    }
-    default: {
-      return `Property ${row.key ?? ''}`;
-    }
   }
 }
 

@@ -19,7 +19,8 @@ export interface SyntaxCheckComponentConstructorParams {
 }
 
 /**
-Feeds the engine syntax problems: one read of every note at layout ready, then the text of each metadata change.
+Feeds the engine syntax problems: in continuous mode one read of every note at layout ready, then the text of each
+metadata change of a followed note.
 */
 export class SyntaxCheckComponent extends ComponentEx {
   private active = false;
@@ -34,6 +35,16 @@ export class SyntaxCheckComponent extends ComponentEx {
     this.engine = params.engine;
   }
 
+  /**
+  Checks one note now, whatever the check mode.
+  */
+  public async check(file: TFile): Promise<void> {
+    const content = await this.app.vault.cachedRead(file);
+    if (this.active) {
+      this.engine.setSyntaxIssues(file.path, findSyntaxIssues(content));
+    }
+  }
+
   public override onload(): void {
     this.active = true;
     this.register(() => {
@@ -44,11 +55,23 @@ export class SyntaxCheckComponent extends ComponentEx {
       if (this.isScanning) {
         this.changedDuringScan.add(file.path);
       }
+      if (!this.engine.isWatched(file.path)) {
+        return;
+      }
       this.engine.setSyntaxIssues(file.path, findSyntaxIssues(data));
     }));
     this.app.workspace.onLayoutReady(() => {
-      invokeAsyncSafely(() => this.scan());
+      this.refresh();
     });
+  }
+
+  /**
+  Scans the whole vault in continuous mode, after startup or a mode change.
+  */
+  public refresh(): void {
+    if (this.engine.isContinuous()) {
+      invokeAsyncSafely(() => this.scan());
+    }
   }
 
   /**
@@ -71,7 +94,7 @@ export class SyntaxCheckComponent extends ComponentEx {
         continue;
       }
       const content = await this.app.vault.cachedRead(file);
-      if (!this.active) {
+      if (!this.active || !this.engine.isContinuous()) {
         return;
       }
       // A change while the read was in flight has already published fresher issues.

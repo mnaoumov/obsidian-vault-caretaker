@@ -104,6 +104,16 @@ describe('SyntaxCheckComponent', () => {
     component.unload();
   });
 
+  it('drops a check that finishes after the plugin unloaded', async () => {
+    const { app, engine, file } = await fixture();
+    const component = new SyntaxCheckComponent({ app: app.asOriginalType__(), engine });
+    component.load();
+    const check = component.check(file);
+    component.unload();
+    await check;
+    expect(engine.getProblems(file.path)).toEqual([]);
+  });
+
   it('keeps a change published during the scan over the stale read, and stops when unloaded', async () => {
     const { app, engine, file } = await fixture();
     const original = app.asOriginalType__();
