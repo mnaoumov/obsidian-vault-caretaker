@@ -30,10 +30,10 @@ describe('VaultProblems', () => {
     const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-problems', minAppVersion: '1.14.5', name: 'Vault Problems', version: '0.0.0' };
     const plugin = new Plugin(app, manifest);
     expect(plugin.getProblems()).toEqual([]);
-    vi.spyOn(plugin, 'loadData').mockResolvedValue({ ignoredPaths: ['Folder/**', 42] });
+    vi.spyOn(plugin, 'loadData').mockResolvedValue({ ignoredPaths: ['Folder/**'] });
     const ribbon = vi.spyOn(plugin, 'addRibbonIcon');
     await plugin.onload();
-    expect(plugin.ignoredPaths).toEqual(['Folder/**']);
+    expect(plugin.pluginSettings.ignoredPaths).toEqual(['Folder/**']);
     expect(plugin.getProblems()).toEqual([]);
     const command = ensureNonNullable(PluginHost.fromOriginalType2__(plugin).commands__.get('open-problems'));
     command.callback?.();

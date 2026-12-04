@@ -1,5 +1,10 @@
-import type { LinkProblem } from './link-model.ts';
+import type { CheckScope } from './check-scope.ts';
+import type {
+  LinkProblem,
+  LinkRow
+} from './link-model.ts';
 
+import { isInScope } from './check-scope.ts';
 import { isWarningSyntaxIssue } from './syntax-checks.ts';
 
 /**
@@ -13,6 +18,10 @@ export interface ProblemFilter {
   The problems to hide as planned notes: links to a missing file with no candidate it may have meant.
   */
   readonly plannedProblems?: ReadonlySet<LinkProblem>;
+  /**
+  What the last check covered; the whole vault when absent.
+  */
+  readonly scope?: CheckScope;
 }
 
 /**
@@ -36,6 +45,28 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<LinkProblem['row']['kind'], st
 };
 
 /**
+Where in its file a problem sits: a line, a frontmatter property, the file or folder name itself, or a plugin id in
+the enabled list.
+*/
+export function describeLocation(row: LinkRow): string {
+  if (row.position) {
+    return `Line ${String(row.position.start.line + 1)}`;
+  }
+  switch (row.kind) {
+    case 'community-plugin': {
+      // The row's link is the enabled id itself.
+      return `Plugin ${row.link}`;
+    }
+    case 'path': {
+      return 'Name';
+    }
+    default: {
+      return `Property ${row.key ?? ''}`;
+    }
+  }
+}
+
+/**
 Returns groups in note and source-position order without changing the engine's snapshot.
 
 Grouped by file, each key is a source path. Grouped by kind, each key is a row kind, the kinds in heading order
@@ -52,7 +83,8 @@ export function groupProblems(problems: readonly LinkProblem[], filter: ProblemF
   for (const problem of [...problems].sort((left, right) => left.row.sourcePath.localeCompare(right.row.sourcePath) || (left.row.position?.start.offset ?? -1) - (right.row.position?.start.offset ?? -1))) {
     const path = problem.row.sourcePath;
     if (
-      isIgnoredPath(path, filter.ignoredPaths) || (filter.kind && problem.row.kind !== filter.kind) || (folder && !path.startsWith(`${folder}/`))
+      isIgnoredPath(path, filter.ignoredPaths) || (filter.kind && problem.row.kind !== filter.kind) || (folder && !isInScope(path, { kind: 'folder', path: folder }))
+      || (filter.scope && !isInScope(path, filter.scope))
       || filter.plannedProblems?.has(problem)
     ) {
       continue;

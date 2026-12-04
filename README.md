@@ -44,7 +44,25 @@ A copy of the vault ships with every release. You can access it via any of the f
 5. **Syntax checks.** Frontmatter that does not parse, repeats a key, swallowed its properties or holds a bare wikilink, an unclosed link destination, code span, code block or `%%` comment, and a repeated reference definition. See [Syntax checks](<./demo-vault/04 Syntax checks.md>).
 6. **HTML problems.** Tags that Obsidian's sanitizer changes or removes, with `Advanced Metadata Cache` installed. See [HTML problems](<./demo-vault/05 HTML problems.md>).
 7. **Path and attachment checks.** A file or folder name that a platform the vault syncs to cannot store, and a link to an attachment kept outside the note's attachment folder. See [Path and attachment checks](<./demo-vault/06 Path and attachment checks.md>).
-8. **Community plugin check.** A community plugin id that is enabled but not installed, which Obsidian skips silently. See [Community plugin check](#community-plugin-check).
+8. **Check modes.** Check continuously, or only when you ask: one file, one folder or the entire vault, with a report note to export. See [Check modes](<./demo-vault/07 Check modes.md>).
+9. **Community plugin check.** A community plugin id that is enabled but not installed, which Obsidian skips silently. See [Community plugin check](#community-plugin-check).
+
+## Check modes and commands
+
+The **Check mode** setting decides when the vault is checked:
+
+1. **Continuous** (the default) checks every change as you work, after one scan at startup.
+2. **On demand** checks nothing until you ask. After a check, only the listed problems are kept up to date, so a fixed one disappears and a big vault pays nothing in between. Automatic repairs and break notices are off in this mode.
+
+Each check runs every rule and opens the Problems view narrowed to what was checked. In continuous mode the same commands force a re-check.
+
+1. **The current file**: `Vault Problems: Check current file`, or **Check for problems** in the file and editor menus.
+2. **A folder with everything under it**: `Vault Problems: Check current folder`, `Vault Problems: Check folder...`, or **Check for problems** in the folder menu.
+3. **The entire vault**: `Vault Problems: Check entire vault`.
+
+`Vault Problems: Export problems to a note`, and the **Export** button of the Problems view, write the shown problems to the **Report note**. Each section lists up to 1,000 problems and counts the rest. An export replaces an earlier report, never a note you wrote.
+
+The settings tab groups the menu commands in a submenu, or shows and hides each of them.
 
 ## Problems view
 

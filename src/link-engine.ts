@@ -42,6 +42,12 @@ Collaborators for a metadata-backed link engine.
 */
 export interface LinkEngineConstructorParams {
   readonly app: App;
+  /**
+  Whether every change is followed; `false` follows only the paths that already list a problem. Read at every change.
+
+  @default `() => true`
+  */
+  readonly isContinuous?: () => boolean;
   readonly notify: (problems: readonly LinkProblem[]) => void;
 }
 
@@ -62,6 +68,9 @@ interface LinkReference {
 
 /**
 A live snapshot shared by the problems view, repairs and editor diagnostics.
+
+When checks run on demand, nothing is scanned and only the paths that already list a problem are followed, so a fixed
+problem disappears and nothing else costs anything. {@link LinkEngine.checkLinks} then fills the snapshot.
 */
 export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   private readonly app: App;
@@ -69,6 +78,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   private readonly communityPluginProblems = new Map<string, readonly LinkProblem[]>();
   private readonly htmlProblems = new Map<string, readonly LinkProblem[]>();
   private initialized = false;
+  private readonly isContinuousCallback: () => boolean;
   private readonly misplacedProblems = new Map<string, readonly LinkProblem[]>();
   private readonly names = new Map<string, Set<string>>();
   private readonly notify: (problems: readonly LinkProblem[]) => void;
@@ -82,6 +92,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   public constructor(params: LinkEngineConstructorParams) {
     super();
     this.app = params.app;
+    this.isContinuousCallback = params.isContinuous ?? ((): boolean => true);
     this.notify = params.notify;
   }
 
@@ -103,6 +114,13 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
         this.applyChanges(this.pending.splice(0));
       }
     };
+  }
+
+  /**
+  Judges the links of the given notes now, whatever the check mode, without claiming that anything just broke.
+  */
+  public checkLinks(paths: readonly string[]): void {
+    this.recompute(paths, null);
   }
 
   /**
@@ -128,9 +146,10 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   Drops the path problems of a path and of everything under it, after a delete or before a rename is checked again.
 
   @param path - The file or folder path, or `null` for every path.
+  @returns The paths that listed a path problem.
   */
-  public clearPathViolations(path: null | string): void {
-    this.clearStore(this.pathProblems, (key) => path === null || key === path || key.startsWith(`${path}/`));
+  public clearPathViolations(path: null | string): readonly string[] {
+    return this.clearStore(this.pathProblems, (key) => path === null || key === path || key.startsWith(`${path}/`));
   }
 
   /**
@@ -170,8 +189,25 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
       return;
     }
     this.initialized = true;
+    if (!this.isContinuous()) {
+      return;
+    }
     const paths = this.app.vault.getMarkdownFiles().map((file) => file.path);
     this.recompute(paths, null);
+  }
+
+  /**
+  Whether every change is followed, rather than only the listed paths.
+  */
+  public isContinuous(): boolean {
+    return this.isContinuousCallback();
+  }
+
+  /**
+  Whether a change of this path is followed: always in continuous mode, otherwise only while the path lists a problem.
+  */
+  public isWatched(path: string): boolean {
+    return this.isContinuous() || this.getProblems(path).length > 0;
   }
 
   /**
@@ -179,6 +215,18 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   */
   public onChanged(callback: (change: LinkEngineChange) => void): AsyncEventRef {
     return this.on('changed', callback);
+  }
+
+  /**
+  Drops the whole snapshot, so {@link LinkEngine.initialize} starts over under the current check mode.
+  */
+  public reset(): void {
+    const sourcePaths = new Set([...this.rows.keys(), ...this.getAllProblems().map((problem) => problem.row.sourcePath)]);
+    for (const store of [this.problems, this.rows, this.names, this.targets, ...this.getTextStores()]) {
+      store.clear();
+    }
+    this.initialized = false;
+    this.trigger('changed', { newProblems: [], sourcePaths: [...sourcePaths] } satisfies LinkEngineChange);
   }
 
   /**
@@ -351,6 +399,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     if (changes.length === 0) {
       return;
     }
+    const isContinuous = this.isContinuous();
     const affected = new Set<string>();
     for (const change of changes) {
       for (const path of [change.path, change.oldPath]) {
@@ -364,7 +413,8 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
         for (const source of this.names.get(nameKey(path)) ?? []) {
           affected.add(source);
         }
-        const file = this.app.vault.getFileByPath(path);
+        // Core finds backlinks by scanning the vault, a cost on-demand mode never pays on its own.
+        const file = isContinuous ? this.app.vault.getFileByPath(path) : null;
         if (file) {
           for (const source of this.app.metadataCache.getBacklinksForFile(file).keys()) {
             affected.add(source);
@@ -390,20 +440,29 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
         }
       }
     }
+    if (!isContinuous) {
+      // A removed note is dropped even when it listed nothing, so its rows do not outlive it.
+      const followed = [...affected].filter((path) => this.isWatched(path) || !this.app.vault.getFileByPath(path));
+      if (followed.length > 0) {
+        this.recompute(followed, null);
+      }
+      return;
+    }
     const first = ensureNonNullable(changes[0]);
     const cause: LinkChange = changes.length === 1 ? first : { changes, kind: 'batch', path: first.path };
     this.recompute([...affected], cause);
   }
 
-  private clearStore(store: Map<string, readonly LinkProblem[]>, isCleared: (path: string) => boolean): void {
+  private clearStore(store: Map<string, readonly LinkProblem[]>, isCleared: (path: string) => boolean): readonly string[] {
     const sourcePaths = [...store.keys()].filter((path) => isCleared(path));
     if (sourcePaths.length === 0) {
-      return;
+      return [];
     }
     for (const path of sourcePaths) {
       store.delete(path);
     }
     this.trigger('changed', { newProblems: [], sourcePaths } satisfies LinkEngineChange);
+    return sourcePaths;
   }
 
   private getLinkProblems(sourcePath: string): readonly LinkProblem[] {
@@ -601,6 +660,9 @@ function describePathViolation(violation: PathCompatibilityViolation): string {
   switch (violation.type) {
     case PathCompatibilityViolationType.ForbiddenCharacter: {
       return `${owner} cannot store a name holding ${characters}`;
+    }
+    case PathCompatibilityViolationType.NameCollision: {
+      return `${owner} cannot keep this name beside ${(violation.collidingNames ?? []).map((name) => JSON.stringify(name)).join(', ')}`;
     }
     case PathCompatibilityViolationType.NameTooLong: {
       return `${owner} cannot store a name this long${length}`;

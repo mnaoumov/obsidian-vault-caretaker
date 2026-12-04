@@ -42,6 +42,11 @@ One resolved reference to an attachment, and the verdict on the folder it sits i
 */
 interface Verdict {
   readonly attachmentPath: string;
+  /**
+  Another note that keeps the attachment in its own attachment folder, looked up only where the other notes are not
+  judged.
+  */
+  readonly homeNotePath: null | string;
   readonly isInProperFolder: boolean;
   readonly properAttachmentFolderPath: string;
   readonly row: LinkRow;
@@ -50,17 +55,22 @@ interface Verdict {
 /**
 Feeds the engine misplaced-attachment problems.
 
-A note is judged again whenever the engine recomputes its rows, which covers an edit of the note, its rename, and a
+In continuous mode a note is judged again whenever the engine recomputes its rows, which covers an edit of the note, its rename, and a
 rename or delete of a file it links. Whether a reference is reported can depend on the OTHER notes that use the same
 attachment, so every publish rebuilds the index from all the verdicts held, which needs no further question to the
 attachment-path seam.
+
+On demand, only the checked notes are judged, so the notes that could own an attachment are found through its backlinks
+instead.
 */
 export class MisplacedAttachmentComponent extends ComponentEx {
   private active = false;
   private readonly app: App;
+  private readonly changedDuringCheck = new Set<string>();
   private readonly engine: LinkEngine;
   private readonly generations = new Map<string, number>();
   private readonly getMode: () => ExternalAttachmentLinkMode;
+  private isChecking = false;
   private isReady = false;
   private readonly judgedRows = new Map<string, readonly LinkRow[]>();
   private readonly verdicts = new Map<string, readonly Verdict[]>();
@@ -72,6 +82,41 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     this.getMode = params.getMode;
   }
 
+  /**
+  Opens a check: until {@link MisplacedAttachmentComponent.endCheck}, notes are judged only as the check reaches them.
+  */
+  public beginCheck(): void {
+    this.isChecking = true;
+  }
+
+  /**
+  Judges one note of an open check.
+  */
+  public async check(notePath: string): Promise<void> {
+    if (this.getMode() === ExternalAttachmentLinkMode.Ignore) {
+      return;
+    }
+    const verdicts = await this.judge(notePath);
+    if (verdicts !== null && this.active) {
+      this.setVerdicts(notePath, verdicts);
+    }
+  }
+
+  /**
+  Closes a check: publishes its notes at once, then judges those that changed behind it.
+  */
+  public endCheck(notePaths: readonly string[]): void {
+    this.publish(notePaths, []);
+    this.isChecking = false;
+    const changedPaths = [...this.changedDuringCheck];
+    this.changedDuringCheck.clear();
+    for (const path of changedPaths) {
+      if (this.isFollowed(path) && this.judgedRows.get(path) !== this.engine.getRows(path)) {
+        invokeAsyncSafely(() => this.judgeAndPublish(path));
+      }
+    }
+  }
+
   public override onload(): void {
     this.active = true;
     const ref = this.engine.onChanged((change) => {
@@ -79,6 +124,13 @@ export class MisplacedAttachmentComponent extends ComponentEx {
         return;
       }
       for (const path of change.sourcePaths) {
+        if (this.isChecking) {
+          this.changedDuringCheck.add(path);
+          continue;
+        }
+        if (!this.isFollowed(path)) {
+          continue;
+        }
         // A publish of this component's own, or of the syntax and HTML checks, leaves the rows as they were.
         if (this.app.vault.getFileByPath(path) && this.judgedRows.get(path) === this.engine.getRows(path)) {
           continue;
@@ -97,23 +149,61 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   }
 
   /**
-  Judges every note again, after the mode changed.
+  Judges every note again, after the mode changed; on demand, only the notes that were judged before.
   */
   public refresh(): void {
     if (!this.isReady) {
       return;
     }
+    const judgedPaths = [...this.verdicts.keys()];
     this.verdicts.clear();
     this.judgedRows.clear();
     this.engine.clearMisplacedAttachments();
     if (this.getMode() === ExternalAttachmentLinkMode.Ignore) {
       return;
     }
-    invokeAsyncSafely(() => this.scan());
+    const notePaths = this.engine.isContinuous() ? this.app.vault.getMarkdownFiles().map((note) => note.path) : judgedPaths;
+    invokeAsyncSafely(() => this.scan(notePaths));
+  }
+
+  /**
+  Forgets every verdict, when the engine starts over.
+  */
+  public reset(): void {
+    this.verdicts.clear();
+    this.judgedRows.clear();
+  }
+
+  /**
+  Finds a note other than the given one that keeps the attachment in its own attachment folder.
+
+  Asked only under {@link ExternalAttachmentLinkMode.ReportUnowned} on demand; continuous mode holds every note's verdict.
+  */
+  private async findHomeNotePath(attachmentFile: TFile, notePath: string): Promise<null | string> {
+    if (this.engine.isContinuous() || this.getMode() !== ExternalAttachmentLinkMode.ReportUnowned) {
+      return null;
+    }
+    for (const otherPath of this.app.metadataCache.getBacklinksForFile(attachmentFile).keys()) {
+      if (otherPath === notePath) {
+        continue;
+      }
+      const placement = await getAttachmentPlacement({ app: this.app, attachmentFile, notePath: otherPath });
+      if (placement.isInProperFolder) {
+        return otherPath;
+      }
+    }
+    return null;
   }
 
   private isAttachment(file: TFile): boolean {
     return !isNote(file) || TREATED_AS_ATTACHMENT_SUFFIXES.some((suffix) => file.path.toLowerCase().endsWith(suffix));
+  }
+
+  /**
+  Whether a note is judged by itself when it changes.
+  */
+  private isFollowed(notePath: string): boolean {
+    return this.engine.isWatched(notePath) || !this.app.vault.getFileByPath(notePath);
   }
 
   private async judge(notePath: string): Promise<null | readonly Verdict[]> {
@@ -128,7 +218,8 @@ export class MisplacedAttachmentComponent extends ComponentEx {
         continue;
       }
       const placement = await getAttachmentPlacement({ app: this.app, attachmentFile, notePath });
-      verdicts.push({ attachmentPath: attachmentFile.path, ...placement, row });
+      const homeNotePath = placement.isInProperFolder ? null : await this.findHomeNotePath(attachmentFile, notePath);
+      verdicts.push({ attachmentPath: attachmentFile.path, homeNotePath, ...placement, row });
     }
     // A later judgement of the same note has started; its answer is the current one.
     return this.generations.get(notePath) === generation ? verdicts : null;
@@ -157,6 +248,9 @@ export class MisplacedAttachmentComponent extends ComponentEx {
           index.markHomed(verdict.attachmentPath, notePath);
           continue;
         }
+        if (verdict.homeNotePath !== null) {
+          index.markHomed(verdict.attachmentPath, verdict.homeNotePath);
+        }
         // The index keeps a reference only to hand it back; the row is what the engine reports.
         const reference: Reference = { link: verdict.row.link, original: verdict.row.link };
         rowsByReference.set(reference, verdict.row);
@@ -166,7 +260,9 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     const affected = new Set(notePaths);
     for (const attachmentPath of new Set(attachmentPaths)) {
       for (const notePath of index.getOtherUserNotePaths(attachmentPath, '')) {
-        affected.add(notePath);
+        if (this.isFollowed(notePath)) {
+          affected.add(notePath);
+        }
       }
     }
     const reported = index.getReported();
@@ -182,19 +278,21 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   /**
   Judges notes one at a time and publishes once, so a large vault asks the attachment-path seam once per reference.
   */
-  private async scan(): Promise<void> {
+  private async scan(paths: readonly string[]): Promise<void> {
+    const isContinuous = this.engine.isContinuous();
     const notePaths: string[] = [];
-    for (const note of this.app.vault.getMarkdownFiles()) {
-      const verdicts = await this.judge(note.path);
-      if (!this.active || this.getMode() === ExternalAttachmentLinkMode.Ignore) {
+    for (const path of paths) {
+      const verdicts = await this.judge(path);
+      // A mode change starts a scan of its own.
+      if (!this.active || this.getMode() === ExternalAttachmentLinkMode.Ignore || this.engine.isContinuous() !== isContinuous) {
         return;
       }
       if (verdicts === null) {
         continue;
       }
 
-      this.setVerdicts(note.path, verdicts);
-      notePaths.push(note.path);
+      this.setVerdicts(path, verdicts);
+      notePaths.push(path);
     }
     this.publish(notePaths, []);
   }

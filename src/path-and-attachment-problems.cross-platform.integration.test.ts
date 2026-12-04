@@ -6,21 +6,18 @@ import {
 } from 'vitest';
 
 import type { Plugin } from './plugin.ts';
-import type { RepairSettingTab } from './repair-setting-tab.ts';
 
 describe('Path and misplaced-attachment problems', () => {
   it('reports a path too long for Windows under a long vault root, and renames it to a name that fits', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
         const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
-        const tab = app.setting.pluginTabs.find((item) => item.id === 'vault-problems') as RepairSettingTab | undefined;
-        if (!tab) {
-          throw new Error('Missing settings tab');
+        const settings = plugin.settingsComponent;
+        if (!settings) {
+          throw new Error('Missing settings');
         }
-        // The settings tab names each platform by a string key, as a user's toggle does.
-        const windowsKey = 'pathCompatibility:Windows';
-        const oldWindowsValue = tab.getControlValue(windowsKey);
-        const oldRootLength = plugin.maxVaultRootPathLength;
+        const oldPlatforms = [...plugin.pluginSettings.pathCompatibilityPlatforms];
+        const oldRootLength = plugin.pluginSettings.maxVaultRootPathLength;
         const root = 'path-probe';
         await app.vault.createFolder(root);
         const file = await app.vault.create(`${root}/a-name-long-enough-to-truncate.md`, '');
@@ -28,8 +25,10 @@ describe('Path and misplaced-attachment problems', () => {
           return (plugin.linkEngine?.getProblems(path) ?? []).filter((problem) => problem.row.kind === 'path').map((problem) => String(problem.pathViolation?.type));
         }
         try {
-          await tab.setControlValue(windowsKey, true);
-          await tab.setControlValue('maxVaultRootPathLength', 220);
+          await settings.editAndSave((value) => {
+            // The enum's value; the callback runs inside Obsidian, where nothing can be imported.
+            Object.assign(value, { maxVaultRootPathLength: 220, pathCompatibilityPlatforms: ['Windows'] });
+          });
           await waitUntil({ predicate: () => pathKinds(file.path).length > 0, timeoutInMilliseconds: 8000 });
           const before = pathKinds(file.path);
           const problem = plugin.linkEngine?.getProblems(file.path).find((item) => item.row.kind === 'path');
@@ -43,8 +42,10 @@ describe('Path and misplaced-attachment problems', () => {
           await waitUntil({ predicate: () => renamed.every((path) => pathKinds(path).length === 0), timeoutInMilliseconds: 8000 });
           return { before, label: fix.label, renamed };
         } finally {
-          await tab.setControlValue(windowsKey, oldWindowsValue);
-          await tab.setControlValue('maxVaultRootPathLength', oldRootLength);
+          await settings.editAndSave((value) => {
+            value.pathCompatibilityPlatforms = oldPlatforms;
+            value.maxVaultRootPathLength = oldRootLength;
+          });
           const folder = app.vault.getFolderByPath(root);
           if (folder) {
             await app.fileManager.trashFile(folder);

@@ -125,6 +125,8 @@ describe('LinkEngine path problems', () => {
     [{ measurement: { isInBytes: false, length: 270, limit: 260, vaultRootLength: 10 }, platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.PathTooLong }, 'counting the vault root: 270 of at most 260 characters'],
     [{ platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.ReservedName }, 'reserves this name for a device'],
     [{ platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.TrailingCharacter }, 'ending in a dot or a space'],
+    [{ collidingNames: ['a.md', 'A.md'], platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.NameCollision }, 'Windows cannot keep this name beside "a.md", "A.md"'],
+    [{ platform: null, type: PathCompatibilityViolationType.NameCollision }, 'cannot keep this name'],
     [{ platform: null, type: PathCompatibilityViolationType.UnicodeNotNormalized }, 'Unicode NFC']
   ])('describes %j', async (violation, message) => {
     const { engine } = await fixture({ 'Note.md': '' });
