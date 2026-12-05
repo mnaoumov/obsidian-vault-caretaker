@@ -79,6 +79,18 @@ const WASM_MODULE_STUB_PATH = fileURLToPath(new URL('wasm-module-stub.ts', impor
  */
 const STYLESHEET_STUB_PATH = fileURLToPath(new URL('stylesheet-stub.ts', import.meta.url));
 
+/**
+ * Gives the mock metadata cache the `onCleanCache` that the plugin awaits before a vault walk.
+ */
+const METADATA_CACHE_MOCK_SETUP_PATH = fileURLToPath(new URL('metadata-cache-mock-setup.ts', import.meta.url));
+
+function toArray(value: readonly string[] | string | undefined): readonly string[] {
+  if (value === undefined) {
+    return [];
+  }
+  return typeof value === 'string' ? [value] : value;
+}
+
 export const config = defineObsidianPluginVitestConfig({
   customProjects(context: ObsidianPluginVitestConfigContext): TestProjectConfiguration[] {
     return [
@@ -135,5 +147,6 @@ export const config = defineObsidianPluginVitestConfig({
       { find: /^.+\.wasm(?:\?.*)?$/u, replacement: WASM_MODULE_STUB_PATH },
       { find: /^data-url:.+$/u, replacement: WASM_MODULE_STUB_PATH }
     ];
+    context.unitTests.setupFiles = [...toArray(context.unitTests.setupFiles), METADATA_CACHE_MOCK_SETUP_PATH];
   }
 });

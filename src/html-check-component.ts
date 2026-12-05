@@ -1,6 +1,7 @@
 import type { App } from 'obsidian';
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
+import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { watchPluginApi } from '@mnaoumov/obsidian-lib/plugin/plugin-api';
 import {
   invokeAsyncSafely,
@@ -200,9 +201,11 @@ export class HtmlCheckComponent extends ComponentEx {
   }
 
   /**
-  Queries notes one at a time; the provider reads no note for an unchanged index record.
+  Queries notes one at a time, once the metadata cache is ready; the provider reads no note for an unchanged index record.
   */
   private async scan(api: AdvancedMetadataCacheHtmlApi, signal: AbortSignal): Promise<void> {
+    // The loop reads the signal after each query, so an abort while waiting ends the scan before it publishes.
+    await ensureMetadataCacheReady(this.app);
     for (const file of this.app.vault.getMarkdownFiles()) {
       if (this.changedDuringScan.has(file.path)) {
         continue;
