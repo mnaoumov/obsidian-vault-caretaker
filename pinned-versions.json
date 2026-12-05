@@ -48,6 +48,20 @@
       "manualCheck": "The check reads the range micromark-extension-math declares. When it admits 0.18.2 or later the override and this entry can both go.",
       "section": "overrides",
       "why": "Clears GHSA-238p-pmpm-9mq7 (KaTeX prototype pollution bypassing trust restrictions, >=0.11.0 <0.18.2), which also carried the advisories on micromark-extension-math and markdownlint. Reached only through @mnaoumov/obsidian-dev-toolkit -> markdownlint -> micromark-extension-math@3.1.0 (its newest release), which declares katex ^0.16.0, so no bump reaches the fix. The 0.x minor jump is safe because nothing here ever runs KaTeX: markdownlint imports only `math` (the micromark syntax extension) from micromark-extension-math, and katex is required solely by its `mathHtml` half, which markdownlint never loads. NEVER take the `npm audit fix --force` remedy: it downgrades the toolkit packages. Mirrors the same override in obsidian-file-bundles."
+    },
+    "glob": {
+      "check": "node -e \"const fs=require('node:fs');for(const p of ['@wdio/config','archiver-utils','linkinator'])console.log(JSON.parse(fs.readFileSync('node_modules/'+p+'/package.json','utf8')).dependencies.glob)\"",
+      "expect": "^10.2.2\n^10.0.0\n^13.0.0",
+      "manualCheck": "Remove the override when every consumer admits glob >=14.0.2. Re-run npm audit and the project gate.",
+      "section": "overrides",
+      "why": "Clears minimatch GHSA-c859-jr93-m5j4 (and glob GHSA-3g3m-2fjr-6pw4), which reach this tree only through glob 10 and 13: @wdio/config, archiver-utils, linkinator still declare those majors on their newest release, and minimatch has no 9.x or 10.x fix. glob 14 depends on minimatch ^11.0.2, so the lock resolves the patched 11.0.8 or later. Every consumer calls the retained glob, globSync or sync API."
+    },
+    "@microsoft/eslint-plugin-sdl": {
+      "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/eslint-plugin-obsidianmd/node_modules/@microsoft/eslint-plugin-sdl/package.json','utf8')).dependencies['eslint-plugin-n'])\"",
+      "expect": "17.10.3",
+      "manualCheck": "The check reads the eslint-plugin-n version @microsoft/eslint-plugin-sdl pins. When it is 17.22.0 or later the override and this entry can go.",
+      "section": "overrides",
+      "why": "Clears minimatch GHSA-c859-jr93-m5j4 (and GHSA-g3hv-75wg-m249): @microsoft/eslint-plugin-sdl 1.1.0, its newest release, exact-pins eslint-plugin-n 17.10.3, which depends on minimatch 9, and minimatch has no 9.x fix. eslint-plugin-n 17.24.0 is the same major and depends on no minimatch at all."
     }
   }
 }
