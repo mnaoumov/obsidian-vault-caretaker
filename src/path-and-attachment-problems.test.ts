@@ -9,6 +9,7 @@ import type {
 
 import { getCaseInsensitiveFileIndex } from '@mnaoumov/obsidian-lib/case-insensitive-file-index';
 import { CaseInsensitiveFileIndexComponent } from '@mnaoumov/obsidian-lib/components/case-insensitive-file-index-component';
+import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import {
   NameCollisionKind,
@@ -51,7 +52,7 @@ interface Fixture {
   readonly fixes: ProblemFixes;
   readonly getScope: () => PathRepairScope;
   readonly notify: ReturnType<typeof vi.fn<(message: string, undo: () => Promise<void>) => void>>;
-  readonly ready: () => void;
+  readonly ready: () => Promise<void>;
   readonly setScope: (scope: PathRepairScope) => void;
 }
 
@@ -100,8 +101,10 @@ async function fixture(files: Readonly<Record<string, string>> = {}): Promise<Fi
     fixes,
     getScope,
     notify,
-    ready: (): void => {
+    ready: async (): Promise<void> => {
       ensureNonNullable(ready)();
+      // The components wait for the clean metadata cache first; this wait settles after theirs.
+      await ensureMetadataCacheReady(app);
     },
     setScope
   };
@@ -177,7 +180,7 @@ describe('PathCompatibilityComponent', () => {
     setScope({ ...WINDOWS, isPathExcluded: (path) => path === 'Calibre' || path.startsWith('Calibre/') });
     const component = new PathCompatibilityComponent({ app, engine, getScope });
     component.load();
-    ready();
+    await ready();
     expect(kindProblems(engine, 'path').map((problem) => problem.row.sourcePath)).toEqual(['Bad:name.md']);
     expect(component.findViolations(ensureNonNullable(app.vault.getFileByPath('Calibre/Bad:book.epub')))).toEqual([]);
     // Obsidian's vault root is `/`, and has no name of its own.
@@ -190,7 +193,7 @@ describe('PathCompatibilityComponent', () => {
     component.refresh();
     component.load();
     expect(kindProblems(engine, 'path')).toEqual([]);
-    ready();
+    await ready();
     expect(new Set(kindProblems(engine, 'path').map((problem) => problem.row.sourcePath))).toEqual(new Set(['Bad:name.md', 'Folder.']));
     const created = await app.vault.create('New?.md', '');
     expect(engine.getProblems(created.path)).toHaveLength(1);
@@ -209,7 +212,7 @@ describe('PathCompatibilityComponent', () => {
     const { app, engine, getScope, ready } = await fixture({ 'Sub/A.md': '', 'Sub/a.md': '', 'Sub/b.md': '' });
     const component = new PathCompatibilityComponent({ app, engine, getScope });
     component.load();
-    ready();
+    await ready();
     function collisions(): string[] {
       return kindProblems(engine, 'path').filter((problem) => problem.pathViolation?.type === PathCompatibilityViolationType.NameCollision).map((problem) => problem.row.sourcePath).sort();
     }
@@ -232,7 +235,7 @@ describe('PathCompatibilityComponent', () => {
     const engine = new LinkEngine({ app, isContinuous: (): boolean => false, notify: vi.fn() });
     const component = new PathCompatibilityComponent({ app, engine, getScope });
     component.load();
-    ready();
+    await ready();
     expect(kindProblems(engine, 'path')).toEqual([]);
     component.checkTree(ensureNonNullable(app.vault.getFileByPath('a.md')));
     expect(kindProblems(engine, 'path').map((problem) => problem.row.sourcePath)).toEqual(['a.md']);
@@ -247,7 +250,7 @@ describe('PathCompatibilityComponent', () => {
     setScope({ ...WINDOWS, platforms: [], shouldNormalizeUnicodeNames: true });
     const component = new PathCompatibilityComponent({ app, engine, getScope });
     component.load();
-    ready();
+    await ready();
     const file = ensureNonNullable(app.vault.getFileByPath(NFC_NAME));
     expect(component.isUnicodeNormalized(file)).toBe(false);
     expect(engine.getProblems(NFC_NAME).map((problem) => problem.pathViolation?.type)).toEqual([PathCompatibilityViolationType.UnicodeNotNormalized]);
@@ -261,7 +264,7 @@ describe('PathCompatibilityComponent', () => {
     const { app, engine, getScope, ready } = await fixture({ 'Sub/Note.md': '' });
     const component = new PathCompatibilityComponent({ app, engine, getScope });
     component.load();
-    ready();
+    await ready();
     const normalize = vi.spyOn(UnicodeNameNormalizer.prototype, 'normalize').mockResolvedValueOnce(UnicodeNormalizationOutcome.Normalized).mockResolvedValueOnce(UnicodeNormalizationOutcome.NotNeeded);
     const file = ensureNonNullable(app.vault.getFileByPath('Sub/Note.md'));
     expect(await component.normalizeUnicodeName(file)).toBe(UnicodeNormalizationOutcome.Normalized);
@@ -344,7 +347,7 @@ describe('MisplacedAttachmentComponent', () => {
       isSharedAttachmentPath: (path): boolean => path.startsWith('Shared/')
     });
     component.load();
-    ready();
+    await ready();
     await vi.waitFor(() => {
       expect(kindProblems(engine, 'misplaced-attachment').map((problem) => problem.misplacedAttachment?.attachmentPath).sort()).toEqual(['Elsewhere/Drawing.board.md', 'Elsewhere/image.png']);
     });
@@ -362,7 +365,7 @@ describe('MisplacedAttachmentComponent', () => {
     const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => mode.value });
     component.load();
     component.refresh();
-    ready();
+    await ready();
     await vi.waitFor(() => {
       expect(kindProblems(engine, 'misplaced-attachment')).toHaveLength(1);
     });
@@ -386,7 +389,7 @@ describe('MisplacedAttachmentComponent', () => {
     const { app, caches, engine, ready } = await fixture({ 'Elsewhere/image.png': '', 'Note.md': '', 'photo.png': '' });
     const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
     component.load();
-    ready();
+    await ready();
     const note = ensureNonNullable(app.vault.getFileByPath('Note.md'));
     caches.set(note.path, metadata('![[photo.png]] ![[Elsewhere/image.png]]'));
     engine.update({ kind: 'changed', path: note.path });
@@ -406,7 +409,7 @@ describe('MisplacedAttachmentComponent', () => {
     const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
     component.load();
     const note = ensureNonNullable(app.vault.getFileByPath('Note.md'));
-    ready();
+    await ready();
     // The scan is awaiting the first note's placement; two changes start two newer checks of the same note.
     caches.set(note.path, metadata('![[Elsewhere/image.png]]'));
     engine.update({ kind: 'changed', path: note.path });
@@ -421,7 +424,7 @@ describe('MisplacedAttachmentComponent', () => {
     const { app, engine, ready } = await fixture({ 'Elsewhere/image.png': '', 'Note.md': '![[Missing.png]] ![[Elsewhere/image.png]]' });
     const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
     component.load();
-    ready();
+    await ready();
     await vi.waitFor(() => {
       expect(kindProblems(engine, 'misplaced-attachment').map((problem) => problem.row.link)).toEqual(['Elsewhere/image.png']);
     });
@@ -437,9 +440,29 @@ describe('MisplacedAttachmentComponent', () => {
     const { app, engine, ready } = await fixture({ 'Elsewhere/image.png': '', 'Note.md': '![[Elsewhere/image.png]]' });
     const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
     component.load();
-    ready();
+    await ready();
     engine.update({ kind: 'changed', path: 'Note.md' });
     component.unload();
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 50);
+    });
+    expect(kindProblems(engine, 'misplaced-attachment')).toEqual([]);
+  });
+
+  it('judges nothing when it is unloaded before the metadata cache is ready', async () => {
+    const { app, engine, ready } = await fixture({ 'Elsewhere/image.png': '', 'Note.md': '![[Elsewhere/image.png]]' });
+    const cleanCacheCallbacks: (() => void)[] = [];
+    vi.spyOn(app.metadataCache, 'onCleanCache').mockImplementation((callback) => {
+      cleanCacheCallbacks.push(callback);
+    });
+    const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
+    component.load();
+    const readyPromise = ready();
+    component.unload();
+    for (const callback of cleanCacheCallbacks) {
+      callback();
+    }
+    await readyPromise;
     await new Promise((resolve) => {
       window.setTimeout(resolve, 50);
     });
@@ -452,7 +475,7 @@ describe('ProblemFixes misplaced-attachment fix', () => {
     const { app, engine, fixes, ready } = await fixture({ 'Elsewhere/image.png': '', 'Note.md': '![[Elsewhere/image.png]]' });
     const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
     component.load();
-    ready();
+    await ready();
     await vi.waitFor(() => {
       expect(kindProblems(engine, 'misplaced-attachment')).toHaveLength(1);
     });

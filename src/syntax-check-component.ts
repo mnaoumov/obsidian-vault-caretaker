@@ -4,6 +4,7 @@ import type {
 } from 'obsidian';
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
+import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 
 import type { LinkEngine } from './link-engine.ts';
@@ -88,6 +89,8 @@ export class SyntaxCheckComponent extends ComponentEx {
   }
 
   private async scanFiles(): Promise<void> {
+    // The loop reads the state after each note, so an unload while waiting ends the scan before it publishes.
+    await ensureMetadataCacheReady(this.app);
     const files: TFile[] = this.app.vault.getMarkdownFiles();
     for (const file of files) {
       if (this.changedDuringScan.has(file.path) || !this.app.vault.getFileByPath(file.path)) {

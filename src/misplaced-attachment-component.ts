@@ -8,6 +8,7 @@ import { getCaseInsensitiveFileIndex } from '@mnaoumov/obsidian-lib/case-insensi
 import { CaseInsensitiveFileIndexComponent } from '@mnaoumov/obsidian-lib/components/case-insensitive-file-index-component';
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import { isNote } from '@mnaoumov/obsidian-lib/file-system';
+import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
 import {
   ExternalAttachmentLinkMode,
   getAttachmentPlacement,
@@ -162,8 +163,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
       this.engine.offref(ref);
     });
     this.app.workspace.onLayoutReady(() => {
-      this.isReady = true;
-      this.refresh();
+      invokeAsyncSafely(() => this.startWhenMetadataCacheReady());
     });
   }
 
@@ -347,5 +347,17 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     } else {
       this.verdicts.set(notePath, verdicts);
     }
+  }
+
+  /**
+  Starts judging once the metadata cache is ready, since every verdict reads it.
+  */
+  private async startWhenMetadataCacheReady(): Promise<void> {
+    await ensureMetadataCacheReady(this.app);
+    if (!this.active) {
+      return;
+    }
+    this.isReady = true;
+    this.refresh();
   }
 }
