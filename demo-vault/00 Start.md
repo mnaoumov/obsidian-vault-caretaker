@@ -1,6 +1,6 @@
 # Start here
 
-This vault demonstrates [Vault Problems](https://github.com/mnaoumov/obsidian-vault-problems/), live link analysis for [Obsidian](https://obsidian.md/).
+This vault demonstrates [Vault Caretaker](https://github.com/mnaoumov/obsidian-vault-caretaker/), live link analysis for [Obsidian](https://obsidian.md/).
 
 The engine records every note's links, embeds, frontmatter links and reference-style links. When a note, heading, block or attachment stops resolving after an edit, it reports the new break immediately.
 

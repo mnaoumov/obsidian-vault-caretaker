@@ -303,7 +303,7 @@ describe('ProblemFixes for web addresses', () => {
     const addPattern = vi.fn(async (): Promise<void> => {
       await noopAsync();
     });
-    const repairs = new AutoRepairComponent({ app: base.app, engine: base.engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(base.app, 'vault-problems') });
+    const repairs = new AutoRepairComponent({ app: base.app, engine: base.engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(base.app, 'vault-caretaker') });
     const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: addPattern, app: base.app, getPathRepairScope: (): PathRepairScope => ({ forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [], shouldNormalizeUnicodeNames: false }), getProblems: (): readonly LinkProblem[] => base.engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
     return { addPattern, fixes, fixture: base, notify };
   }

@@ -11,7 +11,7 @@ describe('Path and misplaced-attachment problems', () => {
   it('reports a path too long for Windows under a long vault root, and renames it to a name that fits', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const settings = plugin.settingsComponent;
         if (!settings) {
           throw new Error('Missing settings');
@@ -62,7 +62,7 @@ describe('Path and misplaced-attachment problems', () => {
   it('reports an embed of an attachment outside the note\'s attachment folder, and moves it there', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const oldFolder = app.vault.getConfig('attachmentFolderPath');
         app.vault.setConfig('attachmentFolderPath', 'misplaced-probe-home');
         const root = 'misplaced-probe';

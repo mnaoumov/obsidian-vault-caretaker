@@ -14,7 +14,7 @@ describe('Cut-and-paste repair on Android', () => {
         const root = 'automatic-move-repair-android';
         const timeoutInMilliseconds = 8000;
         const readyTimeoutInMilliseconds = 2500;
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const leaf = app.workspace.getLeaf(true);
         const trace: unknown[] = [];
         const renameRef = app.vault.on('rename', (file, oldPath) => {

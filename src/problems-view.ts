@@ -37,7 +37,7 @@ import {
 /**
 The workspace persists this view type across reloads.
 */
-export const PROBLEMS_VIEW_TYPE = 'vault-problems';
+export const PROBLEMS_VIEW_TYPE = 'vault-caretaker-problems';
 
 /**
 A group with more problems than this starts collapsed, so one noisy note cannot push every other note off screen.
@@ -129,8 +129,8 @@ export class ProblemsView extends ItemView {
 
   public override async onOpen(): Promise<void> {
     this.contentEl.empty();
-    this.contentEl.addClass('vault-problems-view');
-    const controls = this.contentEl.createDiv({ cls: 'vault-problems-filters' });
+    this.contentEl.addClass('vault-caretaker-view');
+    const controls = this.contentEl.createDiv({ cls: 'vault-caretaker-filters' });
     const kind = controls.createEl('select', { attr: { 'aria-label': 'Problem kind' } });
     for (const value of ['', 'link', 'embed', 'frontmatter', 'reference', 'syntax', 'html', 'external-url', 'misplaced-attachment', 'path', 'community-plugin']) {
       kind.createEl('option', { text: value || 'All kinds', value });
@@ -158,7 +158,7 @@ export class ProblemsView extends ItemView {
       this.groupLimit = PROBLEMS_PAGE_SIZE;
       this.render();
     });
-    const hidePlannedLabel = controls.createEl('label', { cls: 'vault-problems-hide-planned' });
+    const hidePlannedLabel = controls.createEl('label', { cls: 'vault-caretaker-hide-planned' });
     const hidePlanned = hidePlannedLabel.createEl('input', { type: 'checkbox' });
     hidePlanned.checked = this.hidePlanned;
     hidePlannedLabel.appendText('Hide planned notes');
@@ -180,7 +180,7 @@ export class ProblemsView extends ItemView {
       classifier.onMetadataChanged(file.path, cache.frontmatter);
     }));
     for (const [text, isExpanded] of [['Expand all', true], ['Collapse all', false]] as const) {
-      const button = controls.createEl('button', { cls: 'vault-problems-toggle-all', text });
+      const button = controls.createEl('button', { cls: 'vault-caretaker-toggle-all', text });
       this.registerDomEvent(button, 'click', () => {
         this.allExpanded = isExpanded;
         this.expanded.clear();
@@ -189,7 +189,7 @@ export class ProblemsView extends ItemView {
     }
     const fixAll = controls.createEl('button', {
       attr: { 'aria-label': 'Apply the one quick fix of every shown problem that has exactly one, after a preview' },
-      cls: 'vault-problems-fix-all',
+      cls: 'vault-caretaker-fix-all',
       text: 'Fix all unambiguous'
     });
     this.registerDomEvent(fixAll, 'click', () => {
@@ -197,7 +197,7 @@ export class ProblemsView extends ItemView {
     });
     const exportButton = controls.createEl('button', {
       attr: { 'aria-label': 'Write the shown problems to a note' },
-      cls: 'vault-problems-export',
+      cls: 'vault-caretaker-export',
       text: 'Export'
     });
     this.registerDomEvent(exportButton, 'click', () => {
@@ -227,13 +227,13 @@ export class ProblemsView extends ItemView {
     const unit = this.grouping === 'kind' ? 'kind(s)' : 'file(s)';
     const hiddenCount = plannedProblems.size;
     list.createEl('p', {
-      cls: 'vault-problems-summary',
+      cls: 'vault-caretaker-summary',
       text: `${String(total)} problem(s) in ${String(groups.size)} ${unit}${hiddenCount > 0 ? `, ${String(hiddenCount)} planned note link(s) hidden` : ''}`
     });
     this.renderCheckStatus(list);
     const htmlStatus = this.owner.htmlCheckComponent?.statusMessage;
     if (htmlStatus && (this.kind === '' || this.kind === 'html')) {
-      list.createEl('p', { cls: 'vault-problems-status', text: htmlStatus });
+      list.createEl('p', { cls: 'vault-caretaker-status', text: htmlStatus });
     }
     let shown = 0;
     for (const [key, problems] of groups) {
@@ -283,7 +283,7 @@ export class ProblemsView extends ItemView {
       }
       const isConfirmed = await confirm({
         app: this.app,
-        cssClasses: ['vault-problems-fix-all-preview'],
+        cssClasses: ['vault-caretaker-fix-all-preview'],
         message: renderFixPreview(plan, problems.length),
         okButtonText: `Apply ${String(plan.fixes.length)} fix(es)`,
         title: 'Fix all unambiguous problems'
@@ -340,12 +340,12 @@ export class ProblemsView extends ItemView {
     if (this.owner.pluginSettings.checkMode === CheckMode.OnDemand) {
       const { lastCheck } = this.owner;
       const status = list.createEl('p', {
-        cls: 'vault-problems-status',
+        cls: 'vault-caretaker-status',
         text: lastCheck
           ? `Checks run on demand. Last check: ${describeScope(lastCheck.scope)}, ${String(lastCheck.noteCount)} note(s), ${lastCheck.finishedAt.toLocaleString()}. `
           : 'Checks run on demand, and none has run yet. '
       });
-      const check = status.createEl('button', { cls: 'vault-problems-check-vault', text: 'Check entire vault' });
+      const check = status.createEl('button', { cls: 'vault-caretaker-check-vault', text: 'Check entire vault' });
       this.rows.registerDomEvent(check, 'click', () => {
         invokeAsyncSafely(() => this.owner.runCheck(VAULT_SCOPE));
       });
@@ -353,8 +353,8 @@ export class ProblemsView extends ItemView {
     if (this.checkScope.kind === 'vault') {
       return;
     }
-    const scopeEl = list.createEl('p', { cls: 'vault-problems-status', text: `Showing only ${describeScope(this.checkScope)}. ` });
-    const showAll = scopeEl.createEl('button', { cls: 'vault-problems-show-all', text: 'Show all problems' });
+    const scopeEl = list.createEl('p', { cls: 'vault-caretaker-status', text: `Showing only ${describeScope(this.checkScope)}. ` });
+    const showAll = scopeEl.createEl('button', { cls: 'vault-caretaker-show-all', text: 'Show all problems' });
     this.rows.registerDomEvent(showAll, 'click', () => {
       this.setScope(VAULT_SCOPE);
     });
@@ -363,15 +363,15 @@ export class ProblemsView extends ItemView {
   private renderGroup(list: HTMLElement, key: string, problems: readonly LinkProblem[]): void {
     const groupKey = `${this.grouping}:${key}`;
     const isExpanded = this.expanded.get(groupKey) ?? this.allExpanded ?? problems.length <= PROBLEMS_COLLAPSE_THRESHOLD;
-    const section = list.createEl('section', { cls: 'vault-problems-group' });
+    const section = list.createEl('section', { cls: 'vault-caretaker-group' });
     const title = this.grouping === 'kind' ? PROBLEM_KIND_LABELS[key as LinkProblem['row']['kind']] : key;
     const header = section.createEl('button', {
       attr: { 'aria-expanded': String(isExpanded), 'aria-label': `${title}, ${String(problems.length)} problem(s)` },
-      cls: 'vault-problems-group-header'
+      cls: 'vault-caretaker-group-header'
     });
-    setIcon(header.createSpan({ cls: 'vault-problems-group-icon' }), isExpanded ? 'chevron-down' : 'chevron-right');
-    header.createSpan({ cls: 'vault-problems-group-title', text: title });
-    header.createSpan({ cls: 'vault-problems-group-count', text: String(problems.length) });
+    setIcon(header.createSpan({ cls: 'vault-caretaker-group-icon' }), isExpanded ? 'chevron-down' : 'chevron-right');
+    header.createSpan({ cls: 'vault-caretaker-group-title', text: title });
+    header.createSpan({ cls: 'vault-caretaker-group-count', text: String(problems.length) });
     this.rows.registerDomEvent(header, 'click', () => {
       this.expanded.set(groupKey, !isExpanded);
       this.render();
@@ -379,7 +379,7 @@ export class ProblemsView extends ItemView {
     if (!isExpanded) {
       return;
     }
-    const body = section.createDiv({ cls: 'vault-problems-group-body' });
+    const body = section.createDiv({ cls: 'vault-caretaker-group-body' });
     const limit = this.rowLimits.get(groupKey) ?? PROBLEMS_PAGE_SIZE;
     for (const problem of problems.slice(0, limit)) {
       this.renderProblem(body, problem);
@@ -390,17 +390,17 @@ export class ProblemsView extends ItemView {
   }
 
   private renderProblem(parent: HTMLElement, problem: LinkProblem): void {
-    const row = parent.createDiv({ cls: 'vault-problems-row' });
+    const row = parent.createDiv({ cls: 'vault-caretaker-row' });
     const line = describeLocation(problem.row);
     // Grouped by kind, the heading no longer names the note, so each row does.
     const location = this.grouping === 'kind' ? `${problem.row.sourcePath}, ${line}` : line;
     // An HTML finding is a candidate from a lexical index, so it is reviewed rather than asserted.
-    row.createSpan({ cls: isWarningProblem(problem) ? 'vault-problems-severity is-warning' : 'vault-problems-severity', text: isWarningProblem(problem) ? 'Warning' : 'Error' });
+    row.createSpan({ cls: isWarningProblem(problem) ? 'vault-caretaker-severity is-warning' : 'vault-caretaker-severity', text: isWarningProblem(problem) ? 'Warning' : 'Error' });
     const missingTargetClass = this.missingTargetClasses.get(problem);
     if (missingTargetClass) {
-      row.createSpan({ cls: `vault-problems-missing-target is-${missingTargetClass}`, text: MISSING_TARGET_CLASS_LABELS[missingTargetClass] });
+      row.createSpan({ cls: `vault-caretaker-missing-target is-${missingTargetClass}`, text: MISSING_TARGET_CLASS_LABELS[missingTargetClass] });
     }
-    const open = row.createEl('button', { cls: 'vault-problems-open', text: `${location}: ${problem.message}` });
+    const open = row.createEl('button', { cls: 'vault-caretaker-open', text: `${location}: ${problem.message}` });
     this.rows.registerDomEvent(open, 'click', () => {
       invokeAsyncSafely(() => this.openProblem(problem));
     });
@@ -445,7 +445,7 @@ export class ProblemsView extends ItemView {
       return;
     }
     const button = parent.createEl('button', {
-      cls: 'vault-problems-more',
+      cls: 'vault-caretaker-more',
       text: `Show ${String(Math.min(remaining, PROBLEMS_PAGE_SIZE))} more (${String(remaining)} ${unit} not shown)`
     });
     this.rows.registerDomEvent(button, 'click', () => {
@@ -464,7 +464,7 @@ function renderFixPreview(plan: UnambiguousFixPlan, shownCount: number): Documen
   fragment.createEl('p', {
     text: `${String(plan.fixes.length)} fix(es) in ${String(plan.edits.length)} note(s). ${String(left)} shown problem(s) need a choice and are left as they are. One Undo reverts every note.`
   });
-  const list = fragment.createEl('ol', { cls: 'vault-problems-fix-all-list' });
+  const list = fragment.createEl('ol', { cls: 'vault-caretaker-fix-all-list' });
   for (const fix of plan.fixes.slice(0, FIX_PREVIEW_LIMIT)) {
     list.createEl('li', { text: `${fix.problem.row.sourcePath}, ${describeLocation(fix.problem.row)}: ${fix.label}` });
   }

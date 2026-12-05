@@ -1,6 +1,6 @@
 # Web addresses
 
-`Vault Problems` can ask each website your notes link to whether the page still opens. It is off by default, because it sends a request to every linked site.
+`Vault Caretaker` can ask each website your notes link to whether the page still opens. It is off by default, because it sends a request to every linked site.
 
 ## Check the sample links
 
@@ -10,14 +10,14 @@ The [links note](<./Materials/08 Web addresses/Links.md>) holds one address of e
 ---
 caption: Turn on web address checks and check the links note
 ---
-const plugin = app.plugins.getPlugin('vault-problems');
+const plugin = app.plugins.getPlugin('vault-caretaker');
 await plugin.settingsComponent.editAndSave((settings) => {
   settings.isExternalUrlCheckEnabled = true;
 });
 await plugin.runCheck({ kind: 'folder', path: 'Materials/08 Web addresses' });
 ```
 
-Manual equivalent: in the settings of `Vault Problems`, turn on **Check web addresses**, then right-click `Materials/08 Web addresses` in the file explorer and choose **Check for problems**.
+Manual equivalent: in the settings of `Vault Caretaker`, turn on **Check web addresses**, then right-click `Materials/08 Web addresses` in the file explorer and choose **Check for problems**.
 
 The Problems view lists:
 

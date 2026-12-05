@@ -1,6 +1,7 @@
 import type { CustomArrayDict } from '@obsidian-typings/obsidian-public-latest';
 import type {
   CachedMetadata,
+  Notice,
   PluginManifest,
   Reference
 } from 'obsidian';
@@ -37,10 +38,10 @@ vi.mock('./incompatible-path-review-modal.ts', () => ({
   showIncompatiblePathReviewModal: (params: IncompatiblePathReviewParams): Promise<null | ReadonlySet<string>> => reviewModal.answer(params)
 }));
 
-describe('VaultProblems', () => {
+describe('VaultCaretaker', () => {
   it('loads ignore settings, opens a registered sidebar from command and ribbon, and tolerates no available leaf', async () => {
     const app = App.createConfigured__().asOriginalType__();
-    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-problems', minAppVersion: '1.14.5', name: 'Vault Problems', version: '0.0.0' };
+    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };
     const plugin = new Plugin(app, manifest);
     expect(plugin.getProblems()).toEqual([]);
     vi.spyOn(plugin, 'loadData').mockResolvedValue({ ignoredPaths: ['Folder/**'] });
@@ -53,12 +54,12 @@ describe('VaultProblems', () => {
     await new Promise<void>((resolve) => {
       window.setTimeout(resolve, 0);
     });
-    expect(app.workspace.getLeavesOfType('vault-problems')).toHaveLength(1);
+    expect(app.workspace.getLeavesOfType('vault-caretaker-problems')).toHaveLength(1);
     ensureNonNullable(ribbon.mock.calls[0])[2](new MouseEvent('click'));
     await new Promise<void>((resolve) => {
       window.setTimeout(resolve, 0);
     });
-    expect(app.workspace.getLeavesOfType('vault-problems')).toHaveLength(1);
+    expect(app.workspace.getLeavesOfType('vault-caretaker-problems')).toHaveLength(1);
     vi.spyOn(app.workspace, 'getLeavesOfType').mockReturnValue([]);
     vi.spyOn(app.workspace, 'getRightLeaf').mockReturnValue(null);
     command.callback?.();
@@ -71,6 +72,25 @@ describe('VaultProblems', () => {
     expect(fixes?.some((fix) => fix.label.startsWith('Use New.md'))).toBe(true);
     plugin.unload();
   });
+  it('imports the settings of Vault Problems when it has none of its own, and says so', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    const legacyFolder = `${app.vault.configDir}/plugins/vault-problems`;
+    await app.vault.adapter.mkdir(legacyFolder);
+    await app.vault.adapter.write(`${legacyFolder}/data.json`, JSON.stringify({ ignoredPaths: ['Imported/**'] }));
+    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };
+    const plugin = new Plugin(app, manifest);
+    vi.spyOn(plugin, 'loadData').mockResolvedValue(undefined);
+    vi.spyOn(plugin, 'saveData').mockResolvedValue();
+    const notice = vi.spyOn(PluginNoticeComponent.prototype, 'showNotice');
+    await plugin.onload();
+    expect(plugin.pluginSettings.ignoredPaths).toEqual(['Imported/**']);
+    // A fragment is emptied into the notice, so its text is read from the notice that shows it.
+    const texts = notice.mock.results.map((result) => castTo<Notice>(result.value).messageEl.textContent);
+    expect(texts.some((text) => text.includes(`Imported the settings of Vault Problems from ${legacyFolder}/data.json. That plugin can now be uninstalled.`))).toBe(true);
+    notice.mockRestore();
+    plugin.unload();
+  });
+
   it('extends the Obsidian Plugin class', () => {
     expect(Plugin.prototype).toBeInstanceOf(ObsidianPlugin);
   });
@@ -99,7 +119,7 @@ describe('VaultProblems', () => {
     Object.assign(app.vault.adapter, { files: {} });
     await app.vault.create('a?b.md', '');
     await app.vault.create('N.md', 'a');
-    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-problems', minAppVersion: '1.14.5', name: 'Vault Problems', version: '0.0.0' };
+    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };
     const plugin = new Plugin(app, manifest);
     vi.spyOn(plugin, 'loadData').mockResolvedValue({ pathCompatibilityPlatforms: [PathCompatibilityPlatform.Windows] });
     vi.spyOn(plugin, 'saveData').mockResolvedValue();
@@ -148,7 +168,7 @@ describe('VaultProblems', () => {
     vi.spyOn(app.metadataCache, 'getFileCache').mockImplementation((file) => file === note ? cache : {});
     vi.spyOn(app.metadataCache, 'getFirstLinkpathDest').mockImplementation(() => drawing);
     app.metadataCache.getBacklinksForFile = (): CustomArrayDict<Reference> => castTo({ keys: () => [] });
-    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-problems', minAppVersion: '1.14.5', name: 'Vault Problems', version: '0.0.0' };
+    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };
     const plugin = new Plugin(app, manifest);
     const remembered = 9999;
     vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation((callback) => {

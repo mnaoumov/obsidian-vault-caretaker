@@ -161,7 +161,7 @@ describe('ProblemFixes syntax fix', () => {
     const original = app.asOriginalType__();
     engine.setSyntaxIssues(file.path, findSyntaxIssues(SWALLOWED));
     const notify = vi.fn();
-    const repairs = new AutoRepairComponent({ app: original, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(original, 'vault-problems') });
+    const repairs = new AutoRepairComponent({ app: original, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(original, 'vault-caretaker') });
     const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app: original, getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
     return { app, fixes, notify, problem: ensureNonNullable(engine.getProblems(file.path)[0]) };
   }

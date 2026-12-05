@@ -41,7 +41,7 @@ interface BindingParams {
   readonly propertyName: keyof PluginSettings;
 }
 
-const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-problems', minAppVersion: '1.15.1', name: 'Vault Problems', version: '0.0.0' };
+const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.15.1', name: 'Vault Caretaker', version: '0.0.0' };
 
 async function load(data: unknown): Promise<PluginSettingsComponent> {
   const component = new PluginSettingsComponent({

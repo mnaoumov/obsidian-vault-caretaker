@@ -4,13 +4,13 @@ This file provides guidance to AI coding agents working with code in this reposi
 
 ## Filing an issue (for AI agents and humans)
 
-Open issues through the [issue forms](https://github.com/mnaoumov/obsidian-vault-problems/issues/new/choose), not as blank issues.
+Open issues through the [issue forms](https://github.com/mnaoumov/obsidian-vault-caretaker/issues/new/choose), not as blank issues.
 
-Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing for you) skips the form, and `gh issue create --template` cannot load an issue form. In that case, open the matching form in [`.github/ISSUE_TEMPLATE/`](https://github.com/mnaoumov/obsidian-vault-problems/tree/HEAD/.github/ISSUE_TEMPLATE), copy every field as a `### <label>` heading in the form's order, and fill in each one. Always state the plugin version, the Obsidian version and your operating system.
+Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing for you) skips the form, and `gh issue create --template` cannot load an issue form. In that case, open the matching form in [`.github/ISSUE_TEMPLATE/`](https://github.com/mnaoumov/obsidian-vault-caretaker/tree/HEAD/.github/ISSUE_TEMPLATE), copy every field as a `### <label>` heading in the form's order, and fill in each one. Always state the plugin version, the Obsidian version and your operating system.
 
 ## Overview
 
-`Vault Problems` is live analysis for a vault, in the way an IDE analyses code while it is typed. Today a broken link is found when somebody runs a vault check, often weeks after the edit that broke it, when nobody remembers the edit. This plugin finds it at the moment it breaks:
+`Vault Caretaker` is live analysis for a vault, in the way an IDE analyses code while it is typed. Today a broken link is found when somebody runs a vault check, often weeks after the edit that broke it, when nobody remembers the edit. This plugin finds it at the moment it breaks:
 
 1. It keeps every link as an entity with two ends: the source position in a note and the target (a note, a heading, a block, an attachment).
 2. After every change it compares the links before and after. A change that breaks either end is caught at once:
@@ -35,6 +35,8 @@ Searched on 2026-11-01: the community registry (9801 plugins) for the vocabulary
 ## Current state
 
 The repo was generated on 2026-11-01 with `create-obsidian-plugin` (preset `all-in-one`, desktop and mobile, the unofficial API subset, CodeMirror editor extensions). Its answers are in `.create-obsidian-plugin.json`.
+
+The plugin was listed as `Vault Problems` (id `vault-problems`, repo `mnaoumov/obsidian-vault-problems`, last release 1.1.0) and became `Vault Caretaker` (id `vault-caretaker`, this repo) on 2026-12-05, a positive name for an agent that keeps the vault healthy. The new id is a separate listing, never an update of the old one: `mnaoumov/obsidian-vault-problems` is a separate repo kept for the old listing's final release and deprecation, so never push this code there, and never turn it into a redirect to this one (a `GitHub` rename would offer a `vault-caretaker` build to the old listing's users as an update). `src/legacy-data-import.ts` wraps the data handler: when this plugin has no `data.json` yet, it loads `<configDir>/plugins/vault-problems/data.json` instead (the `__obsidianLib` record included), only reading it, and `Plugin` shows a notice. The Problems view's type is `vault-caretaker-problems`.
 
 The link engine is implemented in `src/link-engine.ts`, with its shared model in `src/link-model.ts` and lifecycle subscriptions in `src/link-engine-component.ts`. `Plugin.linkEngine` exposes rows and problems per note and an `onChanged` subscription. Startup takes one snapshot; later changes use core backlinks plus reverse indexes retained by the engine. New breaks keep their cause until repaired and produce a plugin-owned notice. File renames and deletions are compared after the metadata resolver settles. `runInBatch` and `updateMany` compare a batch once. `src/rename-handler-batch-component.ts` subscribes to `Advanced Rename and Delete Handler`'s bulk-operation notifications (contract `^1.4.0`, through `watchPluginApi`, reconnecting when the provider changes) and holds an engine batch (`beginBatch`) from each `moveMany` or `runInBatch` start to its end, failures included; a replayed start leaves a partial snapshot, and a batch left open when the provider unloads is closed. The provider's `api.d.ts` and `api-contract.ts` are copied unchanged from its `3.5.1` release into `src/advanced-rename-and-delete-handler/`.
 

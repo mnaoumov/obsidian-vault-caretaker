@@ -11,8 +11,8 @@ describe('Community plugin problems', () => {
   it('reports an enabled id with no installed plugin, and removes it from community-plugins.json', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
-        const id = 'vault-problems-missing-probe';
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
+        const id = 'vault-caretaker-missing-probe';
         const configPath = `${app.vault.configDir}/community-plugins.json`;
         function missing(): string[] {
           return (plugin.linkEngine?.getProblems(configPath) ?? []).flatMap((problem) => problem.missingCommunityPluginId ?? []);
@@ -45,11 +45,11 @@ describe('Community plugin problems', () => {
         }
       }
     });
-    expect(result.before).toContain('vault-problems-missing-probe');
-    expect(result.savedBefore).toContain('vault-problems-missing-probe');
-    expect(result.label).toBe('Remove vault-problems-missing-probe from the enabled community plugins');
-    expect(result.savedAfter).not.toContain('vault-problems-missing-probe');
-    expect(result.savedAfter).toContain('vault-problems');
+    expect(result.before).toContain('vault-caretaker-missing-probe');
+    expect(result.savedBefore).toContain('vault-caretaker-missing-probe');
+    expect(result.label).toBe('Remove vault-caretaker-missing-probe from the enabled community plugins');
+    expect(result.savedAfter).not.toContain('vault-caretaker-missing-probe');
+    expect(result.savedAfter).toContain('vault-caretaker');
     expect(result.stillEnabled).toBe(false);
   });
 });

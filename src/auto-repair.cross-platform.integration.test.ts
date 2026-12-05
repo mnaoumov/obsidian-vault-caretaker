@@ -17,7 +17,7 @@ describe('Automatic link repair', () => {
   it('follows an editor heading edit across notes and restores every link through the notice Undo button', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { pressKey, waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const root = 'automatic-link-repair';
         const timeoutInMilliseconds = 6000;
         // A loaded single-core Android emulator needs about 7 s to repair even one backlink note.
@@ -97,7 +97,7 @@ describe('Automatic link repair', () => {
   it('follows block ids edited at the end of a paragraph and under a table, and restores every link through the notice Undo button', async () => {
     const results = await evalInObsidian({
       async callback({ app, lib: { pressKey, waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const root = 'automatic-block-id-repair';
         const timeoutInMilliseconds = 5000;
         const repairTimeoutInMilliseconds = 8000;

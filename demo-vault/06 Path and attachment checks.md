@@ -1,6 +1,6 @@
 # Path and attachment checks
 
-Two kinds of problem do not break a link today, but break the vault somewhere else: a name that another device cannot store or link to, and an attachment kept outside the folder its note is set to use. `Vault Problems` lists them in [03 Problems](<./03 Problems.md>) under the **path** and **misplaced-attachment** kinds.
+Two kinds of problem do not break a link today, but break the vault somewhere else: a name that another device cannot store or link to, and an attachment kept outside the folder its note is set to use. `Vault Caretaker` lists them in [03 Problems](<./03 Problems.md>) under the **path** and **misplaced-attachment** kinds.
 
 ## A name a link cannot reach
 
@@ -54,7 +54,7 @@ On a device whose file system ignores letter case, such as Windows, macOS, Andro
 
 ## Fix every name at once
 
-Run `Vault Problems: Fix incompatible paths` to repair every incompatible name in the vault in one step. Create the `Draft #1` note above first to have something to fix. A review lists each item with its new path and the reasons. Clear an item's checkbox to leave it, or choose **Always keep** to keep its name for good, which adds it to **Keep names unchanged in these paths**. The renamed note keeps its original name in `title` and `aliases`. Turn on **Commit bulk operations** in a vault kept in `git` to record the run as its own commits, which `Vault Problems: Undo a bulk operation...` reverts.
+Run `Vault Caretaker: Fix incompatible paths` to repair every incompatible name in the vault in one step. Create the `Draft #1` note above first to have something to fix. A review lists each item with its new path and the reasons. Clear an item's checkbox to leave it, or choose **Always keep** to keep its name for good, which adds it to **Keep names unchanged in these paths**. The renamed note keeps its original name in `title` and `aliases`. Turn on **Commit bulk operations** in a vault kept in `git` to record the run as its own commits, which `Vault Caretaker: Undo a bulk operation...` reverts.
 
 ## An attachment outside its folder
 

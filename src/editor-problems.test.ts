@@ -34,19 +34,19 @@ describe('EditorProblems', () => {
       }
     });
     const view = new EditorView({ parent: document.body, state: EditorState.create({ doc: '[[Missing]]', extensions: diagnostics.extension }) });
-    expect(view.dom.querySelector('.vault-problems-underline')?.textContent).toBe('[[Missing]]');
+    expect(view.dom.querySelector('.vault-caretaker-underline')?.textContent).toBe('[[Missing]]');
     expect(diagnostics.getProblemAtCursor(view)).toBe(problem);
     view.dispatch({ changes: { from: 0, insert: 'x' } });
-    expect(view.dom.querySelector('.vault-problems-underline')).toBeNull();
+    expect(view.dom.querySelector('.vault-caretaker-underline')).toBeNull();
     expect(diagnostics.getProblemAtCursor(view)).toBeNull();
     problems = [];
     refresh();
     await noopAsync();
-    expect(view.dom.querySelector('.vault-problems-underline')).toBeNull();
+    expect(view.dom.querySelector('.vault-caretaker-underline')).toBeNull();
     problems = [problem];
     refresh();
     await noopAsync();
-    expect(view.dom.querySelector('.vault-problems-underline')).not.toBeNull();
+    expect(view.dom.querySelector('.vault-caretaker-underline')).not.toBeNull();
     view.destroy();
     expect(unsubscribe).toHaveBeenCalledOnce();
     refresh();
@@ -62,10 +62,10 @@ describe('EditorProblems', () => {
       subscribe: (): () => void => vi.fn()
     });
     const view = new EditorView({ parent: document.body, state: EditorState.create({ doc: '[[Missing]]', extensions: diagnostics.extension }) });
-    expect(view.dom.querySelector('.vault-problems-underline')).toBeNull();
+    expect(view.dom.querySelector('.vault-caretaker-underline')).toBeNull();
     path = 'Note.md';
     view.dispatch({});
-    expect(view.dom.querySelectorAll('.vault-problems-underline')).toHaveLength(1);
+    expect(view.dom.querySelectorAll('.vault-caretaker-underline')).toHaveLength(1);
     view.dispatch({ selection: { anchor: 11 } });
     expect(diagnostics.getProblemAtCursor(view)).toBeNull();
     view.destroy();

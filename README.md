@@ -1,23 +1,23 @@
-# Vault Problems
+# Vault Caretaker
 
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/mnaoumov) [![GitHub release](https://img.shields.io/github/v/release/mnaoumov/obsidian-vault-problems)](https://github.com/mnaoumov/obsidian-vault-problems/releases) [![Obsidian downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fobsidianmd%2Fobsidian-releases%2Fmaster%2Fcommunity-plugin-stats.json&query=%24%5B%27vault-problems%27%5D.downloads&label=Obsidian%20downloads)](https://community.obsidian.md/plugins/vault-problems) [![Minimum Obsidian version](https://img.shields.io/github/manifest-json/minAppVersion/mnaoumov/obsidian-vault-problems?label=Obsidian)](https://github.com/mnaoumov/obsidian-vault-problems/blob/main/manifest.json) [![CI](https://img.shields.io/github/actions/workflow/status/mnaoumov/obsidian-vault-problems/ci.yml?branch=main&label=CI)](https://github.com/mnaoumov/obsidian-vault-problems/actions/workflows/ci.yml) [![Coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/mnaoumov/obsidian-vault-problems)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/mnaoumov) [![GitHub release](https://img.shields.io/github/v/release/mnaoumov/obsidian-vault-caretaker)](https://github.com/mnaoumov/obsidian-vault-caretaker/releases) [![Obsidian downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fobsidianmd%2Fobsidian-releases%2Fmaster%2Fcommunity-plugin-stats.json&query=%24%5B%27vault-caretaker%27%5D.downloads&label=Obsidian%20downloads)](https://community.obsidian.md/plugins/vault-caretaker) [![Minimum Obsidian version](https://img.shields.io/github/manifest-json/minAppVersion/mnaoumov/obsidian-vault-caretaker?label=Obsidian)](https://github.com/mnaoumov/obsidian-vault-caretaker/blob/main/manifest.json) [![CI](https://img.shields.io/github/actions/workflow/status/mnaoumov/obsidian-vault-caretaker/ci.yml?branch=main&label=CI)](https://github.com/mnaoumov/obsidian-vault-caretaker/actions/workflows/ci.yml) [![Coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/mnaoumov/obsidian-vault-caretaker)
 
 Catches a broken link or a broken frontmatter the moment it breaks, fixes what is unambiguous, and lists every vault problem in one view with quick fixes.
 
-Today a broken link is usually found weeks after the edit that broke it, when nobody remembers the edit. `Vault Problems` analyses the vault live, the way an IDE analyses code while it is typed: it compares the links before and after every change, repairs a break at once when exactly one repair exists, and otherwise reports it with the change that caused it.
+Today a broken link is usually found weeks after the edit that broke it, when nobody remembers the edit. `Vault Caretaker` analyses the vault live, the way an IDE analyses code while it is typed: it compares the links before and after every change, repairs a break at once when exactly one repair exists, and otherwise reports it with the change that caused it.
 
 <!-- markdownlint-disable MD033 -->
 
-<a href="https://github.com/mnaoumov/obsidian-vault-problems/blob/HEAD/images/screenshots/screenshot-desktop-1.png"><img src="images/screenshots/screenshot-desktop-1.png" alt="Every broken link and syntax problem in one live list" width="600"></a>
+<a href="https://github.com/mnaoumov/obsidian-vault-caretaker/blob/HEAD/images/screenshots/screenshot-desktop-1.png"><img src="images/screenshots/screenshot-desktop-1.png" alt="Every broken link and syntax problem in one live list" width="600"></a>
 
 <details>
 <summary>More screenshots</summary>
 <div>
-<a href="https://github.com/mnaoumov/obsidian-vault-problems/blob/HEAD/images/screenshots/screenshot-desktop-2.png"><img src="images/screenshots/screenshot-desktop-2.png" alt="Quick fixes: pick the heading you meant, create it, or unlink" width="600"></a>
-<a href="https://github.com/mnaoumov/obsidian-vault-problems/blob/HEAD/images/screenshots/screenshot-desktop-3.png"><img src="images/screenshots/screenshot-desktop-3.png" alt="Edit a heading and its links follow, with one-step Undo" width="600"></a>
-<a href="https://github.com/mnaoumov/obsidian-vault-problems/blob/HEAD/images/screenshots/screenshot-desktop-4.png"><img src="images/screenshots/screenshot-desktop-4.png" alt="Broken frontmatter and unclosed comments are caught too" width="600"></a>
-<a href="https://github.com/mnaoumov/obsidian-vault-problems/blob/HEAD/images/screenshots/screenshot-mobile-1.png"><img src="images/screenshots/screenshot-mobile-1.png" alt="Every broken link and syntax problem in one live list" width="270"></a>
-<a href="https://github.com/mnaoumov/obsidian-vault-problems/blob/HEAD/images/screenshots/screenshot-mobile-2.png"><img src="images/screenshots/screenshot-mobile-2.png" alt="Quick fixes: pick the right heading, create it, or unlink" width="270"></a>
+<a href="https://github.com/mnaoumov/obsidian-vault-caretaker/blob/HEAD/images/screenshots/screenshot-desktop-2.png"><img src="images/screenshots/screenshot-desktop-2.png" alt="Quick fixes: pick the heading you meant, create it, or unlink" width="600"></a>
+<a href="https://github.com/mnaoumov/obsidian-vault-caretaker/blob/HEAD/images/screenshots/screenshot-desktop-3.png"><img src="images/screenshots/screenshot-desktop-3.png" alt="Edit a heading and its links follow, with one-step Undo" width="600"></a>
+<a href="https://github.com/mnaoumov/obsidian-vault-caretaker/blob/HEAD/images/screenshots/screenshot-desktop-4.png"><img src="images/screenshots/screenshot-desktop-4.png" alt="Broken frontmatter and unclosed comments are caught too" width="600"></a>
+<a href="https://github.com/mnaoumov/obsidian-vault-caretaker/blob/HEAD/images/screenshots/screenshot-mobile-1.png"><img src="images/screenshots/screenshot-mobile-1.png" alt="Every broken link and syntax problem in one live list" width="270"></a>
+<a href="https://github.com/mnaoumov/obsidian-vault-caretaker/blob/HEAD/images/screenshots/screenshot-mobile-2.png"><img src="images/screenshots/screenshot-mobile-2.png" alt="Quick fixes: pick the right heading, create it, or unlink" width="270"></a>
 </div>
 </details>
 
@@ -31,8 +31,8 @@ Today a broken link is usually found weeks after the edit that broke it, when no
 
 A copy of the vault ships with every release. You can access it via any of the following:
 
-1. Running the `Vault Problems: Open demo vault` command, on desktop. The command is not available on mobile, so use the next option there.
-2. Downloading `vault-problems-demo-vault.zip` from the [Releases](https://github.com/mnaoumov/obsidian-vault-problems/releases). It unzips into a single `vault-problems-demo-vault-<version>` folder.
+1. Running the `Vault Caretaker: Open demo vault` command, on desktop. The command is not available on mobile, so use the next option there.
+2. Downloading `vault-caretaker-demo-vault.zip` from the [Releases](https://github.com/mnaoumov/obsidian-vault-caretaker/releases). It unzips into a single `vault-caretaker-demo-vault-<version>` folder.
 3. Browsing its source in [`demo-vault/`](./demo-vault/README.md) in this repository.
 
 ## What it does
@@ -57,17 +57,17 @@ The **Check mode** setting decides when the vault is checked:
 
 Each check runs every rule and opens the Problems view narrowed to what was checked. In continuous mode the same commands force a re-check.
 
-1. **The current file**: `Vault Problems: Check current file`, or **Check for problems** in the file and editor menus.
-2. **A folder with everything under it**: `Vault Problems: Check current folder`, `Vault Problems: Check folder...`, or **Check for problems** in the folder menu.
-3. **The entire vault**: `Vault Problems: Check entire vault`.
+1. **The current file**: `Vault Caretaker: Check current file`, or **Check for problems** in the file and editor menus.
+2. **A folder with everything under it**: `Vault Caretaker: Check current folder`, `Vault Caretaker: Check folder...`, or **Check for problems** in the folder menu.
+3. **The entire vault**: `Vault Caretaker: Check entire vault`.
 
-`Vault Problems: Export problems to a note`, and the **Export** button of the Problems view, write the shown problems to the **Report note**. Each section lists up to 1,000 problems and counts the rest. An export replaces an earlier report, never a note you wrote.
+`Vault Caretaker: Export problems to a note`, and the **Export** button of the Problems view, write the shown problems to the **Report note**. Each section lists up to 1,000 problems and counts the rest. An export replaces an earlier report, never a note you wrote.
 
 The settings tab groups the menu commands in a submenu, or shows and hides each of them.
 
 ## Problems view
 
-Run `Vault Problems: Open problems` or select the checklist ribbon icon. The side panel lists unresolved links, syntax problems and HTML problems by note, with their location and the change that broke them when known. Click a problem to open its source, or choose **Quick fixes** to select a replacement, create a note or heading, restore a block id, or remove the link while keeping its caption. Related links to a renamed endpoint can be updated together. Every applied fix offers **Undo** and refuses to overwrite later edits.
+Run `Vault Caretaker: Open problems` or select the checklist ribbon icon. The side panel lists unresolved links, syntax problems and HTML problems by note, with their location and the change that broke them when known. Click a problem to open its source, or choose **Quick fixes** to select a replacement, create a note or heading, restore a block id, or remove the link while keeping its caption. Related links to a renamed endpoint can be updated together. Every applied fix offers **Undo** and refuses to overwrite later edits.
 
 Each note is one collapsible group headed by its problem count. A note with more than 10 problems starts collapsed, so one noisy note does not push the rest off screen. **Expand all** and **Collapse all** act on every group. Switch **Group by file** to **Group by kind** to see all broken links, embeds, syntax problems and so on together, each row naming its note. Large results are shown 100 groups, and 100 rows per group, at a time, with a **Show more** button, so the panel stays responsive on a vault with tens of thousands of problems.
 
@@ -84,7 +84,7 @@ Use the kind and folder filters to narrow the list. **Ignore paths in Problems**
 
 ## Editor problems
 
-Unresolved links with a known source range have a wavy underline in the editor. Hover over an underline and choose **Quick fixes**, or place the cursor inside the link and run `Vault Problems: Quick fixes at cursor`. These use the same repairs and Undo as the Problems view. Underlines clear while edits await fresh metadata. Frontmatter links remain in the panel because Obsidian does not supply their exact text ranges.
+Unresolved links with a known source range have a wavy underline in the editor. Hover over an underline and choose **Quick fixes**, or place the cursor inside the link and run `Vault Caretaker: Quick fixes at cursor`. These use the same repairs and Undo as the Problems view. Underlines clear while edits await fresh metadata. Frontmatter links remain in the panel because Obsidian does not supply their exact text ranges.
 
 ## Syntax checks
 
@@ -125,9 +125,9 @@ A broken link's quick fixes match a moved folder note by its folder's name when 
 
 **Per-character replacements** in **Forbidden character replacements** win over the single **Forbidden character replacement**, one `<character>=<replacement>` line each, such as `:= -` or `?=`, which deletes `?`. **Keep names unchanged in these paths** takes folders, globs or `/regular expressions/` whose names the path checks leave alone, such as a Calibre library whose database stores each path; their links are still checked.
 
-`Vault Problems: Fix incompatible paths` repairs every incompatible name in the vault at once. A review first lists each item with its old path, its new path and the reasons. Every repairable item starts ticked. Clear an item's checkbox to leave it for this run, or choose **Always keep** to add it to **Keep names unchanged in these paths**. Folders are renamed before what is inside them, and each item is checked again just before its rename. A name whose only problem is its Unicode form is stored in NFC on disk. When the number added to a name that is already taken pushes a name back over a limit, the name is shortened and tried again. Name collisions are reported and left for you. The original name of each renamed item goes into the note that describes it: the note itself, a folder's folder note, or an attachment's sidecar note (**Sidecar note name**, `{{fileName}}.md` by default, renamed along with the attachment). It goes into `title` when the note has none, and into `aliases` unless **Add the original name as an alias** is off. **Create a note to preserve the original name** creates a missing folder note or sidecar note for it.
+`Vault Caretaker: Fix incompatible paths` repairs every incompatible name in the vault at once. A review first lists each item with its old path, its new path and the reasons. Every repairable item starts ticked. Clear an item's checkbox to leave it for this run, or choose **Always keep** to add it to **Keep names unchanged in these paths**. Folders are renamed before what is inside them, and each item is checked again just before its rename. A name whose only problem is its Unicode form is stored in NFC on disk. When the number added to a name that is already taken pushes a name back over a limit, the name is shortened and tried again. Name collisions are reported and left for you. The original name of each renamed item goes into the note that describes it: the note itself, a folder's folder note, or an attachment's sidecar note (**Sidecar note name**, `{{fileName}}.md` by default, renamed along with the attachment). It goes into `title` when the note has none, and into `aliases` unless **Add the original name as an alias** is off. **Create a note to preserve the original name** creates a missing folder note or sidecar note for it.
 
-With **Commit bulk operations** on, on desktop, in a vault inside a `git` repository, each run of `Fix incompatible paths` and of **Fix all unambiguous** is committed on its own: `chore: before OP<n>` with whatever was pending, then `OP<n>: <summary>` with what the run changed. One `git revert`, or `Vault Problems: Undo a bulk operation...`, undoes the run.
+With **Commit bulk operations** on, on desktop, in a vault inside a `git` repository, each run of `Fix incompatible paths` and of **Fix all unambiguous** is committed on its own: `chore: before OP<n>` with whatever was pending, then `OP<n>: <summary>` with what the run changed. One `git revert`, or `Vault Caretaker: Undo a bulk operation...`, undoes the run.
 
 ## Community plugin check
 
@@ -164,7 +164,7 @@ With **Check web addresses** turned on, the plugin sends a `HEAD` request, and a
 
 [My other Obsidian resources](https://mnaoumov.dev/obsidian/)
 
-| Plugin | Features | How `Vault Problems` differs |
+| Plugin | Features | How `Vault Caretaker` differs |
 | --- | --- | --- |
 | [`Broken Heading Links`](https://community.obsidian.md/plugins/broken-heading-links) | On-demand scan for heading and block links that no longer resolve; suggests the closest heading; Fix and Fix all | Same goal as `Broken Heading Links` for headings and blocks; live instead of on demand; ties each break to its cause; repairs heading edits and moves automatically; Fix all unambiguous with a preview and one Undo; adds missing notes, frontmatter and syntax |
 | [`Broken Link Cleaner`](https://community.obsidian.md/plugins/broken-link-cleaner) | On-demand scan for broken wikilinks; closest-note suggestion with a confidence threshold; removes selected links in bulk | Same goal as `Broken Link Cleaner`; live instead of on demand; adds headings, blocks, Markdown and frontmatter links, causes and one-step Undo; no bulk removal |
@@ -197,19 +197,23 @@ Last searched for similar plugins on 2026-11-24.
 
 ## Installation
 
-The plugin is available in [the official Community Plugins repository](https://community.obsidian.md/plugins/vault-problems).
+The plugin is waiting for review for [the official Community Plugins repository](https://community.obsidian.md). Until it is listed, install it as a beta version, as below.
+
+### Moving from Vault Problems
+
+`Vault Caretaker` was listed as `Vault Problems` (id `vault-problems`) until version 1.1.0. It now has its own id, `vault-caretaker`, so it installs beside the old plugin rather than updating it. On its first start it imports the settings of `Vault Problems` from `.obsidian/plugins/vault-problems/data.json`, when it has no settings of its own yet, and says so. The old file is left as it was. Then disable and uninstall `Vault Problems`, and assign again any hotkeys you had set for its commands.
 
 ### Beta versions
 
 To install the latest beta release of this plugin (regardless if it is available in [the official Community Plugins repository](https://community.obsidian.md) or not), follow these steps:
 
 1. Ensure you have the [BRAT plugin](https://community.obsidian.md/plugins/obsidian42-brat) installed and enabled.
-2. Click [Install via BRAT](https://intradeus.github.io/http-protocol-redirector?r=obsidian://brat?plugin=https://github.com/mnaoumov/obsidian-vault-problems).
+2. Click [Install via BRAT](https://intradeus.github.io/http-protocol-redirector?r=obsidian://brat?plugin=https://github.com/mnaoumov/obsidian-vault-caretaker).
 3. An Obsidian pop-up window should appear. In the window, click the `Add plugin` button once and wait a few seconds for the plugin to install.
 
 ## Debugging
 
-By default, debug messages for this plugin (id: `vault-problems`) are hidden.
+By default, debug messages for this plugin (id: `vault-caretaker`) are hidden.
 
 If you need to enable them, refer to the [documentation](https://mnaoumov.dev/obsidian-lib/guides/debugging/).
 
@@ -231,11 +235,11 @@ Contributions are welcome — see [CONTRIBUTING](./CONTRIBUTING.md) to get set u
 
 ### Filing an issue (for AI agents and humans)
 
-Open issues through the [issue forms](https://github.com/mnaoumov/obsidian-vault-problems/issues/new/choose), not as blank issues.
+Open issues through the [issue forms](https://github.com/mnaoumov/obsidian-vault-caretaker/issues/new/choose), not as blank issues.
 
-To report a bug from inside Obsidian, run the `Vault Problems: Report a bug` command. It opens the bug form with the plugin version, the Obsidian version and your operating system already filled in.
+To report a bug from inside Obsidian, run the `Vault Caretaker: Report a bug` command. It opens the bug form with the plugin version, the Obsidian version and your operating system already filled in.
 
-Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing for you) skips the form, and `gh issue create --template` cannot load an issue form. In that case, open the matching form in [`.github/ISSUE_TEMPLATE/`](https://github.com/mnaoumov/obsidian-vault-problems/tree/HEAD/.github/ISSUE_TEMPLATE), copy every field as a `### <label>` heading in the form's order, and fill in each one. Always state the plugin version, the Obsidian version and your operating system.
+Filing from the CLI or the API (`gh issue create --body`, or an AI agent filing for you) skips the form, and `gh issue create --template` cannot load an issue form. In that case, open the matching form in [`.github/ISSUE_TEMPLATE/`](https://github.com/mnaoumov/obsidian-vault-caretaker/tree/HEAD/.github/ISSUE_TEMPLATE), copy every field as a `### <label>` heading in the form's order, and fill in each one. Always state the plugin version, the Obsidian version and your operating system.
 
 ## License
 

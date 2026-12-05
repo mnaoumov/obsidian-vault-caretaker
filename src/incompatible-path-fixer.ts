@@ -284,7 +284,7 @@ export class IncompatiblePathFixer {
                 // No default
             }
           },
-          progressBarTitle: 'Vault Problems: Fixing incompatible paths',
+          progressBarTitle: 'Vault Caretaker: Fixing incompatible paths',
           shouldContinueOnError: true,
           shouldShowProgressBar: true
         });

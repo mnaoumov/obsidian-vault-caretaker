@@ -59,7 +59,7 @@ export const configs: Linter.Config[] = defineEslintConfigs({
           'obsidianmd/ui/sentence-case': [
             'error',
             {
-              brands: ['Vault Problems']
+              brands: ['Vault Caretaker']
             }
           ]
         }

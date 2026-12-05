@@ -1,6 +1,6 @@
 # Automatic repairs
 
-When an editor operation has exactly one repair, `Vault Problems` updates the links that followed the old target. Its notice names each endpoint change and offers **Undo** for all rewritten notes together.
+When an editor operation has exactly one repair, `Vault Caretaker` updates the links that followed the old target. Its notice names each endpoint change and offers **Undo** for all rewritten notes together.
 
 ## Edit a heading
 
@@ -32,6 +32,6 @@ Use one selection and paste exactly what was cut. An intervening text edit or a 
 
 ## Turn automatic repairs off
 
-Open **Settings**, select **`Vault Problems`**, and turn off **Automatically repair links**. Repeat the heading edit: the link stays unchanged and a notice reports the new problem. Restore the original heading and turn the setting back on afterward. The setting survives a restart.
+Open **Settings**, select **`Vault Caretaker`**, and turn off **Automatically repair links**. Repeat the heading edit: the link stays unchanged and a notice reports the new problem. Restore the original heading and turn the setting back on afterward. The setting survives a restart.
 
 These exercises use editor operations, which supply the evidence for a repair. The buttons in [01 Live links](<./01 Live links.md>) change files through the vault API and demonstrate the reporting engine.

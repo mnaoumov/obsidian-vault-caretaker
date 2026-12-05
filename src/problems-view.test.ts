@@ -38,7 +38,7 @@ const checkConfirmed = vi.hoisted(() => vi.fn<(params: ConfirmCall) => Promise<b
 
 vi.mock('@mnaoumov/obsidian-lib/modals/confirm', () => ({ confirm: checkConfirmed }));
 
-const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-problems', minAppVersion: '1.14.5', name: 'Vault Problems', version: '0.0.0' };
+const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };
 
 interface Fixture {
   readonly app: AppOriginal;
@@ -76,7 +76,7 @@ async function settle(): Promise<void> {
 describe('Problems panel', () => {
   it('renders live source groups, filters, causes and property locations, then unsubscribes on unload', async () => {
     const { plugin, problem, problems, view } = await fixture();
-    expect(view.getViewType()).toBe('vault-problems');
+    expect(view.getViewType()).toBe('vault-caretaker-problems');
     expect(view.getDisplayText()).toBe('Problems');
     expect(view.getIcon()).toBe('list-checks');
     expect(view.contentEl.textContent).toContain('Folder/Source.md');
@@ -108,10 +108,10 @@ describe('Problems panel', () => {
     const html: LinkProblem['html'] = { kind: 'sanitized', range: { html: '<script>', isClosing: false, kind: 'tag', namespace: 'html', position: { end: { col: 8, line: 0, offset: 8 }, start: { col: 0, line: 0, offset: 0 } }, tagName: 'script' } };
     problems.splice(0, problems.length, { ...problem, html, message: 'Sanitized <script>', row: { ...problem.row, kind: 'html', link: '<script>' } });
     view.render();
-    expect(view.contentEl.querySelector('.vault-problems-severity.is-warning')?.textContent).toBe('Warning');
+    expect(view.contentEl.querySelector('.vault-caretaker-severity.is-warning')?.textContent).toBe('Warning');
     expect(view.contentEl.querySelector('[aria-label^="Quick fixes"]')).toBeNull();
     function status(): null | string {
-      return view.contentEl.querySelector('.vault-problems-status')?.textContent ?? null;
+      return view.contentEl.querySelector('.vault-caretaker-status')?.textContent ?? null;
     }
     expect(status()).toContain('needs the Advanced Metadata Cache plugin');
     const kind = ensureNonNullable(view.contentEl.querySelector('select'));
@@ -140,7 +140,7 @@ describe('Problems panel', () => {
     problems.splice(0, problems.length, { ...problem, message: 'gone is enabled but not installed', missingCommunityPluginId: 'gone', row: { ...problem.row, key: 'gone', kind: 'community-plugin', link: 'gone', position: null } });
     view.render();
     expect(view.contentEl.textContent).toContain('Plugin gone: gone is enabled but not installed');
-    expect(view.contentEl.querySelector('.vault-problems-severity.is-warning')?.textContent).toBe('Warning');
+    expect(view.contentEl.querySelector('.vault-caretaker-severity.is-warning')?.textContent).toBe('Warning');
     plugin.unload();
   });
 
@@ -148,7 +148,7 @@ describe('Problems panel', () => {
     const { app, file, plugin, view } = await fixture();
     const leaf = app.workspace.getLeaf(false);
     const open = vi.spyOn(leaf, 'openFile');
-    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-problems-open')).click();
+    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-open')).click();
     await settle();
     expect(open).toHaveBeenCalledWith(file, { active: true });
     const current = leaf.view;
@@ -157,14 +157,14 @@ describe('Problems panel', () => {
       leaf.view = view;
       return noopAsync();
     });
-    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-problems-open')).click();
+    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-open')).click();
     await settle();
     // eslint-disable-next-line require-atomic-updates -- Restore the injected view after the simulated click has settled.
     leaf.view = current;
     open.mockImplementation(originalOpen);
     await app.fileManager.trashFile(file);
     open.mockClear();
-    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-problems-open')).click();
+    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-open')).click();
     await settle();
     expect(open).not.toHaveBeenCalled();
     view.unload();
@@ -177,7 +177,7 @@ describe('Problems panel', () => {
     plugin.linkEngine = null;
     plugin.problemFixes = null;
     await view.onOpen();
-    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-problems-open')).click();
+    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-open')).click();
     ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('[aria-label="Quick fixes for Missing"]')).click();
     await settle();
     expect(view.contentEl.textContent).toContain('Property related');
@@ -221,10 +221,10 @@ describe('Problems panel', () => {
   it('collapses a large file group, toggles groups, and pages groups and rows', async () => {
     const { plugin, problem, problems, view } = await fixture();
     function header(): HTMLButtonElement {
-      return ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-problems-group-header'));
+      return ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-group-header'));
     }
     function rowCount(): number {
-      return view.contentEl.querySelectorAll('.vault-problems-row').length;
+      return view.contentEl.querySelectorAll('.vault-caretaker-row').length;
     }
     function button(text: string): HTMLButtonElement {
       return ensureNonNullable([...view.contentEl.querySelectorAll<HTMLButtonElement>('button')].find((candidate) => candidate.textContent.startsWith(text)));
@@ -255,9 +255,9 @@ describe('Problems panel', () => {
     const files = Array.from({ length: PROBLEMS_PAGE_SIZE + 1 }, (_, index) => ({ ...problem, row: { ...problem.row, id: String(index), sourcePath: `Note ${String(index).padStart(3, '0')}.md` } }));
     problems.splice(0, problems.length, ...files);
     view.render();
-    expect(view.contentEl.querySelectorAll('.vault-problems-group')).toHaveLength(PROBLEMS_PAGE_SIZE);
+    expect(view.contentEl.querySelectorAll('.vault-caretaker-group')).toHaveLength(PROBLEMS_PAGE_SIZE);
     button('Show 1 more').click();
-    expect(view.contentEl.querySelectorAll('.vault-problems-group')).toHaveLength(files.length);
+    expect(view.contentEl.querySelectorAll('.vault-caretaker-group')).toHaveLength(files.length);
     view.unload();
     plugin.unload();
   });
@@ -268,13 +268,13 @@ describe('Problems panel', () => {
     const grouping = ensureNonNullable(view.contentEl.querySelector<HTMLSelectElement>('select[aria-label="Group by"]'));
     grouping.value = 'kind';
     grouping.dispatchEvent(new Event('change'));
-    const titles = [...view.contentEl.querySelectorAll('.vault-problems-group-title')].map((title) => title.textContent);
+    const titles = [...view.contentEl.querySelectorAll('.vault-caretaker-group-title')].map((title) => title.textContent);
     expect(titles).toEqual(['Links', 'Syntax']);
     expect(view.contentEl.textContent).toContain('2 problem(s) in 2 kind(s)');
     expect(view.contentEl.textContent).toContain('Folder/Source.md, Line 1: Unclosed code span');
     grouping.value = 'file';
     grouping.dispatchEvent(new Event('change'));
-    expect([...view.contentEl.querySelectorAll('.vault-problems-group-title')].map((title) => title.textContent)).toEqual(['Folder/Source.md']);
+    expect([...view.contentEl.querySelectorAll('.vault-caretaker-group-title')].map((title) => title.textContent)).toEqual(['Folder/Source.md']);
     view.unload();
     plugin.unload();
   });
@@ -286,10 +286,10 @@ describe('Problems panel', () => {
     app.metadataCache.trigger('changed', file, '', {});
     view.render();
     function labels(): (null | string)[] {
-      return [...view.contentEl.querySelectorAll('.vault-problems-missing-target')].map((label) => label.textContent);
+      return [...view.contentEl.querySelectorAll('.vault-caretaker-missing-target')].map((label) => label.textContent);
     }
     expect(labels()).toEqual(['Planned note', 'Near miss']);
-    const hidePlanned = ensureNonNullable(view.contentEl.querySelector<HTMLInputElement>(':scope .vault-problems-hide-planned > input'));
+    const hidePlanned = ensureNonNullable(view.contentEl.querySelector<HTMLInputElement>(':scope .vault-caretaker-hide-planned > input'));
     hidePlanned.checked = true;
     hidePlanned.dispatchEvent(new Event('change'));
     expect(labels()).toEqual(['Near miss']);
@@ -321,7 +321,7 @@ describe('Problems panel', () => {
 
 describe('Fix all unambiguous', () => {
   function clickFixAll(view: ProblemsView): void {
-    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-problems-fix-all')).click();
+    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-fix-all')).click();
   }
 
   it('plans over every shown problem, previews the plan and applies it once confirmed', async () => {
@@ -376,7 +376,7 @@ describe('Fix all unambiguous', () => {
     clickFixAll(view);
     await settle();
     expect(error).toHaveBeenCalledWith(new Error('Cannot plan'));
-    expect(ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-problems-fix-all')).disabled).toBe(false);
+    expect(ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-fix-all')).disabled).toBe(false);
     plugin.problemFixes = null;
     clickFixAll(view);
     await settle();

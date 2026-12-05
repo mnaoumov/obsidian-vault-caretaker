@@ -32,7 +32,7 @@ describe('Fix incompatible paths', () => {
   it('reviews, renames a name too long in bytes, keeps the link resolved and preserves the original name', async () => {
     const result = await evalInObsidian({
       async callback({ android, app, lib: { waitUntil }, longBasename }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const settingsComponent = plugin.settingsComponent;
         if (!settingsComponent) {
           throw new Error('Settings not loaded');
@@ -51,8 +51,8 @@ describe('Fix incompatible paths', () => {
           await waitUntil({ predicate: () => app.metadataCache.resolvedLinks[sourcePath]?.[targetPath] === 1, timeoutInMilliseconds: 5000 });
 
           const fixPromise = plugin.fixIncompatiblePaths();
-          await waitUntil({ predicate: () => document.querySelector('.vault-problems-path-review') !== null, timeoutInMilliseconds: 5000 });
-          const modalEl = document.querySelector<HTMLElement>('.vault-problems-path-review');
+          await waitUntil({ predicate: () => document.querySelector('.vault-caretaker-path-review') !== null, timeoutInMilliseconds: 5000 });
+          const modalEl = document.querySelector<HTMLElement>('.vault-caretaker-path-review');
           if (!modalEl) {
             throw new Error('Review not shown');
           }

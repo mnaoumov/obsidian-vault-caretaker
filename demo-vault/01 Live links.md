@@ -1,6 +1,6 @@
 # Live links
 
-`Vault Problems` tracks links as you edit. A link that already failed when the plugin loaded is a standing problem. A link that resolved and then breaks is a new break, with the operation that caused it. Only new breaks show a notice.
+`Vault Caretaker` tracks links as you edit. A link that already failed when the plugin loaded is a standing problem. A link that resolved and then breaks is a new break, with the operation that caused it. Only new breaks show a notice.
 
 ## Try a heading edit
 

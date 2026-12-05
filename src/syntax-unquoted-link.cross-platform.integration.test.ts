@@ -11,7 +11,7 @@ describe('Unquoted frontmatter wikilink', () => {
   it('matches what Obsidian reads, and reports it until it is quoted', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const target = await app.vault.create('unquoted-link-target.md', '');
         const file = await app.vault.create('unquoted-link.md', '---\nrelated: [[unquoted-link-target]]\n---\nBody\n');
         try {

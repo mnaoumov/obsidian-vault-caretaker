@@ -27,7 +27,7 @@ describe('Demo vault path and attachment checks', () => {
         // `CodeScript Toolkit` resolves a root-relative require against its modules root, as the button does.
         // eslint-disable-next-line @typescript-eslint/no-require-imports, import-x/no-absolute-path, unicorn/prefer-module -- Only `CodeScript Toolkit`'s require reaches the vault's root-relative /demoSetup.ts.
         const demo = require('/demoSetup.ts') as DemoSetup;
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const path = 'Materials/06 Path and attachment checks/Draft #1.md';
         function pathProblems(): string[] {
           return (plugin.linkEngine?.getProblems(path) ?? []).filter((problem) => problem.row.kind === 'path').map((problem) => String(problem.pathViolation?.type));
@@ -62,7 +62,7 @@ describe('Demo vault path and attachment checks', () => {
       async callback({ app, lib: { waitUntil } }) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports, import-x/no-absolute-path, unicorn/prefer-module -- Only `CodeScript Toolkit`'s require reaches the vault's root-relative /demoSetup.ts.
         const demo = require('/demoSetup.ts') as DemoSetup;
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const path = 'Materials/06 Path and attachment checks/Café.md';
         function unicodeProblem(): null | Parameters<NonNullable<Plugin['problemFixes']>['getFixes']>[0] {
           return (plugin.linkEngine?.getProblems(path) ?? []).find((problem) => String(problem.pathViolation?.type) === 'UnicodeNotNormalized') ?? null;
@@ -93,7 +93,7 @@ describe('Demo vault path and attachment checks', () => {
       async callback({ app, lib: { waitUntil } }) {
         // eslint-disable-next-line @typescript-eslint/no-require-imports, import-x/no-absolute-path, unicorn/prefer-module -- Only `CodeScript Toolkit`'s require reaches the vault's root-relative /demoSetup.ts.
         const demo = require('/demoSetup.ts') as DemoSetup;
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const notePath = 'Materials/06 Path and attachment checks/Note.md';
         function misplaced(): string[] {
           return (plugin.linkEngine?.getProblems(notePath) ?? []).filter((problem) => problem.row.kind === 'misplaced-attachment').map((problem) => problem.message);

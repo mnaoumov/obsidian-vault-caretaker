@@ -9,7 +9,7 @@
     "address the plugin does not check: it answers only on a machine where something listens on that port."
   ],
   "skip": [
-    "^https://github\\.com/mnaoumov/obsidian-vault-problems(?:[/.?#]|$)",
+    "^https://github\\.com/mnaoumov/obsidian-vault-caretaker(?:[/.?#]|$)",
     "^https?://[^/]+\\.invalid(?:[/:?#]|$)",
     "^https?://localhost(?:[/:?#]|$)"
   ]

@@ -1,6 +1,6 @@
 # Syntax checks
 
-Some typing mistakes change what a note means without any visible error. `Vault Problems` reports them in the Problems view and underlines them in the editor.
+Some typing mistakes change what a note means without any visible error. `Vault Caretaker` reports them in the Problems view and underlines them in the editor.
 
 ## A quote that swallows properties
 
