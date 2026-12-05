@@ -12,7 +12,7 @@ describe('Live Problems view and quick fixes', () => {
   it('reports a frontmatter quote that swallowed properties and an unclosed comment, and closes the quote', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const source = await app.vault.create('problems-syntax.md', '---\ntitle: "Unclosed\ntags: [probe]\n---\nText %% never closed\n');
         function syntaxCodes(): string[] {
           return (plugin.linkEngine?.getProblems(source.path) ?? []).filter((problem) => problem.syntax).map((problem) => String(problem.syntax?.code));
@@ -46,7 +46,7 @@ describe('Live Problems view and quick fixes', () => {
   it('unlinks reference use sites and preserves their formatting and code examples', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const source = await app.vault.create('problems-reference-removal.md', '[**Caption**][ref]\n\n`[code][ref]`\n\n[ref]: NoSuchNote.md "Title"\n');
         try {
           await waitUntil({ predicate: () => plugin.linkEngine?.getProblems(source.path).length === 1, timeoutInMilliseconds: 8000 });
@@ -72,7 +72,7 @@ describe('Live Problems view and quick fixes', () => {
   it('shows live groups and filters, navigates to a link, and removes it while preserving its caption', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const root = 'problems-view-probe';
         await app.vault.createFolder(root);
         const source = await app.vault.create(`${root}/Source.md`, 'Hello [[Never exists|caption]].\n');
@@ -82,7 +82,7 @@ describe('Live Problems view and quick fixes', () => {
           if (!leaf) {
             throw new Error('No sidebar leaf');
           }
-          await leaf.setViewState({ type: 'vault-problems' });
+          await leaf.setViewState({ type: 'vault-caretaker-problems' });
           const view = leaf.view as ProblemsView;
           const folder = view.contentEl.querySelector<HTMLInputElement>('input');
           const kind = view.contentEl.querySelector<HTMLSelectElement>('select');
@@ -97,7 +97,7 @@ describe('Live Problems view and quick fixes', () => {
           const filtered = view.contentEl.textContent;
           kind.value = '';
           kind.dispatchEvent(new Event('change'));
-          view.contentEl.querySelector<HTMLButtonElement>('.vault-problems-open')?.click();
+          view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-open')?.click();
           await waitUntil({ predicate: () => app.workspace.activeEditor?.file?.path === source.path && app.workspace.activeEditor.editor?.getSelection() === '[[Never exists|caption]]', timeoutInMilliseconds: 8000 });
           const selection = app.workspace.activeEditor?.editor?.getSelection();
           const problem = plugin.getProblems().find((item) => item.row.sourcePath === source.path);
@@ -130,7 +130,7 @@ describe('Live Problems view and quick fixes', () => {
   it('creates a missing note and heading, restores a chosen block id and chooses a replacement heading', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const root = 'problems-create-probe';
         await app.vault.createFolder(root);
         const target = await app.vault.create(`${root}/Target.md`, '# Existing\n\nParagraph to restore.\n');
@@ -188,7 +188,7 @@ describe('Live Problems view and quick fixes', () => {
   it('repairs a renamed target in a mixed wikilink, frontmatter and reference-definition batch', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const root = 'problems-batch-probe';
         const oldAuto = app.vault.getConfig('alwaysUpdateLinks');
         app.vault.setConfig('alwaysUpdateLinks', false);

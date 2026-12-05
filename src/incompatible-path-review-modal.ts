@@ -29,7 +29,7 @@ What the fixer hands the review.
 */
 export type ShowIncompatiblePathReviewModalParams = IncompatiblePathReviewParams;
 
-const CSS_PREFIX = 'vault-problems-path-review';
+const CSS_PREFIX = 'vault-caretaker-path-review';
 
 interface IncompatiblePathReviewModalConstructorParams extends IncompatiblePathReviewParams {
   readonly promiseResolve: PromiseResolve<null | ReadonlySet<string>>;

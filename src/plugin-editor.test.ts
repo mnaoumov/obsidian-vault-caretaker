@@ -81,7 +81,7 @@ interface Fixture {
 
 async function fixture(): Promise<Fixture> {
   const app = App.createConfigured__().asOriginalType__();
-  const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-problems', minAppVersion: '1.14.5', name: 'Vault Problems', version: '0.0.0' };
+  const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };
   const plugin = new Plugin(app, manifest);
   const extensions = vi.spyOn(plugin, 'registerEditorExtension');
   await plugin.onload();

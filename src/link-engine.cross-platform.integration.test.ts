@@ -12,7 +12,7 @@ describe('Live link diagnostics', () => {
   it('reads real embeds, frontmatter, reference-style links and block targets', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const engine = plugin.linkEngine;
         if (!engine) {
           throw new Error('The link engine did not load.');
@@ -48,7 +48,7 @@ describe('Live link diagnostics', () => {
   it('reports a heading edit and a deleted note as new breaks without a manual scan', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const engine = plugin.linkEngine;
         if (!engine) {
           throw new Error('The link engine did not load.');

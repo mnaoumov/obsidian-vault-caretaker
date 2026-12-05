@@ -11,7 +11,7 @@ describe('Check modes', () => {
   it('checks a folder on demand, follows only its problems, exports them, and scans again in continuous mode', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const settings = plugin.settingsComponent;
         if (!settings) {
           throw new Error('Missing settings');

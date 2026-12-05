@@ -31,7 +31,7 @@ describe('Unicode name form', () => {
   it('reports a decomposed file and folder, stores both in NFC on disk, and keeps them and the link in the vault', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil }, nfcFolderName, nfcNoteBasename, settleInMilliseconds }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         interface AdapterFileEntry {
           readonly realpath: string;
         }

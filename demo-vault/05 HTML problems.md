@@ -1,10 +1,10 @@
 # HTML problems
 
-Obsidian renders the HTML in a note through its own sanitizer. A tag it does not know, or one it changes or removes, such as `<script>`, silently renders differently from what the source says. `Vault Problems` lists these tags as **Warning** rows of the **html** kind in [03 Problems](<./03 Problems.md>), and underlines them in the editor.
+Obsidian renders the HTML in a note through its own sanitizer. A tag it does not know, or one it changes or removes, such as `<script>`, silently renders differently from what the source says. `Vault Caretaker` lists these tags as **Warning** rows of the **html** kind in [03 Problems](<./03 Problems.md>), and underlines them in the editor.
 
 ## What it needs
 
-The tags come from the shared HTML index of the [`Advanced Metadata Cache`](https://github.com/mnaoumov/obsidian-advanced-metadata-cache) plugin, 2.5.0 or later. Install it and turn on its opt-in **HTML module**. It keeps one persisted index of each note's HTML and judges each tag with Obsidian's own sanitizer, so `Vault Problems` never parses your notes for HTML itself, and a note that has not changed is not read again.
+The tags come from the shared HTML index of the [`Advanced Metadata Cache`](https://github.com/mnaoumov/obsidian-advanced-metadata-cache) plugin, 2.5.0 or later. Install it and turn on its opt-in **HTML module**. It keeps one persisted index of each note's HTML and judges each tag with Obsidian's own sanitizer, so `Vault Caretaker` never parses your notes for HTML itself, and a note that has not changed is not read again.
 
 Without that plugin, or with its HTML module off, the Problems view says that HTML is not checked, rather than showing a vault that only looks clean.
 

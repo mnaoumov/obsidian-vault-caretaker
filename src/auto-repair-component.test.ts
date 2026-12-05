@@ -125,7 +125,7 @@ async function fixture(isEnabled = true): Promise<Fixture> {
   engine.initialize();
   const notify = vi.fn();
   const isEnabledMock = vi.fn<() => boolean>().mockReturnValue(isEnabled);
-  const resourceLockComponent = new ResourceLockComponent(app, 'vault-problems');
+  const resourceLockComponent = new ResourceLockComponent(app, 'vault-caretaker');
   const component = new AutoRepairComponent({ app, engine, isEnabled: isEnabledMock, notify, resourceLockComponent });
   component.register(() => {
     resourceLockComponent.unload();

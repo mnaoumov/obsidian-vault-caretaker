@@ -4,25 +4,25 @@
  * See available library css classes: https://github.com/mnaoumov/obsidian-lib/blob/main/src/css-class.ts
  */
 
-.vault-problems.obsidian-lib {
+.vault-caretaker.obsidian-lib {
   /* Override library styles */
 }
 
-.vault-problems-view {
+.vault-caretaker-view {
   padding: var(--size-4-3);
 }
 
-.vault-problems-filters {
+.vault-caretaker-filters {
   display: flex;
   flex-wrap: wrap;
   gap: var(--size-4-2);
 }
 
-.vault-problems-group {
+.vault-caretaker-group {
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.vault-problems-group-header {
+.vault-caretaker-group-header {
   display: flex;
   align-items: center;
   gap: var(--size-4-1);
@@ -35,19 +35,19 @@
   white-space: normal;
 }
 
-.vault-problems-group-icon {
+.vault-caretaker-group-icon {
   display: flex;
   flex: none;
   color: var(--text-muted);
 }
 
-.vault-problems-group-title {
+.vault-caretaker-group-title {
   flex: 1;
   overflow-wrap: anywhere;
   font-weight: var(--font-semibold);
 }
 
-.vault-problems-group-count {
+.vault-caretaker-group-count {
   flex: none;
   padding: 0 var(--size-4-2);
   border-radius: var(--radius-l);
@@ -56,19 +56,19 @@
   font-size: var(--font-ui-smaller);
 }
 
-.vault-problems-group-body {
+.vault-caretaker-group-body {
   padding-inline-start: var(--size-4-5);
 
-  > .vault-problems-row:last-child {
+  > .vault-caretaker-row:last-child {
     border-bottom: none;
   }
 }
 
-.vault-problems-more {
+.vault-caretaker-more {
   margin: var(--size-4-2) 0;
 }
 
-.vault-problems-row {
+.vault-caretaker-row {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -77,13 +77,13 @@
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.vault-problems-open {
+.vault-caretaker-open {
   white-space: normal;
   height: auto;
   text-align: start;
 }
 
-.vault-problems-severity {
+.vault-caretaker-severity {
   color: var(--text-error);
   font-size: var(--font-smallest);
 
@@ -92,7 +92,7 @@
   }
 }
 
-.vault-problems-missing-target {
+.vault-caretaker-missing-target {
   padding: 0 var(--size-4-2);
   border-radius: var(--radius-l);
   background-color: var(--background-modifier-hover);
@@ -107,13 +107,13 @@
   }
 }
 
-.vault-problems-hide-planned {
+.vault-caretaker-hide-planned {
   display: flex;
   align-items: center;
   gap: var(--size-4-1);
 }
 
-.vault-problems-status {
+.vault-caretaker-status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -122,7 +122,7 @@
   font-size: var(--font-ui-small);
 }
 
-.vault-problems-underline {
+.vault-caretaker-underline {
   text-decoration: underline wavy var(--text-error);
   text-underline-offset: 3px;
 
@@ -131,7 +131,7 @@
   }
 }
 
-.vault-problems-tooltip {
+.vault-caretaker-tooltip {
   padding: var(--size-4-2);
 
   button {
@@ -139,19 +139,19 @@
   }
 }
 
-.vault-problems-path-review {
-  .vault-problems-path-review-toolbar {
+.vault-caretaker-path-review {
+  .vault-caretaker-path-review-toolbar {
     display: flex;
     gap: var(--size-4-2);
     margin-bottom: var(--size-4-2);
   }
 
-  .vault-problems-path-review-list {
+  .vault-caretaker-path-review-list {
     max-height: 60vh;
     overflow-y: auto;
   }
 
-  .vault-problems-path-review-row {
+  .vault-caretaker-path-review-row {
     align-items: flex-start;
     border-top: 1px solid var(--background-modifier-border);
     display: flex;
@@ -159,13 +159,13 @@
     padding: var(--size-4-2) 0;
   }
 
-  .vault-problems-path-review-body {
+  .vault-caretaker-path-review-body {
     flex: 1;
     min-width: 0;
     word-break: break-all;
   }
 
-  .vault-problems-path-review-violations {
+  .vault-caretaker-path-review-violations {
     color: var(--text-muted);
     font-size: var(--font-ui-smaller);
     margin: var(--size-2-1) 0 0;

@@ -36,7 +36,7 @@ describe('Rename handler bulk operations', () => {
   it('holds the snapshot across moveMany and compares once at its end', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const engine = plugin.linkEngine;
         if (!engine) {
           throw new Error('The link engine did not load.');
@@ -103,7 +103,7 @@ describe('Rename handler bulk operations', () => {
   it('closes the batch when runInBatch fails part-way', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const engine = plugin.linkEngine;
         if (!engine) {
           throw new Error('The link engine did not load.');

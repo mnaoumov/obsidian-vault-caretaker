@@ -11,6 +11,7 @@ import { registerAsyncEvent } from '@mnaoumov/obsidian-lib/components/async-even
 import { BulkOperationCommitComponent } from '@mnaoumov/obsidian-lib/components/bulk-operation-commit-component';
 import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/plugin-settings-tab-component';
 import { PluginDataHandler } from '@mnaoumov/obsidian-lib/data-handler';
+import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
 import {
   getCurrentPathCompatibilityPlatform,
   PATH_COMPATIBILITY_PLATFORMS,
@@ -59,6 +60,10 @@ import { ExternalUrlCheckComponent } from './external-url-check-component.ts';
 import { HtmlCheckComponent } from './html-check-component.ts';
 import { IncompatiblePathFixer } from './incompatible-path-fixer.ts';
 import { showIncompatiblePathReviewModal } from './incompatible-path-review-modal.ts';
+import {
+  LEGACY_PLUGIN_ID,
+  LegacyDataImportingDataHandler
+} from './legacy-data-import.ts';
 import { LinkEngineComponent } from './link-engine-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
@@ -242,7 +247,22 @@ export class Plugin extends PluginBase {
   }
 
   protected override async onloadImpl(): Promise<void> {
-    const settingsComponent = this.addChild(new PluginSettingsComponent({ dataHandler: new PluginDataHandler(this), pluginEventSource: new PluginEventSourceImpl(this) }));
+    const dataHandler = new LegacyDataImportingDataHandler({
+      adapter: this.app.vault.adapter,
+      configDirectory: this.app.vault.configDir,
+      inner: new PluginDataHandler(this),
+      legacyPluginId: LEGACY_PLUGIN_ID,
+      onImported: (legacyDataPath): void => {
+        this.pluginNoticeComponent.showNotice(createFragment((fragment) => {
+          fragment.appendText('Imported the settings of ');
+          appendCodeBlock(fragment, 'Vault Problems');
+          fragment.appendText(' from ');
+          appendCodeBlock(fragment, legacyDataPath);
+          fragment.appendText('. That plugin can now be uninstalled.');
+        }));
+      }
+    });
+    const settingsComponent = this.addChild(new PluginSettingsComponent({ dataHandler, pluginEventSource: new PluginEventSourceImpl(this) }));
     await settingsComponent.whenLoadedFromFile();
     this.settingsComponent = settingsComponent;
     await this.rememberWindowsVaultRoot(settingsComponent);
@@ -285,7 +305,7 @@ export class Plugin extends PluginBase {
         engine: this.linkEngine,
         getSettings: (): ExternalUrlCheckSettings => this.getExternalUrlCheckSettings(),
         pluginNoticeComponent: this.pluginNoticeComponent,
-        userAgent: `Mozilla/5.0 (compatible; ObsidianVaultProblems/${this.manifest.version}; +https://github.com/mnaoumov/obsidian-vault-problems)`
+        userAgent: `Mozilla/5.0 (compatible; ObsidianVaultCaretaker/${this.manifest.version}; +https://github.com/mnaoumov/obsidian-vault-caretaker)`
       })
     );
     const checks: CheckComponents = { communityPluginComponent, externalUrlCheckComponent, htmlCheckComponent: this.htmlCheckComponent, misplacedAttachmentComponent, pathCompatibilityComponent, syntaxCheckComponent };
@@ -392,7 +412,7 @@ export class Plugin extends PluginBase {
       // Obsidian version and the operating system already filled in, which is why it is registered only with the forms.
       new OpenBugReportCommandHandler({
         app: this.app,
-        gitHubRepo: 'mnaoumov/obsidian-vault-problems',
+        gitHubRepo: 'mnaoumov/obsidian-vault-caretaker',
         pluginId: this.manifest.id
       }),
       new OpenDemoVaultCommandHandler({

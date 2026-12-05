@@ -14,7 +14,7 @@ describe('Cut-and-paste repair', () => {
         const root = 'automatic-move-repair';
         const timeoutInMilliseconds = 8000;
         const readyTimeoutInMilliseconds = 2500;
-        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         // The test owns its clipboard: the system one is refused to the hidden harness window and is shared with the machine's user.
         const clipboard = useInMemoryClipboard();
         const leaf = app.workspace.getLeaf(true);

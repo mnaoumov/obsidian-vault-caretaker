@@ -91,7 +91,7 @@ async function fixture(files: Readonly<Record<string, string>> = {}): Promise<Fi
   function setScope(value: PathRepairScope): void {
     scope = value;
   }
-  const repairs = new AutoRepairComponent({ app, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(app, 'vault-problems') });
+  const repairs = new AutoRepairComponent({ app, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(app, 'vault-caretaker') });
   const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: getScope, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
   return {
     app,

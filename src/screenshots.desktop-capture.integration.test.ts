@@ -79,7 +79,7 @@ beforeAll(async () => {
   await applyObsidianTheme({ theme: 'dark', vaultPath: vaultPath() });
 
   await pollInObsidian({
-    poll: ({ app }) => (app.plugins.getPlugin('vault-problems') as null | Plugin)?.getProblems().length ?? 0,
+    poll: ({ app }) => (app.plugins.getPlugin('vault-caretaker') as null | Plugin)?.getProblems().length ?? 0,
     timeoutInMilliseconds: POLL_TIMEOUT_IN_MILLISECONDS,
     timeoutMessage: 'the showcase problems',
     until: (count) => count >= INITIAL_PROBLEM_COUNT,
@@ -96,7 +96,7 @@ beforeAll(async () => {
       if (!leaf) {
         throw new Error('No sidebar leaf.');
       }
-      await leaf.setViewState({ active: true, type: 'vault-problems' });
+      await leaf.setViewState({ active: true, type: 'vault-caretaker-problems' });
       app.workspace.rightSplit.expand();
       await app.workspace.revealLeaf(leaf);
     },
@@ -123,7 +123,7 @@ describe('desktop store screenshots', () => {
         const line = editor.getLine(lineNumber);
         editor.setCursor({ ch: line.indexOf('#Action items') + 2, line: lineNumber });
         editor.focus();
-        app.commands.executeCommandById('vault-problems:quick-fixes-at-cursor');
+        app.commands.executeCommandById('vault-caretaker:quick-fixes-at-cursor');
         await waitUntil({
           message: 'the quick fix menu',
           predicate: () => document.querySelectorAll('.menu .menu-item').length > 1,
@@ -199,7 +199,7 @@ describe('desktop store screenshots', () => {
     await openInSource(STANDUP_PATH);
     await evalInObsidian({
       callback({ app }): void {
-        const leaf = app.workspace.getLeavesOfType('vault-problems')[0];
+        const leaf = app.workspace.getLeavesOfType('vault-caretaker-problems')[0];
         const kind = leaf?.view.containerEl.querySelector<HTMLSelectElement>('select');
         if (!kind) {
           throw new Error('No kind filter.');
@@ -267,7 +267,7 @@ function vaultPath(): string {
  */
 async function waitForUnderlines(): Promise<void> {
   await pollInObsidian({
-    poll: ({ app }) => app.workspace.activeEditor?.editor?.cm.dom.querySelectorAll('.vault-problems-underline').length ?? 0,
+    poll: ({ app }) => app.workspace.activeEditor?.editor?.cm.dom.querySelectorAll('.vault-caretaker-underline').length ?? 0,
     timeoutInMilliseconds: POLL_TIMEOUT_IN_MILLISECONDS,
     timeoutMessage: 'the editor underlines',
     until: (count) => count > 0,

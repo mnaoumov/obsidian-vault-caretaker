@@ -110,7 +110,7 @@ beforeAll(async () => {
   });
 
   await pollInObsidian({
-    poll: ({ app }) => (app.plugins.getPlugin('vault-problems') as null | Plugin)?.getProblems().length ?? 0,
+    poll: ({ app }) => (app.plugins.getPlugin('vault-caretaker') as null | Plugin)?.getProblems().length ?? 0,
     timeoutInMilliseconds: POLL_TIMEOUT_IN_MILLISECONDS,
     timeoutMessage: 'the showcase problems',
     until: (count) => count >= INITIAL_PROBLEM_COUNT,
@@ -123,18 +123,18 @@ describe('mobile store screenshots', () => {
     await openRoadmap();
     await evalInObsidian({
       async callback({ app }): Promise<void> {
-        const leaf = app.workspace.getLeavesOfType('vault-problems')[0] ?? app.workspace.getRightLeaf(false);
+        const leaf = app.workspace.getLeavesOfType('vault-caretaker-problems')[0] ?? app.workspace.getRightLeaf(false);
         if (!leaf) {
           throw new Error('No sidebar leaf.');
         }
-        await leaf.setViewState({ active: true, type: 'vault-problems' });
+        await leaf.setViewState({ active: true, type: 'vault-caretaker-problems' });
         app.workspace.rightSplit.expand();
         await app.workspace.revealLeaf(leaf);
       },
       vaultPath: vaultPath()
     });
     const rowCount = await pollInObsidian({
-      poll: ({ app }) => app.workspace.getLeavesOfType('vault-problems')[0]?.view.containerEl.querySelectorAll('.vault-problems-row').length ?? 0,
+      poll: ({ app }) => app.workspace.getLeavesOfType('vault-caretaker-problems')[0]?.view.containerEl.querySelectorAll('.vault-caretaker-row').length ?? 0,
       timeoutInMilliseconds: POLL_TIMEOUT_IN_MILLISECONDS,
       timeoutMessage: 'the Problems view rows',
       until: (count) => count > 0,
@@ -162,7 +162,7 @@ describe('mobile store screenshots', () => {
         const line = editor.getLine(lineNumber);
         // The cursor is placed without focusing the editor, so the soft keyboard stays down and the note stays visible.
         editor.setCursor({ ch: line.indexOf('#Action items') + 2, line: lineNumber });
-        if (!app.commands.executeCommandById('vault-problems:quick-fixes-at-cursor')) {
+        if (!app.commands.executeCommandById('vault-caretaker:quick-fixes-at-cursor')) {
           throw new Error('The quick fix command did not run at the cursor.');
         }
         await waitUntil({
@@ -229,7 +229,7 @@ function vaultPath(): string {
  */
 async function waitForUnderlines(): Promise<void> {
   await pollInObsidian({
-    poll: ({ app }) => app.workspace.activeEditor?.editor?.cm.dom.querySelectorAll('.vault-problems-underline').length ?? 0,
+    poll: ({ app }) => app.workspace.activeEditor?.editor?.cm.dom.querySelectorAll('.vault-caretaker-underline').length ?? 0,
     timeoutInMilliseconds: POLL_TIMEOUT_IN_MILLISECONDS,
     timeoutMessage: 'the editor underlines',
     until: (count) => count > 0,

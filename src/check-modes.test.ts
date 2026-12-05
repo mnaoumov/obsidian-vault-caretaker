@@ -95,7 +95,7 @@ interface SelectItemCall {
   readonly itemTextFunction: (item: TAbstractFile) => string;
 }
 
-const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-problems', minAppVersion: '1.15.1', name: 'Vault Problems', version: '0.0.0' };
+const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.15.1', name: 'Vault Caretaker', version: '0.0.0' };
 const TIMEOUT_IN_MILLISECONDS = 60_000;
 const SETTLE_TURNS = 5;
 const UNCLOSED = '---\ntitle: "Unclosed\ntags: [a]\n---\n';
@@ -374,7 +374,7 @@ describe('Misplaced attachments on demand', { timeout: TIMEOUT_IN_MILLISECONDS }
 
 describe('Checked scope in the Problems view', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
   function getView(app: AppOriginal): ProblemsView {
-    const view = app.workspace.getLeavesOfType('vault-problems')[0]?.view;
+    const view = app.workspace.getLeavesOfType('vault-caretaker-problems')[0]?.view;
     if (!(view instanceof ProblemsView)) {
       throw new TypeError('Not the Problems view');
     }
@@ -388,7 +388,7 @@ describe('Checked scope in the Problems view', { timeout: TIMEOUT_IN_MILLISECOND
     const view = getView(app);
     expect(view.contentEl.textContent).toContain('none has run yet');
     expect(view.contentEl.textContent).toContain('Nothing has been checked yet.');
-    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-problems-check-vault')).click();
+    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-check-vault')).click();
     await vi.waitFor(() => {
       expect(view.contentEl.textContent).toContain('Last check: the entire vault, 4 note(s)');
     });
@@ -397,7 +397,7 @@ describe('Checked scope in the Problems view', { timeout: TIMEOUT_IN_MILLISECOND
     expect(view.contentEl.textContent).toContain('Showing only Folder.');
     expect(view.contentEl.textContent).not.toContain('Other.md');
     expect(view.getShown().scope).toEqual({ kind: 'folder', path: 'Folder' });
-    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-problems-show-all')).click();
+    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-show-all')).click();
     expect(view.contentEl.textContent).toContain('Other.md');
     plugin.unload();
   });
@@ -431,7 +431,7 @@ describe('Checked scope in the Problems view', { timeout: TIMEOUT_IN_MILLISECOND
     expect(await app.vault.read(report)).toContain('Absent');
     expect(open).toHaveBeenCalledWith('problems-report.md', '', true);
     await plugin.runCheck({ kind: 'folder', path: 'Folder' });
-    ensureNonNullable(getView(app).contentEl.querySelector<HTMLButtonElement>('.vault-problems-export')).click();
+    ensureNonNullable(getView(app).contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-export')).click();
     await settle();
     expect(await app.vault.read(report)).not.toContain('Absent');
     await app.vault.modify(report, 'Mine now');
