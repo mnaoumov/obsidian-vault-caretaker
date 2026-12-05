@@ -7,6 +7,8 @@ import {
 
 import type { ReportableUrlStatus } from './url-checker.ts';
 
+import { FOLDER_NOTE_FILE_NAMES } from './missing-targets.ts';
+
 const DEFAULT_EXTERNAL_URL_CACHE_HOURS = 24;
 const DEFAULT_EXTERNAL_URL_TIMEOUT_IN_SECONDS = 10;
 
@@ -71,6 +73,11 @@ export class PluginSettings {
   */
   public externalUrlTimeoutInSeconds = DEFAULT_EXTERNAL_URL_TIMEOUT_IN_SECONDS;
   /**
+  The file names a folder note is stored under, such as `index.md`. Such a name says nothing about which note it is, so a
+  broken link's candidates match a moved folder note by its folder's name too.
+  */
+  public folderNoteFileNames: string[] = [...FOLDER_NOTE_FILE_NAMES];
+  /**
   What a path repair replaces each forbidden character with; empty deletes it.
   */
   public forbiddenCharacterReplacement = '-';
@@ -107,14 +114,28 @@ export class PluginSettings {
   */
   public pathCompatibilityPlatforms: PathCompatibilityPlatform[] = getDefaultPlatforms();
   /**
+  The length of the longest vault root seen on a Windows device, `0` until one is seen. Kept in the synced data, so
+  another device judges Windows' path budget against a real Windows root while {@link maxVaultRootPathLength} is `0`.
+  */
+  public rememberedWindowsVaultRootPathLength = 0;
+  /**
   The note the problems are exported to.
   */
   public reportPath = 'problems-report.md';
+  /**
+  Folders, globs or `/regular expressions/flags` where any note may keep attachments; no reference into one is
+  misplaced.
+  */
+  public sharedAttachmentPaths: string[] = [];
   /**
   Whether a renamed item's original name is added to the `aliases` of the note that describes it, beside the `title` it
   is written to when the note has none.
   */
   public shouldAddOriginalNameAsAlias = true;
+  /**
+  Whether every platform's naming rules apply at once, whatever {@link pathCompatibilityPlatforms} says.
+  */
+  public shouldCheckEveryPlatform = false;
   /**
   Whether `Fix incompatible paths` and `Fix all unambiguous` record each run as git commits (`chore: before OP<n>`,
   then `OP<n>: <summary>`), so `git revert` or `Undo a bulk operation...` undoes it. Desktop only, for a vault inside a
@@ -131,11 +152,20 @@ export class PluginSettings {
   */
   public shouldNormalizeUnicodeNames = true;
   /**
+  Whether a broken link's candidates include the renames in the `git` history of the repository the vault lives in, on
+  desktop. The strongest evidence of where a missing file went; it costs one `git log` when fixes are asked for.
+  */
+  public shouldUseGitHistory = true;
+  /**
   Names the sidecar note that carries an attachment's original name. Tokens: `{{fileName}}` (the whole name),
   `{{basename}}`, `{{extension}}`. The default makes `diagram.png` answer `diagram.png.md`, which cannot collide with a
   real note the way `{{basename}}.md` can.
   */
   public sidecarNoteNamePattern = '{{fileName}}.md';
+  /**
+  The full-name endings of notes judged as attachments by the misplaced-attachment check, such as `.excalidraw.md`.
+  */
+  public treatAsAttachmentExtensions: string[] = ['.excalidraw.md'];
 }
 
 /**

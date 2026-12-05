@@ -129,6 +129,11 @@ describe('Settings tab', () => {
     const values = toggles.map((params) => params.pluginSettingsToComponentValueConverter?.([PathCompatibilityPlatform.Windows]));
     expect(values.filter(Boolean)).toHaveLength(1);
     expect(toggles[values.indexOf(true)]?.componentToPluginSettingsValueConverter?.(false)).toEqual([]);
+    const platformSetting = definitions.find((definition) => 'name' in definition && definition.name === 'Path compatibility: Windows');
+    const { visible: isPlatformVisible } = castTo<Record<'visible', () => boolean>>(platformSetting);
+    expect(isPlatformVisible()).toBe(true);
+    await component.setProperty('shouldCheckEveryPlatform', true);
+    expect(isPlatformVisible()).toBe(false);
     const repair = definitions.find((definition) => 'name' in definition && definition.name === 'Automatically repair links');
     const { visible } = castTo<Record<'visible', () => boolean>>(repair);
     expect(visible()).toBe(true);

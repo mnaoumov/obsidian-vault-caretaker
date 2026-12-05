@@ -41,6 +41,10 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
     this.registerValidator('forbiddenCharacterReplacement', (value) => getForbiddenCharacterReplacementValidationMessage(value));
     this.registerValidator('forbiddenCharacterReplacements', (value) => getForbiddenCharacterReplacementsValidationMessage(value));
     this.registerValidator('pathCompatibilityExcludePaths', (value) => pathsValidator(value) ?? '');
+    this.registerValidator('sharedAttachmentPaths', (value) => pathsValidator(value) ?? '');
+    this.registerValidator('folderNoteFileNames', (value) => validate(value.every((name) => name.trim() !== '' && !name.includes('/')), 'Enter one file name per line, such as index.md, with no folder.'));
+    this.registerValidator('treatAsAttachmentExtensions', (value) => validate(value.every((extension) => /^\.[^/]+$/u.test(extension)), 'Enter one ending per line, starting with a dot, such as .excalidraw.md.'));
+    this.registerValidator('rememberedWindowsVaultRootPathLength', (value) => validate(Number.isSafeInteger(value) && value >= 0, 'Enter a whole number of characters.'));
     this.registerValidator('sidecarNoteNamePattern', (value) => validate(value.endsWith('.md') && value.includes('{{') && !value.includes('/'), 'Enter a note name ending in .md that holds {{fileName}}, {{basename}} or {{extension}}, with no folder.'));
     this.registerValidator('maxVaultRootPathLength', (value) => validate(Number.isSafeInteger(value) && value >= 0, 'Enter a whole number of characters, 0 for this vault\'s own folder.'));
     this.registerValidator('pathCompatibilityPlatforms', (value) => validate(value.every((platform) => PATH_COMPATIBILITY_PLATFORMS.includes(platform)), 'Choose only the listed platforms.'));

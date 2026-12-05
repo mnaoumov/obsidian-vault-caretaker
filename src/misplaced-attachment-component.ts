@@ -4,6 +4,8 @@ import type {
   TFile
 } from 'obsidian';
 
+import { getCaseInsensitiveFileIndex } from '@mnaoumov/obsidian-lib/case-insensitive-file-index';
+import { CaseInsensitiveFileIndexComponent } from '@mnaoumov/obsidian-lib/components/case-insensitive-file-index-component';
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import { isNote } from '@mnaoumov/obsidian-lib/file-system';
 import {
@@ -12,6 +14,7 @@ import {
   MisplacedAttachmentIndex
 } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
+import { noop } from '@mnaoumov/typescript-lib/function';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 
 import type {
@@ -23,7 +26,7 @@ import type { LinkRow } from './link-model.ts';
 /**
 The note-shaped files that travel as attachments, as `Consistent Attachments and Links` treats them by default.
 */
-const TREATED_AS_ATTACHMENT_SUFFIXES = ['.excalidraw.md'];
+const DEFAULT_TREAT_AS_ATTACHMENT_EXTENSIONS: readonly string[] = ['.excalidraw.md'];
 
 /**
 Lifecycle dependencies for misplaced-attachment checks.
@@ -35,6 +38,14 @@ export interface MisplacedAttachmentComponentConstructorParams {
   Read at every publish; {@link MisplacedAttachmentComponent.refresh} applies a change to the whole vault.
   */
   readonly getMode: () => ExternalAttachmentLinkMode;
+  /**
+  The full-name endings, such as `.excalidraw.md`, of notes judged as attachments; `.excalidraw.md` when absent.
+  */
+  readonly getTreatAsAttachmentExtensions?: () => readonly string[];
+  /**
+  Whether an attachment sits where any note may keep attachments, so no reference to it is misplaced. None when absent.
+  */
+  readonly isSharedAttachmentPath?: (path: string) => boolean;
 }
 
 /**
@@ -70,9 +81,12 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   private readonly engine: LinkEngine;
   private readonly generations = new Map<string, number>();
   private readonly getMode: () => ExternalAttachmentLinkMode;
+  private readonly getTreatAsAttachmentExtensions: () => readonly string[];
   private isChecking = false;
   private isReady = false;
+  private readonly isSharedAttachmentPath: (path: string) => boolean;
   private readonly judgedRows = new Map<string, readonly LinkRow[]>();
+  private releaseFileIndex: () => void = noop;
   private readonly verdicts = new Map<string, readonly Verdict[]>();
 
   public constructor(params: MisplacedAttachmentComponentConstructorParams) {
@@ -80,6 +94,8 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     this.app = params.app;
     this.engine = params.engine;
     this.getMode = params.getMode;
+    this.getTreatAsAttachmentExtensions = params.getTreatAsAttachmentExtensions ?? ((): readonly string[] => DEFAULT_TREAT_AS_ATTACHMENT_EXTENSIONS);
+    this.isSharedAttachmentPath = params.isSharedAttachmentPath ?? ((): boolean => false);
   }
 
   /**
@@ -87,6 +103,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   */
   public beginCheck(): void {
     this.isChecking = true;
+    this.releaseFileIndex = this.installFileIndex();
   }
 
   /**
@@ -106,6 +123,8 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   Closes a check: publishes its notes at once, then judges those that changed behind it.
   */
   public endCheck(notePaths: readonly string[]): void {
+    this.releaseFileIndex();
+    this.releaseFileIndex = noop;
     this.publish(notePaths, []);
     this.isChecking = false;
     const changedPaths = [...this.changedDuringCheck];
@@ -195,8 +214,27 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     return null;
   }
 
+  /**
+  Installs the library's case-insensitive file index for a pass over many notes, unless something else already did.
+
+  Each reference asks for its note's attachment folder, and on a case-insensitive adapter a folder that does not exist
+  is a case-insensitive lookup Obsidian answers by scanning the whole vault. The index answers it at once.
+
+  @returns What removes the index again; nothing when it was not installed here.
+  */
+  private installFileIndex(): () => void {
+    if (getCaseInsensitiveFileIndex(this.app)) {
+      return noop;
+    }
+    const component = this.addChild(new CaseInsensitiveFileIndexComponent(this.app));
+    return (): void => {
+      this.removeChild(component);
+    };
+  }
+
   private isAttachment(file: TFile): boolean {
-    return !isNote(file) || TREATED_AS_ATTACHMENT_SUFFIXES.some((suffix) => file.path.toLowerCase().endsWith(suffix));
+    const path = file.path.toLowerCase();
+    return !isNote(file) || this.getTreatAsAttachmentExtensions().some((extension) => path.endsWith(extension.toLowerCase()));
   }
 
   /**
@@ -214,7 +252,8 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     const verdicts: Verdict[] = [];
     for (const row of rows) {
       const attachmentFile = row.target?.kind === 'file' ? this.app.vault.getFileByPath(row.target.path) : null;
-      if (!attachmentFile || !this.isAttachment(attachmentFile)) {
+      // A shared location is any note's folder, so no reference into it is misplaced.
+      if (!attachmentFile || !this.isAttachment(attachmentFile) || this.isSharedAttachmentPath(attachmentFile.path)) {
         continue;
       }
       const placement = await getAttachmentPlacement({ app: this.app, attachmentFile, notePath });
@@ -281,18 +320,23 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   private async scan(paths: readonly string[]): Promise<void> {
     const isContinuous = this.engine.isContinuous();
     const notePaths: string[] = [];
-    for (const path of paths) {
-      const verdicts = await this.judge(path);
-      // A mode change starts a scan of its own.
-      if (!this.active || this.getMode() === ExternalAttachmentLinkMode.Ignore || this.engine.isContinuous() !== isContinuous) {
-        return;
-      }
-      if (verdicts === null) {
-        continue;
-      }
+    const releaseFileIndex = this.installFileIndex();
+    try {
+      for (const path of paths) {
+        const verdicts = await this.judge(path);
+        // A mode change starts a scan of its own.
+        if (!this.active || this.getMode() === ExternalAttachmentLinkMode.Ignore || this.engine.isContinuous() !== isContinuous) {
+          return;
+        }
+        if (verdicts === null) {
+          continue;
+        }
 
-      this.setVerdicts(path, verdicts);
-      notePaths.push(path);
+        this.setVerdicts(path, verdicts);
+        notePaths.push(path);
+      }
+    } finally {
+      releaseFileIndex();
     }
     this.publish(notePaths, []);
   }

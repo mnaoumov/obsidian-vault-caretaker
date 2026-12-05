@@ -60,7 +60,10 @@ export class MissingTargetClassifier {
   */
   private readonly nameSignatures = new Map<string, string>();
 
-  public constructor(private readonly app: App) {}
+  /**
+  @param getFolderNoteFileNames - The file names a folder note is stored under, read for every snapshot.
+  */
+  public constructor(private readonly app: App, private readonly getFolderNoteFileNames: () => readonly string[] = (): readonly string[] => FOLDER_NOTE_FILE_NAMES) {}
 
   /**
   Returns the class of every problem that is a link to a missing file; other problems are absent.
@@ -106,7 +109,7 @@ export class MissingTargetClassifier {
         this.nameSignatures.set(note.path, signature);
       }
     }
-    return { aliasesByPath, filePaths: this.app.vault.getFiles().map((file) => file.path), folderNoteFileNames: FOLDER_NOTE_FILE_NAMES, gitRenames, titlesByPath };
+    return { aliasesByPath, filePaths: this.app.vault.getFiles().map((file) => file.path), folderNoteFileNames: this.getFolderNoteFileNames(), gitRenames, titlesByPath };
   }
 
   /**

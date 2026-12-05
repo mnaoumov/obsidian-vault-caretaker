@@ -7,6 +7,8 @@ import type {
   TAbstractFile
 } from 'obsidian';
 
+import { getCaseInsensitiveFileIndex } from '@mnaoumov/obsidian-lib/case-insensitive-file-index';
+import { CaseInsensitiveFileIndexComponent } from '@mnaoumov/obsidian-lib/components/case-insensitive-file-index-component';
 import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import {
   NameCollisionKind,
@@ -330,6 +332,30 @@ describe('ProblemFixes path fix', () => {
 });
 
 describe('MisplacedAttachmentComponent', () => {
+  it('leaves attachments in shared paths alone, judges notes with a listed ending as attachments, and keeps another index', async () => {
+    const { app, engine, ready } = await fixture({ 'Elsewhere/Drawing.board.md': '', 'Elsewhere/image.png': '', 'Note.md': '![[Elsewhere/image.png]] ![[Shared/logo.png]] ![[Elsewhere/Drawing.board.md]]', 'Shared/logo.png': '' });
+    const otherIndex = new CaseInsensitiveFileIndexComponent(app);
+    otherIndex.load();
+    const component = new MisplacedAttachmentComponent({
+      app,
+      engine,
+      getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report,
+      getTreatAsAttachmentExtensions: (): readonly string[] => ['.BOARD.md'],
+      isSharedAttachmentPath: (path): boolean => path.startsWith('Shared/')
+    });
+    component.load();
+    ready();
+    await vi.waitFor(() => {
+      expect(kindProblems(engine, 'misplaced-attachment').map((problem) => problem.misplacedAttachment?.attachmentPath).sort()).toEqual(['Elsewhere/Drawing.board.md', 'Elsewhere/image.png']);
+    });
+    component.beginCheck();
+    await component.check('Note.md');
+    component.endCheck(['Note.md']);
+    expect(getCaseInsensitiveFileIndex(app)).not.toBeNull();
+    component.unload();
+    otherIndex.unload();
+  });
+
   it('reports an embed of an attachment outside the note\'s attachment folder, and moves it there', async () => {
     const { app, engine, fixes, notify, ready } = await fixture({ 'Elsewhere/image.png': '', 'Note.md': '![[Elsewhere/image.png]]' });
     const mode = { value: ExternalAttachmentLinkMode.Report };

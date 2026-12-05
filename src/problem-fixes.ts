@@ -117,6 +117,10 @@ export interface ProblemFixesConstructorParams {
   readonly addExternalUrlIgnorePattern: (pattern: string) => Promise<void>;
   readonly app: App;
   /**
+  The file names a folder note is stored under; the built-in ones when absent.
+  */
+  readonly getFolderNoteFileNames?: () => readonly string[];
+  /**
   Read when the fixes are offered, so a repaired name follows the current settings.
   */
   readonly getPathRepairScope: () => PathRepairScope;
@@ -131,6 +135,10 @@ export interface ProblemFixesConstructorParams {
   Runs a batch of fixes as one bulk operation, committed to git when the setting asks for it; run directly when absent.
   */
   readonly runBulkOperation?: (summary: string, operation: () => Promise<void>) => Promise<void>;
+  /**
+  Whether candidates may come from the renames in the vault's `git` history, on desktop; yes when absent.
+  */
+  readonly shouldUseGitHistory?: () => boolean;
 }
 
 /**
@@ -418,7 +426,7 @@ export class ProblemFixes {
           gitRenames.set(path, { commit: 'the change that broke this link', newPath: change.path });
         }
       }
-      const candidates = ensureNonNullable(new BrokenLinkCandidateFinder(new MissingTargetClassifier(app).collectSnapshot(gitRenames)).findAll([path]).get(path));
+      const candidates = ensureNonNullable(new BrokenLinkCandidateFinder(new MissingTargetClassifier(app, this.params.getFolderNoteFileNames).collectSnapshot(gitRenames)).findAll([path]).get(path));
       for (const candidate of candidates) {
         fixes.push({ label: `Use ${candidate.path} — ${candidate.evidence.map((evidence) => evidence.description).join(' ')}`, run: () => this.retarget([row], candidate.path, subpath) });
         const related = this.params.getProblems().filter((other) => LINK_ROW_KINDS.has(other.row.kind) && getMissingPath(other.row) === path && parseLinktext(decodeLink(other.row.link)).subpath === subpath).map((other) => other.row);
@@ -465,7 +473,7 @@ export class ProblemFixes {
 
   private async getGitRenames(): Promise<Map<string, GitRename>> {
     const { adapter } = this.params.app.vault;
-    if (!Platform.isDesktopApp || !(adapter instanceof FileSystemAdapter)) {
+    if (this.params.shouldUseGitHistory?.() === false || !Platform.isDesktopApp || !(adapter instanceof FileSystemAdapter)) {
       return new Map();
     }
     const { createDesktopGitRunner } = await import('./desktop-git-runner.ts');
@@ -576,7 +584,7 @@ export class ProblemFixes {
     const gitRenames = await this.getGitRenames();
     addCausalRenames(gitRenames, problems);
     const paths = [...new Set(problems.map((problem) => ensureNonNullable(getMissingPath(problem.row))))];
-    const candidatesByPath = new BrokenLinkCandidateFinder(new MissingTargetClassifier(app).collectSnapshot(gitRenames)).findAll(paths);
+    const candidatesByPath = new BrokenLinkCandidateFinder(new MissingTargetClassifier(app, this.params.getFolderNoteFileNames).collectSnapshot(gitRenames)).findAll(paths);
     const intents: FixIntent[] = [];
     for (const problem of problems) {
       const candidates = ensureNonNullable(candidatesByPath.get(ensureNonNullable(getMissingPath(problem.row))));

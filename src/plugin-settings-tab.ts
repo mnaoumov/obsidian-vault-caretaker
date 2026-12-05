@@ -83,6 +83,15 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           });
         }
       }),
+      this.settingEx({
+        desc: 'Hold every name to the rules of every platform at once, whatever the platform toggles below say.',
+        name: 'Path compatibility: every platform',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldCheckEveryPlatform', valueComponent: toggle });
+          });
+        }
+      }),
       ...PATH_COMPATIBILITY_PLATFORMS.map((platform) =>
         this.settingEx({
           desc: `Report every file and folder name that ${PATH_COMPATIBILITY_PLATFORM_LABELS[platform]} cannot store, for a vault synced there.`,
@@ -96,7 +105,8 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
                 valueComponent: toggle
               });
             });
-          }
+          },
+          visible: () => !this.pluginSettingsComponent.settings.shouldCheckEveryPlatform
         })
       ),
       this.settingEx({
@@ -109,11 +119,20 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.settingEx({
-        desc: 'The length, in characters, of the deepest folder this vault is synced to. 0 uses this vault\'s own folder.',
+        desc: 'The length, in characters, of the deepest folder this vault is synced to. 0 uses this vault\'s own folder, or, while Windows is checked, the longest Windows vault folder any device has opened this vault from, when that is longer.',
         name: 'Longest vault folder path',
         render: (setting) => {
           setting.addNumber(($number) => {
             this.bind({ propertyName: 'maxVaultRootPathLength', valueComponent: $number });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'The length, in characters, of the longest Windows vault folder any device has opened this vault from. Recorded on each Windows device and synced with the settings. Set it to 0 to forget it.',
+        name: 'Remembered Windows vault folder path',
+        render: (setting) => {
+          setting.addNumber(($number) => {
+            this.bind({ propertyName: 'rememberedWindowsVaultRootPathLength', valueComponent: $number });
           });
         }
       }),
@@ -187,6 +206,42 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           setting.addDropdown((dropdown) => {
             dropdown.addOptions(EXTERNAL_ATTACHMENT_LINK_MODE_LABELS);
             this.bind({ propertyName: 'externalAttachmentLinkMode', valueComponent: dropdown });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'Folders, globs or /regular expressions/ where any note may keep attachments, one per line. A link into one of them is never reported as misplaced.',
+        name: 'Shared attachment paths',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'sharedAttachmentPaths', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'Notes whose file name ends with one of these, one per line, are judged as attachments by the misplaced-attachment check, such as .excalidraw.md drawings.',
+        name: 'Treat as attachments',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'treatAsAttachmentExtensions', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'The file names a folder note is stored under, one per line, such as index.md. A moved folder note is then matched by its folder\'s name when a broken link looks for candidates.',
+        name: 'Folder note file names',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'folderNoteFileNames', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'On desktop, when a broken link\'s quick fixes are asked for, read the renames in the git history of the repository the vault is in. It is the strongest evidence of where a missing file went.',
+        name: 'Use git history for broken links',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldUseGitHistory', valueComponent: toggle });
           });
         }
       }),

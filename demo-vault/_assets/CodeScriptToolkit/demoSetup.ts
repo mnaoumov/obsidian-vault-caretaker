@@ -4,7 +4,33 @@ const PATH_CHECKS_FOLDER = 'Materials/06 Path and attachment checks';
 const INCOMPATIBLE_NAME_PATH = `${PATH_CHECKS_FOLDER}/Draft #1.md`;
 const ATTACHMENT_NAME = 'Diagram.svg';
 const ATTACHMENT_NOTE_PATH = `${PATH_CHECKS_FOLDER}/Note.md`;
-const DIAGRAM_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#7c5cff"/></svg>\n';
+// Written here in NFC; `createDecomposedName` stores it on disk in NFD.
+const DECOMPOSED_NAME_PATH = `${PATH_CHECKS_FOLDER}/Café.md`;
+
+/**
+ * The parts of the desktop file system adapter the NFD demo writes through; `obsidian.d.ts` does not declare them.
+ */
+interface RawFileSystemAdapter {
+  readonly fsPromises: typeof import('node:fs/promises');
+  readonly getFullRealPath: (realPath: string) => string;
+}
+
+const DIAGRAM_SVG ='<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#7c5cff"/></svg>\n';
+
+/**
+ * Writes a note whose name is stored on disk in Unicode NFD (`é` as `e` plus a combining accent), the way such names
+ * arrive from an old macOS volume or an archive. Obsidian composes every name it creates itself, so the file is written
+ * with the file system directly. Desktop only.
+ */
+export async function createDecomposedName(app: App): Promise<void> {
+  const adapter = app.vault.adapter as Partial<RawFileSystemAdapter>;
+  if (!adapter.fsPromises || !adapter.getFullRealPath) {
+    throw new Error('This demo writes to the file system directly, which only the desktop app can do.');
+  }
+  if (!app.vault.getAbstractFileByPath(DECOMPOSED_NAME_PATH)) {
+    await adapter.fsPromises.writeFile(adapter.getFullRealPath(DECOMPOSED_NAME_PATH.normalize('NFD')), '# Café\n\nThis note\'s name is stored decomposed on disk.\n');
+  }
+}
 
 /**
  * Creates a note whose name holds `#`, a character Obsidian links cannot carry, so every platform check reports it.
@@ -24,6 +50,16 @@ export async function createMisplacedAttachment(app: App): Promise<void> {
     await app.vault.create(attachmentPath, DIAGRAM_SVG);
   }
   await writeAttachmentNote(app, `![[${attachmentPath}]]\n`);
+}
+
+/**
+ * Removes the note `createDecomposedName` made.
+ */
+export async function removeDecomposedName(app: App): Promise<void> {
+  const file = app.vault.getAbstractFileByPath(DECOMPOSED_NAME_PATH);
+  if (file) {
+    await app.fileManager.trashFile(file);
+  }
 }
 
 /**

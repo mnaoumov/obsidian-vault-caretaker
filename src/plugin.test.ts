@@ -6,7 +6,10 @@ import type {
 } from 'obsidian';
 
 import { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
-import { PathCompatibilityPlatform } from '@mnaoumov/obsidian-lib/path-compatibility';
+import {
+  PATH_COMPATIBILITY_PLATFORMS,
+  PathCompatibilityPlatform
+} from '@mnaoumov/obsidian-lib/path-compatibility';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { Plugin as ObsidianPlugin } from 'obsidian';
@@ -131,6 +134,45 @@ describe('VaultProblems', () => {
 
     await plugin.problemFixes?.applyPlan({ edits: [{ after: 'b', before: 'a', path: 'N.md' }], fixes: [{ label: 'Fix', problem: castTo({}) }] });
     expect(await app.vault.read(ensureNonNullable(app.vault.getFileByPath('N.md')))).toBe('b');
+    plugin.unload();
+  });
+
+  it('resolves the path rules and judges notes with a listed ending as attachments', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    // Obsidian's adapter keeps each name as stored on disk here; the mock has no such index.
+    Object.assign(app.vault.adapter, { files: {} });
+    await app.vault.createFolder('Elsewhere');
+    const drawing = await app.vault.create('Elsewhere/Drawing.md', '');
+    const note = await app.vault.create('Note.md', '');
+    const cache: CachedMetadata = { embeds: [{ link: 'Elsewhere/Drawing', original: '![[Elsewhere/Drawing]]', position: { end: { col: 22, line: 0, offset: 22 }, start: { col: 0, line: 0, offset: 0 } } }] };
+    vi.spyOn(app.metadataCache, 'getFileCache').mockImplementation((file) => file === note ? cache : {});
+    vi.spyOn(app.metadataCache, 'getFirstLinkpathDest').mockImplementation(() => drawing);
+    app.metadataCache.getBacklinksForFile = (): CustomArrayDict<Reference> => castTo({ keys: () => [] });
+    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-problems', minAppVersion: '1.14.5', name: 'Vault Problems', version: '0.0.0' };
+    const plugin = new Plugin(app, manifest);
+    const remembered = 9999;
+    vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation((callback) => {
+      callback();
+    });
+    vi.spyOn(plugin, 'loadData').mockResolvedValue({ pathCompatibilityPlatforms: [PathCompatibilityPlatform.Windows], rememberedWindowsVaultRootPathLength: remembered, treatAsAttachmentExtensions: ['.md'] });
+    vi.spyOn(plugin, 'saveData').mockResolvedValue();
+    await plugin.onload();
+    plugin.linkEngine?.initialize();
+    plugin.linkEngine?.update({ kind: 'changed', path: note.path });
+    await vi.waitFor(() => {
+      expect(plugin.getProblems().map((problem) => problem.misplacedAttachment?.attachmentPath)).toContain('Elsewhere/Drawing.md');
+    });
+    expect(plugin.pluginSettings.rememberedWindowsVaultRootPathLength).toBe(remembered);
+    expect(plugin.getPathRepairScope().maxVaultRootPathLength).toBe(remembered);
+    const settingsComponent = ensureNonNullable(plugin.settingsComponent);
+    await settingsComponent.setProperty('pathCompatibilityPlatforms', [PathCompatibilityPlatform.Linux]);
+    expect(plugin.getPathRepairScope().maxVaultRootPathLength).toBeLessThan(remembered);
+    await settingsComponent.setProperty('shouldCheckEveryPlatform', true);
+    expect(plugin.getPathRepairScope().platforms).toHaveLength(PATH_COMPATIBILITY_PLATFORMS.length);
+    expect(plugin.getPathRepairScope().maxVaultRootPathLength).toBe(remembered);
+    const typedLength = 50;
+    await settingsComponent.setProperty('maxVaultRootPathLength', typedLength);
+    expect(plugin.getPathRepairScope().maxVaultRootPathLength).toBe(typedLength);
     plugin.unload();
   });
 

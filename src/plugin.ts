@@ -11,6 +11,11 @@ import { registerAsyncEvent } from '@mnaoumov/obsidian-lib/components/async-even
 import { BulkOperationCommitComponent } from '@mnaoumov/obsidian-lib/components/bulk-operation-commit-component';
 import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/plugin-settings-tab-component';
 import { PluginDataHandler } from '@mnaoumov/obsidian-lib/data-handler';
+import {
+  getCurrentPathCompatibilityPlatform,
+  PATH_COMPATIBILITY_PLATFORMS,
+  PathCompatibilityPlatform
+} from '@mnaoumov/obsidian-lib/path-compatibility';
 import { PluginBase } from '@mnaoumov/obsidian-lib/plugin/plugin';
 import { PluginEventSourceImpl } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
@@ -85,8 +90,8 @@ const MILLISECONDS_PER_SECOND = 1000;
 const MILLISECONDS_PER_HOUR = 3_600_000;
 
 interface AppliedSettings {
+  readonly attachmentRules: readonly unknown[];
   readonly checkMode: CheckMode;
-  readonly externalAttachmentLinkMode: ExternalAttachmentLinkMode;
   readonly externalUrlRules: readonly unknown[];
   readonly pathRules: readonly (boolean | number | string)[];
 }
@@ -126,6 +131,7 @@ export class Plugin extends PluginBase {
 
   private incompatiblePathFixer: IncompatiblePathFixer | null = null;
   private readonly pathRuleCache = new PathRuleCache();
+  private readonly sharedPathRuleCache = new PathRuleCache();
   private vaultChecker: null | VaultChecker = null;
 
   /**
@@ -188,12 +194,13 @@ export class Plugin extends PluginBase {
   */
   public getPathRepairScope(): PathRepairScope {
     const settings = this.pluginSettings;
+    const platforms = settings.shouldCheckEveryPlatform ? [...PATH_COMPATIBILITY_PLATFORMS] : settings.pathCompatibilityPlatforms;
     return {
       forbiddenCharacterReplacement: settings.forbiddenCharacterReplacement,
       forbiddenCharacterReplacements: this.pathRuleCache.getReplacements(settings.forbiddenCharacterReplacements),
       isPathExcluded: this.pathRuleCache.getExclusion(settings.pathCompatibilityExcludePaths),
-      maxVaultRootPathLength: settings.maxVaultRootPathLength === 0 ? getDataAdapterEx(this.app).basePath.length : settings.maxVaultRootPathLength,
-      platforms: settings.pathCompatibilityPlatforms,
+      maxVaultRootPathLength: this.resolveMaxVaultRootPathLength(platforms),
+      platforms,
       shouldNormalizeUnicodeNames: settings.shouldNormalizeUnicodeNames
     };
   }
@@ -238,6 +245,7 @@ export class Plugin extends PluginBase {
     const settingsComponent = this.addChild(new PluginSettingsComponent({ dataHandler: new PluginDataHandler(this), pluginEventSource: new PluginEventSourceImpl(this) }));
     await settingsComponent.whenLoadedFromFile();
     this.settingsComponent = settingsComponent;
+    await this.rememberWindowsVaultRoot(settingsComponent);
     const isContinuous = (): boolean => this.pluginSettings.checkMode === CheckMode.Continuous;
     this.linkEngine = new LinkEngine({
       app: this.app,
@@ -254,7 +262,13 @@ export class Plugin extends PluginBase {
     );
     const communityPluginComponent = this.addChild(new CommunityPluginComponent({ app: this.app, engine: this.linkEngine }));
     const misplacedAttachmentComponent = this.addChild(
-      new MisplacedAttachmentComponent({ app: this.app, engine: this.linkEngine, getMode: (): ExternalAttachmentLinkMode => this.pluginSettings.externalAttachmentLinkMode })
+      new MisplacedAttachmentComponent({
+        app: this.app,
+        engine: this.linkEngine,
+        getMode: (): ExternalAttachmentLinkMode => this.pluginSettings.externalAttachmentLinkMode,
+        getTreatAsAttachmentExtensions: (): readonly string[] => this.pluginSettings.treatAsAttachmentExtensions,
+        isSharedAttachmentPath: (path): boolean => this.sharedPathRuleCache.getExclusion(this.pluginSettings.sharedAttachmentPaths)(path, false)
+      })
     );
     this.htmlCheckComponent = this.addChild(
       new HtmlCheckComponent({
@@ -322,7 +336,7 @@ export class Plugin extends PluginBase {
     );
     // Obsidian's CJS declarations and CodeMirror's ESM declarations have distinct private type identities.
     this.registerEditorExtension(castTo(repairs.extension));
-    this.problemFixes = new ProblemFixes({ addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern), app: this.app, getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(), getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(), normalizeUnicodeName: (file): Promise<UnicodeNormalizationOutcome> => pathCompatibilityComponent.normalizeUnicodeName(file), notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent), repairs, runBulkOperation });
+    this.problemFixes = new ProblemFixes({ addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern), app: this.app, getFolderNoteFileNames: (): readonly string[] => this.pluginSettings.folderNoteFileNames, getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(), getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(), normalizeUnicodeName: (file): Promise<UnicodeNormalizationOutcome> => pathCompatibilityComponent.normalizeUnicodeName(file), notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent), repairs, runBulkOperation, shouldUseGitHistory: (): boolean => this.pluginSettings.shouldUseGitHistory });
     const engine = this.linkEngine;
     const diagnostics = new EditorProblems({
       getPath: (state): null | string => state.field(castTo<StateField<MarkdownFileInfo>>(editorInfoField), false)?.file?.path ?? null,
@@ -422,7 +436,7 @@ export class Plugin extends PluginBase {
       if (!isDeepEqual(applied.pathRules, previous.pathRules)) {
         checks.pathCompatibilityComponent.refresh();
       }
-      if (applied.externalAttachmentLinkMode !== previous.externalAttachmentLinkMode) {
+      if (!isDeepEqual(applied.attachmentRules, previous.attachmentRules)) {
         checks.misplacedAttachmentComponent.refresh();
       }
       if (!isDeepEqual(applied.externalUrlRules, previous.externalUrlRules)) {
@@ -449,12 +463,39 @@ export class Plugin extends PluginBase {
     await this.app.workspace.revealLeaf(leaf);
   }
 
+  /**
+  On a Windows device, remembers this vault root's length in the synced settings when it is the longest Windows root seen
+  so far, so every other device judges Windows' path budget against a real Windows root.
+  */
+  private async rememberWindowsVaultRoot(settingsComponent: PluginSettingsComponent): Promise<void> {
+    const real = getDataAdapterEx(this.app).basePath.length;
+    if (getCurrentPathCompatibilityPlatform() !== PathCompatibilityPlatform.Windows || real <= settingsComponent.settings.rememberedWindowsVaultRootPathLength) {
+      return;
+    }
+    await settingsComponent.editAndSave((settings) => {
+      settings.rememberedWindowsVaultRootPathLength = Math.max(settings.rememberedWindowsVaultRootPathLength, real);
+    });
+  }
+
   private renderProblemsViews(): void {
     for (const leaf of this.app.workspace.getLeavesOfType(PROBLEMS_VIEW_TYPE)) {
       if (leaf.view instanceof ProblemsView) {
         leaf.view.render();
       }
     }
+  }
+
+  /**
+  A typed length wins. Otherwise the real root, or, while Windows is checked, the longest Windows root any device
+  remembered when that is longer.
+  */
+  private resolveMaxVaultRootPathLength(platforms: readonly PathCompatibilityPlatform[]): number {
+    const settings = this.pluginSettings;
+    if (settings.maxVaultRootPathLength !== 0) {
+      return settings.maxVaultRootPathLength;
+    }
+    const real = getDataAdapterEx(this.app).basePath.length;
+    return platforms.includes(PathCompatibilityPlatform.Windows) ? Math.max(real, settings.rememberedWindowsVaultRootPathLength) : real;
   }
 
   /**
@@ -525,9 +566,9 @@ Copies the settings that a running check has to be told about.
 */
 function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): AppliedSettings {
   return {
+    attachmentRules: [settings.externalAttachmentLinkMode, [...settings.sharedAttachmentPaths], [...settings.treatAsAttachmentExtensions]],
     checkMode: settings.checkMode,
-    externalAttachmentLinkMode: settings.externalAttachmentLinkMode,
     externalUrlRules: [settings.isExternalUrlCheckEnabled, [...settings.externalUrlIgnorePatterns], { ...settings.externalUrlSeverities }],
-    pathRules: [settings.maxVaultRootPathLength, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms]
+    pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms]
   };
 }

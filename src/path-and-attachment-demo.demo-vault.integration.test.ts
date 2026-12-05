@@ -10,8 +10,10 @@ import {
 import type { Plugin } from './plugin.ts';
 
 interface DemoSetup {
+  readonly createDecomposedName: (app: App) => Promise<void>;
   readonly createIncompatibleName: (app: App) => Promise<void>;
   readonly createMisplacedAttachment: (app: App) => Promise<void>;
+  readonly removeDecomposedName: (app: App) => Promise<void>;
   readonly removeIncompatibleName: (app: App) => Promise<void>;
   readonly removeMisplacedAttachment: (app: App) => Promise<void>;
 }
@@ -53,6 +55,37 @@ describe('Demo vault path and attachment checks', () => {
     expect(result.label).toBe('Rename to Draft -1.md');
     expect(result.isRenamed).toBe(true);
     expect(result.left).toEqual(['Note.md']);
+  });
+
+  it('creates a name stored in NFD, reports it, and stores it in NFC with the quick fix', async () => {
+    const result = await evalInObsidian({
+      async callback({ app, lib: { waitUntil } }) {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports, import-x/no-absolute-path, unicorn/prefer-module -- Only `CodeScript Toolkit`'s require reaches the vault's root-relative /demoSetup.ts.
+        const demo = require('/demoSetup.ts') as DemoSetup;
+        const plugin = app.plugins.getPlugin('vault-problems') as Plugin;
+        const path = 'Materials/06 Path and attachment checks/Café.md';
+        function unicodeProblem(): null | Parameters<NonNullable<Plugin['problemFixes']>['getFixes']>[0] {
+          return (plugin.linkEngine?.getProblems(path) ?? []).find((problem) => String(problem.pathViolation?.type) === 'UnicodeNotNormalized') ?? null;
+        }
+        try {
+          await demo.createDecomposedName(app);
+          await waitUntil({ predicate: () => unicodeProblem() !== null, timeoutInMilliseconds: 8000 });
+          const problem = unicodeProblem();
+          const fixes = problem ? await plugin.problemFixes?.getFixes(problem) : undefined;
+          const fix = fixes?.[0];
+          if (!fix) {
+            throw new Error('Missing Unicode fix');
+          }
+          await fix.run();
+          await waitUntil({ predicate: () => unicodeProblem() === null, timeoutInMilliseconds: 8000 });
+          return { isInVault: app.vault.getFileByPath(path) !== null, label: fix.label };
+        } finally {
+          await demo.removeDecomposedName(app);
+        }
+      }
+    });
+    expect(result.label).toBe('Store the name in Unicode NFC');
+    expect(result.isInVault).toBe(true);
   });
 
   it('creates an attachment outside the attachment folder, reports it, and moves it with the quick fix', async () => {

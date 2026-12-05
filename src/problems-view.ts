@@ -100,7 +100,7 @@ export class ProblemsView extends ItemView {
   private kind = '';
   private listEl: HTMLElement | null = null;
   private missingTargetClasses = new Map<LinkProblem, MissingTargetClass>();
-  private readonly missingTargetClassifier = new MissingTargetClassifier(this.app);
+  private readonly missingTargetClassifier = new MissingTargetClassifier(this.app, (): readonly string[] => this.owner.pluginSettings.folderNoteFileNames);
   private readonly rowLimits = new Map<string, number>();
   private readonly rows = this.addChild(new Component());
 
