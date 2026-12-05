@@ -83,6 +83,15 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           });
         }
       }),
+      this.settingEx({
+        desc: 'Hold every name to the rules of every platform at once, whatever the platform toggles below say.',
+        name: 'Path compatibility: every platform',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldCheckEveryPlatform', valueComponent: toggle });
+          });
+        }
+      }),
       ...PATH_COMPATIBILITY_PLATFORMS.map((platform) =>
         this.settingEx({
           desc: `Report every file and folder name that ${PATH_COMPATIBILITY_PLATFORM_LABELS[platform]} cannot store, for a vault synced there.`,
@@ -96,7 +105,8 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
                 valueComponent: toggle
               });
             });
-          }
+          },
+          visible: () => !this.pluginSettingsComponent.settings.shouldCheckEveryPlatform
         })
       ),
       this.settingEx({
@@ -109,11 +119,20 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.settingEx({
-        desc: 'The length, in characters, of the deepest folder this vault is synced to. 0 uses this vault\'s own folder.',
+        desc: 'The length, in characters, of the deepest folder this vault is synced to. 0 uses this vault\'s own folder, or, while Windows is checked, the longest Windows vault folder any device has opened this vault from, when that is longer.',
         name: 'Longest vault folder path',
         render: (setting) => {
           setting.addNumber(($number) => {
             this.bind({ propertyName: 'maxVaultRootPathLength', valueComponent: $number });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'The length, in characters, of the longest Windows vault folder any device has opened this vault from. Recorded on each Windows device and synced with the settings. Set it to 0 to forget it.',
+        name: 'Remembered Windows vault folder path',
+        render: (setting) => {
+          setting.addNumber(($number) => {
+            this.bind({ propertyName: 'rememberedWindowsVaultRootPathLength', valueComponent: $number });
           });
         }
       }),
@@ -127,12 +146,102 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.settingEx({
+        desc: 'Per-character replacements that win over the one above, one <character>=<replacement> line each, such as ":= -", "[=(" or "?=", which deletes the character. Everything after = is the replacement, spaces included, and it must be valid in a file name on every platform.',
+        name: 'Forbidden character replacements',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'forbiddenCharacterReplacements', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'Names in these paths are neither reported by the path checks nor renamed by Fix incompatible paths, but their links are still checked. For names another tool owns, such as a Calibre library. One plain path, glob or /regular expression/ per line.',
+        name: 'Keep names unchanged in these paths',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'pathCompatibilityExcludePaths', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'When Fix incompatible paths renames an item, add its original name to the aliases of the note that describes it: the note itself, a folder\'s folder note, or an attachment\'s sidecar note. The original name is also written to title when the note has none.',
+        name: 'Add the original name as an alias',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldAddOriginalNameAsAlias', valueComponent: toggle });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'The note that carries an attachment\'s original name, beside it. Tokens: {{fileName}}, {{basename}}, {{extension}}. The default makes diagram.png answer diagram.png.md. A renamed attachment\'s sidecar note is renamed with it.',
+        name: 'Sidecar note name',
+        render: (setting) => {
+          setting.addText((text) => {
+            this.bind({ propertyName: 'sidecarNoteNamePattern', shouldResetSettingWhenComponentIsEmpty: true, valueComponent: text });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'When a renamed folder has no folder note, or an attachment no sidecar note, create one to hold the original name. Off: nothing new appears on disk.',
+        name: 'Create a note to preserve the original name',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldCreateNoteToPreserveOriginalName', valueComponent: toggle });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'When the vault is in a git repository, commit each run of Fix incompatible paths and Fix all unambiguous on its own, so one git revert or the Undo a bulk operation... command undoes it. Desktop only.',
+        name: 'Commit bulk operations',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldCommitBulkOperations', valueComponent: toggle });
+          });
+        }
+      }),
+      this.settingEx({
         desc: 'A note linking an attachment outside its own attachment folder: report every such link, only links to an attachment no linking note owns, or none.',
         name: 'Misplaced attachments',
         render: (setting) => {
           setting.addDropdown((dropdown) => {
             dropdown.addOptions(EXTERNAL_ATTACHMENT_LINK_MODE_LABELS);
             this.bind({ propertyName: 'externalAttachmentLinkMode', valueComponent: dropdown });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'Folders, globs or /regular expressions/ where any note may keep attachments, one per line. A link into one of them is never reported as misplaced.',
+        name: 'Shared attachment paths',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'sharedAttachmentPaths', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'Notes whose file name ends with one of these, one per line, are judged as attachments by the misplaced-attachment check, such as .excalidraw.md drawings.',
+        name: 'Treat as attachments',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'treatAsAttachmentExtensions', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'The file names a folder note is stored under, one per line, such as index.md. A moved folder note is then matched by its folder\'s name when a broken link looks for candidates.',
+        name: 'Folder note file names',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'folderNoteFileNames', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'On desktop, when a broken link\'s quick fixes are asked for, read the renames in the git history of the repository the vault is in. It is the strongest evidence of where a missing file went.',
+        name: 'Use git history for broken links',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldUseGitHistory', valueComponent: toggle });
           });
         }
       }),

@@ -11,10 +11,6 @@ import {
   BrokenLinkCandidateFinder,
   BrokenLinkEvidenceKind
 } from '@mnaoumov/obsidian-lib/broken-link-candidates';
-import {
-  isFile,
-  isFolder
-} from '@mnaoumov/obsidian-lib/file-system';
 import { loadGitRenames } from '@mnaoumov/obsidian-lib/git-rename-history';
 import {
   editReferencesInContent,
@@ -24,10 +20,7 @@ import {
 import { parseMetadata } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { getAttachmentPlacement } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import { parseLink } from '@mnaoumov/obsidian-lib/parse-link';
-import {
-  PathCompatibilityViolationType,
-  repairName
-} from '@mnaoumov/obsidian-lib/path-compatibility';
+import { PathCompatibilityViolationType } from '@mnaoumov/obsidian-lib/path-compatibility';
 import {
   createFolderSafe,
   readSafe
@@ -69,6 +62,7 @@ import {
   LINK_ROW_KINDS,
   MissingTargetClassifier
 } from './missing-targets.ts';
+import { repairItemName } from './path-name-repair.ts';
 import { removeReference } from './remove-reference.ts';
 import {
   applySyntaxFix,
@@ -91,6 +85,10 @@ export interface PathRepairScope extends PathCompatibilityScope {
   What each forbidden character is replaced with; empty deletes it.
   */
   readonly forbiddenCharacterReplacement: string;
+  /**
+  Per-character replacements applied before {@link forbiddenCharacterReplacement}; none when absent.
+  */
+  readonly forbiddenCharacterReplacements?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -119,6 +117,10 @@ export interface ProblemFixesConstructorParams {
   readonly addExternalUrlIgnorePattern: (pattern: string) => Promise<void>;
   readonly app: App;
   /**
+  The file names a folder note is stored under; the built-in ones when absent.
+  */
+  readonly getFolderNoteFileNames?: () => readonly string[];
+  /**
   Read when the fixes are offered, so a repaired name follows the current settings.
   */
   readonly getPathRepairScope: () => PathRepairScope;
@@ -129,6 +131,14 @@ export interface ProblemFixesConstructorParams {
   readonly normalizeUnicodeName: (file: TAbstractFile) => Promise<UnicodeNormalizationOutcome>;
   readonly notify: (message: string, undo: () => Promise<void>) => void;
   readonly repairs: AutoRepairComponent;
+  /**
+  Runs a batch of fixes as one bulk operation, committed to git when the setting asks for it; run directly when absent.
+  */
+  readonly runBulkOperation?: (summary: string, operation: () => Promise<void>) => Promise<void>;
+  /**
+  Whether candidates may come from the renames in the vault's `git` history, on desktop; yes when absent.
+  */
+  readonly shouldUseGitHistory?: () => boolean;
 }
 
 /**
@@ -196,7 +206,8 @@ export class ProblemFixes {
     if (plan.edits.length === 0) {
       return;
     }
-    await this.params.repairs.applyEdits(plan.edits);
+    const apply = (): Promise<void> => this.params.repairs.applyEdits(plan.edits);
+    await (this.params.runBulkOperation ? this.params.runBulkOperation(`Fix ${String(plan.fixes.length)} unambiguous problem(s) in ${String(plan.edits.length)} note(s)`, apply) : apply());
     this.params.notify(`Applied ${String(plan.fixes.length)} quick fix(es) in ${String(plan.edits.length)} note(s)`, () => this.params.repairs.undo(plan.edits));
   }
 
@@ -415,7 +426,7 @@ export class ProblemFixes {
           gitRenames.set(path, { commit: 'the change that broke this link', newPath: change.path });
         }
       }
-      const candidates = ensureNonNullable(new BrokenLinkCandidateFinder(new MissingTargetClassifier(app).collectSnapshot(gitRenames)).findAll([path]).get(path));
+      const candidates = ensureNonNullable(new BrokenLinkCandidateFinder(new MissingTargetClassifier(app, this.params.getFolderNoteFileNames).collectSnapshot(gitRenames)).findAll([path]).get(path));
       for (const candidate of candidates) {
         fixes.push({ label: `Use ${candidate.path} — ${candidate.evidence.map((evidence) => evidence.description).join(' ')}`, run: () => this.retarget([row], candidate.path, subpath) });
         const related = this.params.getProblems().filter((other) => LINK_ROW_KINDS.has(other.row.kind) && getMissingPath(other.row) === path && parseLinktext(decodeLink(other.row.link)).subpath === subpath).map((other) => other.row);
@@ -462,7 +473,7 @@ export class ProblemFixes {
 
   private async getGitRenames(): Promise<Map<string, GitRename>> {
     const { adapter } = this.params.app.vault;
-    if (!Platform.isDesktopApp || !(adapter instanceof FileSystemAdapter)) {
+    if (this.params.shouldUseGitHistory?.() === false || !Platform.isDesktopApp || !(adapter instanceof FileSystemAdapter)) {
       return new Map();
     }
     const { createDesktopGitRunner } = await import('./desktop-git-runner.ts');
@@ -510,17 +521,8 @@ export class ProblemFixes {
         break;
       }
     }
-    const scope = this.params.getPathRepairScope();
     const parentPath = getParentPath(path);
-    const newName = repairName({
-      basename: isFile(file) ? file.basename : file.name,
-      extension: isFile(file) ? file.extension : '',
-      forbiddenCharacterReplacement: scope.forbiddenCharacterReplacement,
-      isFolder: isFolder(file),
-      maxVaultRootPathLength: scope.maxVaultRootPathLength,
-      parentPath,
-      platforms: scope.platforms
-    });
+    const newName = repairItemName(file, this.params.getPathRepairScope());
     // No name survives the repair, or the platforms that object have been turned off since the check.
     return newName === null || newName === file.name ? [] : [{ label: `Rename to ${newName}`, run: () => this.move(path, parentPath ? `${parentPath}/${newName}` : newName) }];
   }
@@ -582,7 +584,7 @@ export class ProblemFixes {
     const gitRenames = await this.getGitRenames();
     addCausalRenames(gitRenames, problems);
     const paths = [...new Set(problems.map((problem) => ensureNonNullable(getMissingPath(problem.row))))];
-    const candidatesByPath = new BrokenLinkCandidateFinder(new MissingTargetClassifier(app).collectSnapshot(gitRenames)).findAll(paths);
+    const candidatesByPath = new BrokenLinkCandidateFinder(new MissingTargetClassifier(app, this.params.getFolderNoteFileNames).collectSnapshot(gitRenames)).findAll(paths);
     const intents: FixIntent[] = [];
     for (const problem of problems) {
       const candidates = ensureNonNullable(candidatesByPath.get(ensureNonNullable(getMissingPath(problem.row))));

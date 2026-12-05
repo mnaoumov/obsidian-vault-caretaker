@@ -674,6 +674,48 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 }
 
+/**
+Names what one platform, or Obsidian, objects to in a name, with the numbers a reader can check.
+*/
+export function describePathViolation(violation: PathCompatibilityViolation): string {
+  const owner = violation.platform === null ? 'Obsidian' : PATH_COMPATIBILITY_PLATFORM_LABELS[violation.platform];
+  const characters = (violation.characters ?? []).map((character) => JSON.stringify(character)).join(' ');
+  const measurement = violation.measurement;
+  const length = measurement ? `: ${String(measurement.length)} of at most ${String(measurement.limit)} ${measurement.isInBytes ? 'bytes' : 'characters'}` : '';
+  switch (violation.type) {
+    case PathCompatibilityViolationType.ForbiddenCharacter: {
+      return `${owner} cannot store a name holding ${characters}`;
+    }
+    case PathCompatibilityViolationType.NameCollision: {
+      const names = (violation.collidingNames ?? []).map((name) => JSON.stringify(name)).join(', ');
+      return violation.collisionKind === NameCollisionKind.UnicodeForm
+        ? `These names differ only in Unicode form, so most tools see one name: ${names}`
+        : `${owner} cannot keep this name beside ${names}`;
+    }
+    case PathCompatibilityViolationType.NameTooLong: {
+      return `${owner} cannot store a name this long${length}`;
+    }
+    case PathCompatibilityViolationType.ObsidianForbiddenCharacter: {
+      return `Obsidian links do not work with a name holding ${characters}`;
+    }
+    case PathCompatibilityViolationType.PathTooLong: {
+      return `${owner} cannot store a path this long, counting the vault root${length}`;
+    }
+    case PathCompatibilityViolationType.ReservedName: {
+      return `${owner} reserves this name for a device`;
+    }
+    case PathCompatibilityViolationType.TrailingCharacter: {
+      return `${owner} cannot store a name ending in a dot or a space`;
+    }
+    case PathCompatibilityViolationType.UnicodeNotNormalized: {
+      return 'The name is not stored in Unicode NFC, so tools outside Obsidian see a different name';
+    }
+    default: {
+      return assertNever(violation.type);
+    }
+  }
+}
+
 function addIndex(index: Map<string, Set<string>>, key: string, sourcePath: string): void {
   const sources = index.get(key) ?? new Set<string>();
   sources.add(sourcePath);
@@ -716,48 +758,6 @@ function describeHtmlDiagnostic(diagnostic: HtmlDiagnostic): string {
   return diagnostic.kind === 'unknown'
     ? `Unknown HTML tag ${html}: Obsidian renders it as an element no browser knows`
     : `Obsidian's sanitizer changes or removes ${html} when it renders this note`;
-}
-
-/**
-Names what one platform, or Obsidian, objects to in a name, with the numbers a reader can check.
-*/
-function describePathViolation(violation: PathCompatibilityViolation): string {
-  const owner = violation.platform === null ? 'Obsidian' : PATH_COMPATIBILITY_PLATFORM_LABELS[violation.platform];
-  const characters = (violation.characters ?? []).map((character) => JSON.stringify(character)).join(' ');
-  const measurement = violation.measurement;
-  const length = measurement ? `: ${String(measurement.length)} of at most ${String(measurement.limit)} ${measurement.isInBytes ? 'bytes' : 'characters'}` : '';
-  switch (violation.type) {
-    case PathCompatibilityViolationType.ForbiddenCharacter: {
-      return `${owner} cannot store a name holding ${characters}`;
-    }
-    case PathCompatibilityViolationType.NameCollision: {
-      const names = (violation.collidingNames ?? []).map((name) => JSON.stringify(name)).join(', ');
-      return violation.collisionKind === NameCollisionKind.UnicodeForm
-        ? `These names differ only in Unicode form, so most tools see one name: ${names}`
-        : `${owner} cannot keep this name beside ${names}`;
-    }
-    case PathCompatibilityViolationType.NameTooLong: {
-      return `${owner} cannot store a name this long${length}`;
-    }
-    case PathCompatibilityViolationType.ObsidianForbiddenCharacter: {
-      return `Obsidian links do not work with a name holding ${characters}`;
-    }
-    case PathCompatibilityViolationType.PathTooLong: {
-      return `${owner} cannot store a path this long, counting the vault root${length}`;
-    }
-    case PathCompatibilityViolationType.ReservedName: {
-      return `${owner} reserves this name for a device`;
-    }
-    case PathCompatibilityViolationType.TrailingCharacter: {
-      return `${owner} cannot store a name ending in a dot or a space`;
-    }
-    case PathCompatibilityViolationType.UnicodeNotNormalized: {
-      return 'The name is not stored in Unicode NFC, so tools outside Obsidian see a different name';
-    }
-    default: {
-      return assertNever(violation.type);
-    }
-  }
 }
 
 function nameKey(path: string): string {

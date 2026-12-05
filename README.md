@@ -117,6 +117,18 @@ There is no quick fix: a tag is found by a lexical scan, so an unusual Markdown 
 
 Both quick fixes offer **Undo**, which moves the file back. See [Path and attachment checks](<./demo-vault/06 Path and attachment checks.md>) to create one case of each and try them.
 
+**Path compatibility: every platform** holds every name to all platforms' rules at once. While Windows is checked and **Longest vault folder path** is `0`, the length of the longest Windows vault folder any device has opened the vault from counts too. Each Windows device records it in **Remembered Windows vault folder path**, which syncs with the settings, so a phone judges a path against the Windows folder it must fit under.
+
+**Shared attachment paths** lists folders, globs or `/regular expressions/` where any note may keep attachments, so a link into one is never misplaced. **Treat as attachments** lists the endings of notes that are judged as attachments, `.excalidraw.md` by default.
+
+A broken link's quick fixes match a moved folder note by its folder's name when its file name is listed in **Folder note file names** (`!.md` and `index.md` by default). On desktop, they also read the renames in the vault's `git` history, unless **Use `git` history for broken links** is off.
+
+**Per-character replacements** in **Forbidden character replacements** win over the single **Forbidden character replacement**, one `<character>=<replacement>` line each, such as `:= -` or `?=`, which deletes `?`. **Keep names unchanged in these paths** takes folders, globs or `/regular expressions/` whose names the path checks leave alone, such as a Calibre library whose database stores each path; their links are still checked.
+
+`Vault Problems: Fix incompatible paths` repairs every incompatible name in the vault at once. A review first lists each item with its old path, its new path and the reasons. Every repairable item starts ticked. Clear an item's checkbox to leave it for this run, or choose **Always keep** to add it to **Keep names unchanged in these paths**. Folders are renamed before what is inside them, and each item is checked again just before its rename. A name whose only problem is its Unicode form is stored in NFC on disk. When the number added to a name that is already taken pushes a name back over a limit, the name is shortened and tried again. Name collisions are reported and left for you. The original name of each renamed item goes into the note that describes it: the note itself, a folder's folder note, or an attachment's sidecar note (**Sidecar note name**, `{{fileName}}.md` by default, renamed along with the attachment). It goes into `title` when the note has none, and into `aliases` unless **Add the original name as an alias** is off. **Create a note to preserve the original name** creates a missing folder note or sidecar note for it.
+
+With **Commit bulk operations** on, on desktop, in a vault inside a `git` repository, each run of `Fix incompatible paths` and of **Fix all unambiguous** is committed on its own: `chore: before OP<n>` with whatever was pending, then `OP<n>: <summary>` with what the run changed. One `git revert`, or `Vault Problems: Undo a bulk operation...`, undoes the run.
+
 ## Community plugin check
 
 Obsidian loads the community plugins listed in `community-plugins.json` in the vault's config folder (`.obsidian` by default). An id listed there with no installed plugin is skipped at startup with no notice, so the plugin never loads and nothing says why. Such an id is often left over after a plugin changed its id, or after its folder was deleted by hand.

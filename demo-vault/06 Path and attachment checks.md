@@ -26,6 +26,36 @@ caption: Remove the Draft note
 await require('/demoSetup.ts').removeIncompatibleName(app);
 ```
 
+## A name stored in another Unicode form
+
+A letter such as `é` can be stored as one character (NFC) or as `e` plus a combining accent (NFD). Obsidian shows both the same way, but sync, `git` and backup tools see two different names. Such names arrive from outside Obsidian, for example from an old macOS volume or an archive. Write one straight to disk, on desktop:
+
+```code-button
+---
+caption: Create a note named Café stored in NFD
+---
+await require('/demoSetup.ts').createDecomposedName(app);
+```
+
+Manual equivalent: copy a file whose name was saved in NFD into `Materials/06 Path and attachment checks` with your file manager.
+
+The **path** row says the name is not stored in Unicode NFC. Choose **Quick fixes**, then **Store the name in Unicode NFC**: the name on disk changes, its vault path does not, so no link changes. Remove the note when you are done:
+
+```code-button
+---
+caption: Remove the Café note
+---
+await require('/demoSetup.ts').removeDecomposedName(app);
+```
+
+## Names that collide
+
+On a device whose file system ignores letter case, such as Windows, macOS, Android's shared storage or iOS, `Plan.md` and `plan.md` cannot sit in one folder. A vault synced from Linux can still hold both. Turn on such a platform in the settings, and each name of the pair is reported. A collision has no quick fix, because which name to keep is your choice: rename or merge one of them. This demo cannot create a pair on a device that ignores case.
+
+## Fix every name at once
+
+Run `Vault Problems: Fix incompatible paths` to repair every incompatible name in the vault in one step. Create the `Draft #1` note above first to have something to fix. A review lists each item with its new path and the reasons. Clear an item's checkbox to leave it, or choose **Always keep** to keep its name for good, which adds it to **Keep names unchanged in these paths**. The renamed note keeps its original name in `title` and `aliases`. Turn on **Commit bulk operations** in a vault kept in `git` to record the run as its own commits, which `Vault Problems: Undo a bulk operation...` reverts.
+
 ## An attachment outside its folder
 
 This vault keeps attachments in `_assets/attachments`. Put an image beside the [fixture note](<./Materials/06 Path and attachment checks/Note.md>) and embed it there instead:
