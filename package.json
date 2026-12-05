@@ -48,9 +48,13 @@
   "overrides": {
     "@codemirror/state": "$@codemirror/state",
     "@codemirror/view": "$@codemirror/view",
+    "@microsoft/eslint-plugin-sdl": {
+      "eslint-plugin-n": "^17.24.0"
+    },
     "@mnaoumov/obsidian-lib": "$@mnaoumov/obsidian-lib",
     "@puppeteer/browsers": "^3.2.1",
     "deepmerge-ts": "^8.0.2",
+    "glob": "^14.0.3",
     "katex": "^0.18.2",
     "typescript": "$typescript"
   },
