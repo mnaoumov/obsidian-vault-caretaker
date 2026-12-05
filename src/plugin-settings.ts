@@ -75,6 +75,11 @@ export class PluginSettings {
   */
   public forbiddenCharacterReplacement = '-';
   /**
+  Per-character replacements that take precedence over {@link forbiddenCharacterReplacement}, one
+  `<character>=<replacement>` line each, such as `:= -` or `?=` (which deletes `?`).
+  */
+  public forbiddenCharacterReplacements: string[] = [];
+  /**
   Vault-relative paths, folders and globs whose rows the Problems view hides.
   */
   public ignoredPaths: string[] = [];
@@ -92,6 +97,11 @@ export class PluginSettings {
   */
   public maxVaultRootPathLength = 0;
   /**
+  Folders, globs or `/regular expressions/flags` whose names the path checks leave as they are: neither reported nor
+  repaired, while every other check still reads them. For names another tool owns, such as a Calibre library.
+  */
+  public pathCompatibilityExcludePaths: string[] = [];
+  /**
   The platforms whose naming rules every file and folder name is held to. Only the running platform starts on: every
   other one is the user saying where else the vault is synced.
   */
@@ -101,10 +111,31 @@ export class PluginSettings {
   */
   public reportPath = 'problems-report.md';
   /**
+  Whether a renamed item's original name is added to the `aliases` of the note that describes it, beside the `title` it
+  is written to when the note has none.
+  */
+  public shouldAddOriginalNameAsAlias = true;
+  /**
+  Whether `Fix incompatible paths` and `Fix all unambiguous` record each run as git commits (`chore: before OP<n>`,
+  then `OP<n>: <summary>`), so `git revert` or `Undo a bulk operation...` undoes it. Desktop only, for a vault inside a
+  git work tree.
+  */
+  public shouldCommitBulkOperations = false;
+  /**
+  Whether a missing folder note or sidecar note may be created to hold the original name of a renamed item.
+  */
+  public shouldCreateNoteToPreserveOriginalName = false;
+  /**
   Whether a name stored on disk in a Unicode form other than NFC is reported. Such names come from outside Obsidian, and
   sync, git and backup tools see the two forms as two different names.
   */
   public shouldNormalizeUnicodeNames = true;
+  /**
+  Names the sidecar note that carries an attachment's original name. Tokens: `{{fileName}}` (the whole name),
+  `{{basename}}`, `{{extension}}`. The default makes `diagram.png` answer `diagram.png.md`, which cannot collide with a
+  real note the way `{{basename}}.md` can.
+  */
+  public sidecarNoteNamePattern = '{{fileName}}.md';
 }
 
 /**

@@ -6,6 +6,7 @@ import type {
 } from 'obsidian';
 
 import { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
+import { PathCompatibilityPlatform } from '@mnaoumov/obsidian-lib/path-compatibility';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { Plugin as ObsidianPlugin } from 'obsidian';
@@ -20,9 +21,18 @@ import {
   vi
 } from 'vitest';
 
+import type { IncompatiblePathReviewParams } from './incompatible-path-fixer.ts';
 import type { LinkProblem } from './link-model.ts';
 
 import { Plugin } from './plugin.ts';
+
+const reviewModal = vi.hoisted(() => ({
+  answer: (_params: IncompatiblePathReviewParams): Promise<null | ReadonlySet<string>> => Promise.resolve(null)
+}));
+
+vi.mock('./incompatible-path-review-modal.ts', () => ({
+  showIncompatiblePathReviewModal: (params: IncompatiblePathReviewParams): Promise<null | ReadonlySet<string>> => reviewModal.answer(params)
+}));
 
 describe('VaultProblems', () => {
   it('loads ignore settings, opens a registered sidebar from command and ribbon, and tolerates no available leaf', async () => {
@@ -77,6 +87,50 @@ describe('VaultProblems', () => {
     expect(PluginHost.fromOriginalType2__(plugin).commands__.has('report-bug')).toBe(true);
     expect(PluginHost.fromOriginalType2__(plugin).commands__.has('sample')).toBe(false);
     expect(PluginHost.fromOriginalType2__(plugin).commands__.has('sample-editor')).toBe(false);
+    plugin.unload();
+  });
+
+  it('fixes incompatible paths after the review, keeps a path for good, and commits bulk fixes through one runner', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    // Obsidian's adapter keeps each name as stored on disk here; the mock has no such index.
+    Object.assign(app.vault.adapter, { files: {} });
+    await app.vault.create('a?b.md', '');
+    await app.vault.create('N.md', 'a');
+    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-problems', minAppVersion: '1.14.5', name: 'Vault Problems', version: '0.0.0' };
+    const plugin = new Plugin(app, manifest);
+    vi.spyOn(plugin, 'loadData').mockResolvedValue({ pathCompatibilityPlatforms: [PathCompatibilityPlatform.Windows] });
+    vi.spyOn(plugin, 'saveData').mockResolvedValue();
+    const notice = vi.spyOn(PluginNoticeComponent.prototype, 'showNotice');
+    await plugin.onload();
+    expect(PluginHost.fromOriginalType2__(plugin).commands__.has('fix-incompatible-paths')).toBe(true);
+
+    reviewModal.answer = async (params): Promise<null | ReadonlySet<string>> => {
+      await params.keepPath('a?b.md');
+      await params.keepPath('a?b.md');
+      return null;
+    };
+    const command = ensureNonNullable(PluginHost.fromOriginalType2__(plugin).commands__.get('fix-incompatible-paths'));
+    command.callback?.();
+    command.checkCallback?.(false);
+    await vi.waitFor(() => {
+      expect(plugin.pluginSettings.pathCompatibilityExcludePaths).toEqual([String.raw`a\?b.md`]);
+    });
+
+    await plugin.settingsComponent?.editAndSave((settings) => {
+      settings.pathCompatibilityExcludePaths = [];
+    });
+    reviewModal.answer = (params): Promise<ReadonlySet<string>> => Promise.resolve(new Set(params.entries.map((entry) => entry.path)));
+    await plugin.fixIncompatiblePaths();
+    expect(app.vault.getFileByPath('a-b.md')).not.toBeNull();
+    expect(notice).toHaveBeenCalledWith('Repaired 1 incompatible path(s).');
+
+    reviewModal.answer = (): Promise<null> => Promise.reject(new Error('Review failed'));
+    await app.vault.create('c?d.md', '');
+    await plugin.fixIncompatiblePaths();
+    expect(notice).toHaveBeenCalledWith('Error: Review failed');
+
+    await plugin.problemFixes?.applyPlan({ edits: [{ after: 'b', before: 'a', path: 'N.md' }], fixes: [{ label: 'Fix', problem: castTo({}) }] });
+    expect(await app.vault.read(ensureNonNullable(app.vault.getFileByPath('N.md')))).toBe('b');
     plugin.unload();
   });
 

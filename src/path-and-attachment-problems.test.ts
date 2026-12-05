@@ -170,6 +170,18 @@ describe('LinkEngine path problems', () => {
 });
 
 describe('PathCompatibilityComponent', () => {
+  it('neither reports nor counts in collisions a name under an excluded path', async () => {
+    const { app, engine, getScope, ready, setScope } = await fixture({ 'Bad:name.md': '', 'Calibre/Bad:book.epub': '', 'Calibre/X.md': '', 'Calibre/x.md': '' });
+    setScope({ ...WINDOWS, isPathExcluded: (path) => path === 'Calibre' || path.startsWith('Calibre/') });
+    const component = new PathCompatibilityComponent({ app, engine, getScope });
+    component.load();
+    ready();
+    expect(kindProblems(engine, 'path').map((problem) => problem.row.sourcePath)).toEqual(['Bad:name.md']);
+    expect(component.findViolations(ensureNonNullable(app.vault.getFileByPath('Calibre/Bad:book.epub')))).toEqual([]);
+    // Obsidian's vault root is `/`, and has no name of its own.
+    expect(component.findViolations(castTo<TAbstractFile>({ path: '/' }))).toEqual([]);
+  });
+
   it('checks every name at layout ready, then each create, rename and delete, and again on refresh', async () => {
     const { app, engine, getScope, ready, setScope } = await fixture({ 'Bad:name.md': '', 'Folder./Inner.md': '', 'Good.md': '' });
     const component = new PathCompatibilityComponent({ app, engine, getScope });

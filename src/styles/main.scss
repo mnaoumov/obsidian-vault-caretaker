@@ -138,3 +138,37 @@
     margin-top: var(--size-4-2);
   }
 }
+
+.vault-problems-path-review {
+  .vault-problems-path-review-toolbar {
+    display: flex;
+    gap: var(--size-4-2);
+    margin-bottom: var(--size-4-2);
+  }
+
+  .vault-problems-path-review-list {
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+
+  .vault-problems-path-review-row {
+    align-items: flex-start;
+    border-top: 1px solid var(--background-modifier-border);
+    display: flex;
+    gap: var(--size-4-2);
+    padding: var(--size-4-2) 0;
+  }
+
+  .vault-problems-path-review-body {
+    flex: 1;
+    min-width: 0;
+    word-break: break-all;
+  }
+
+  .vault-problems-path-review-violations {
+    color: var(--text-muted);
+    font-size: var(--font-ui-smaller);
+    margin: var(--size-2-1) 0 0;
+    padding-inline-start: var(--size-4-4);
+  }
+}

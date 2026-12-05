@@ -25,6 +25,11 @@ import {
 } from './unicode-name-normalizer.ts';
 
 /**
+The collision violations of the entries of one folder, by path.
+*/
+export type CollisionViolations = ReadonlyMap<string, readonly PathCompatibilityViolation[]>;
+
+/**
 Lifecycle dependencies for path checks.
 */
 export interface PathCompatibilityComponentConstructorParams {
@@ -42,6 +47,10 @@ The rules every name is held to.
 */
 export interface PathCompatibilityScope {
   /**
+  Whether the names under a path are left as they are: never reported, never repaired. Nothing is excluded when absent.
+  */
+  readonly isPathExcluded?: (path: string, isFolder: boolean) => boolean;
+  /**
   The length of the longest vault root path the vault is expected to live under, in characters.
   */
   readonly maxVaultRootPathLength: number;
@@ -54,11 +63,6 @@ export interface PathCompatibilityScope {
   */
   readonly shouldNormalizeUnicodeNames: boolean;
 }
-
-/**
-The collision violations of the entries of one folder, by path.
-*/
-type CollisionViolations = ReadonlyMap<string, readonly PathCompatibilityViolation[]>;
 
 /**
 Feeds the engine path problems: every file and folder name at layout ready, then each name a create or rename brings.
@@ -88,6 +92,51 @@ export class PathCompatibilityComponent extends ComponentEx {
   */
   public checkTree(file: TAbstractFile): void {
     this.checkTreeWith(file, this.findCollisionViolations(file.parent));
+  }
+
+  /**
+  The entries of one folder whose stored names resolve to one name on an enabled platform, by path. Excluded entries
+  take no part.
+  */
+  public findCollisionViolations(folder: null | TFolder): CollisionViolations {
+    const violationsByPath = new Map<string, readonly PathCompatibilityViolation[]>();
+    if (!folder) {
+      return violationsByPath;
+    }
+    const scope = this.getScope();
+    const pathsByName = new Map<string, string>();
+    for (const child of folder.children) {
+      if (!isExcluded(scope, child)) {
+        pathsByName.set(this.normalizer.getStoredName(child), child.path);
+      }
+    }
+    for (const collision of findNameCollisions({ names: [...pathsByName.keys()], platforms: scope.platforms })) {
+      // A collision names only names it was given.
+      for (const name of collision.names) {
+        violationsByPath.set(ensureNonNullable(pathsByName.get(name)), collision.violations);
+      }
+    }
+    return violationsByPath;
+  }
+
+  /**
+  What the current rules object to in the name of one item, name collisions aside; empty for an excluded item.
+  */
+  public findViolations(file: TAbstractFile): PathCompatibilityViolation[] {
+    // The vault root has no name of its own.
+    if (file.path === '/') {
+      return [];
+    }
+    const scope = this.getScope();
+    if (isExcluded(scope, file)) {
+      return [];
+    }
+    const violations = findPathCompatibilityViolations({ isFolder: isFolder(file), maxVaultRootPathLength: scope.maxVaultRootPathLength, path: file.path, platforms: scope.platforms });
+    // `file.path` is NFC whatever the disk holds, so only the stored name can show this.
+    if (scope.shouldNormalizeUnicodeNames && !this.normalizer.isNormalized(file)) {
+      violations.push({ platform: null, type: PathCompatibilityViolationType.UnicodeNotNormalized });
+    }
+    return violations;
   }
 
   /**
@@ -177,12 +226,7 @@ export class PathCompatibilityComponent extends ComponentEx {
     if (file.path === '/') {
       return;
     }
-    const scope = this.getScope();
-    const violations = findPathCompatibilityViolations({ isFolder: isFolder(file), maxVaultRootPathLength: scope.maxVaultRootPathLength, path: file.path, platforms: scope.platforms });
-    // `file.path` is NFC whatever the disk holds, so only the stored name can show this.
-    if (scope.shouldNormalizeUnicodeNames && !this.normalizer.isNormalized(file)) {
-      violations.push({ platform: null, type: PathCompatibilityViolationType.UnicodeNotNormalized });
-    }
+    const violations = this.findViolations(file);
     violations.push(...(collisionViolations.get(file.path) ?? []));
     this.engine.setPathViolations(file.path, violations);
   }
@@ -214,30 +258,13 @@ export class PathCompatibilityComponent extends ComponentEx {
       this.checkTreeWith(child, childCollisionViolations);
     }
   }
-
-  /**
-  The entries of one folder whose stored names resolve to one name on an enabled platform.
-  */
-  private findCollisionViolations(folder: null | TFolder): CollisionViolations {
-    const violationsByPath = new Map<string, readonly PathCompatibilityViolation[]>();
-    if (!folder) {
-      return violationsByPath;
-    }
-    const pathsByName = new Map<string, string>();
-    for (const child of folder.children) {
-      pathsByName.set(this.normalizer.getStoredName(child), child.path);
-    }
-    for (const collision of findNameCollisions({ names: [...pathsByName.keys()], platforms: this.getScope().platforms })) {
-      // A collision names only names it was given.
-      for (const name of collision.names) {
-        violationsByPath.set(ensureNonNullable(pathsByName.get(name)), collision.violations);
-      }
-    }
-    return violationsByPath;
-  }
 }
 
 function getParentPath(path: string): string {
   const slashIndex = path.lastIndexOf('/');
   return slashIndex === -1 ? '/' : path.slice(0, slashIndex);
+}
+
+function isExcluded(scope: PathCompatibilityScope, file: TAbstractFile): boolean {
+  return scope.isPathExcluded?.(file.path, isFolder(file)) ?? false;
 }

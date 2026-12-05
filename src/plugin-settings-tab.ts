@@ -127,6 +127,60 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.settingEx({
+        desc: 'Per-character replacements that win over the one above, one <character>=<replacement> line each, such as ":= -", "[=(" or "?=", which deletes the character. Everything after = is the replacement, spaces included, and it must be valid in a file name on every platform.',
+        name: 'Forbidden character replacements',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'forbiddenCharacterReplacements', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'Names in these paths are neither reported by the path checks nor renamed by Fix incompatible paths, but their links are still checked. For names another tool owns, such as a Calibre library. One plain path, glob or /regular expression/ per line.',
+        name: 'Keep names unchanged in these paths',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'pathCompatibilityExcludePaths', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'When Fix incompatible paths renames an item, add its original name to the aliases of the note that describes it: the note itself, a folder\'s folder note, or an attachment\'s sidecar note. The original name is also written to title when the note has none.',
+        name: 'Add the original name as an alias',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldAddOriginalNameAsAlias', valueComponent: toggle });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'The note that carries an attachment\'s original name, beside it. Tokens: {{fileName}}, {{basename}}, {{extension}}. The default makes diagram.png answer diagram.png.md. A renamed attachment\'s sidecar note is renamed with it.',
+        name: 'Sidecar note name',
+        render: (setting) => {
+          setting.addText((text) => {
+            this.bind({ propertyName: 'sidecarNoteNamePattern', shouldResetSettingWhenComponentIsEmpty: true, valueComponent: text });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'When a renamed folder has no folder note, or an attachment no sidecar note, create one to hold the original name. Off: nothing new appears on disk.',
+        name: 'Create a note to preserve the original name',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldCreateNoteToPreserveOriginalName', valueComponent: toggle });
+          });
+        }
+      }),
+      this.settingEx({
+        desc: 'When the vault is in a git repository, commit each run of Fix incompatible paths and Fix all unambiguous on its own, so one git revert or the Undo a bulk operation... command undoes it. Desktop only.',
+        name: 'Commit bulk operations',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldCommitBulkOperations', valueComponent: toggle });
+          });
+        }
+      }),
+      this.settingEx({
         desc: 'A note linking an attachment outside its own attachment folder: report every such link, only links to an attachment no linking note owns, or none.',
         name: 'Misplaced attachments',
         render: (setting) => {

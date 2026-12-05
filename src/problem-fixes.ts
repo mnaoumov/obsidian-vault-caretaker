@@ -11,10 +11,6 @@ import {
   BrokenLinkCandidateFinder,
   BrokenLinkEvidenceKind
 } from '@mnaoumov/obsidian-lib/broken-link-candidates';
-import {
-  isFile,
-  isFolder
-} from '@mnaoumov/obsidian-lib/file-system';
 import { loadGitRenames } from '@mnaoumov/obsidian-lib/git-rename-history';
 import {
   editReferencesInContent,
@@ -24,10 +20,7 @@ import {
 import { parseMetadata } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { getAttachmentPlacement } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import { parseLink } from '@mnaoumov/obsidian-lib/parse-link';
-import {
-  PathCompatibilityViolationType,
-  repairName
-} from '@mnaoumov/obsidian-lib/path-compatibility';
+import { PathCompatibilityViolationType } from '@mnaoumov/obsidian-lib/path-compatibility';
 import {
   createFolderSafe,
   readSafe
@@ -69,6 +62,7 @@ import {
   LINK_ROW_KINDS,
   MissingTargetClassifier
 } from './missing-targets.ts';
+import { repairItemName } from './path-name-repair.ts';
 import { removeReference } from './remove-reference.ts';
 import {
   applySyntaxFix,
@@ -91,6 +85,10 @@ export interface PathRepairScope extends PathCompatibilityScope {
   What each forbidden character is replaced with; empty deletes it.
   */
   readonly forbiddenCharacterReplacement: string;
+  /**
+  Per-character replacements applied before {@link forbiddenCharacterReplacement}; none when absent.
+  */
+  readonly forbiddenCharacterReplacements?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -129,6 +127,10 @@ export interface ProblemFixesConstructorParams {
   readonly normalizeUnicodeName: (file: TAbstractFile) => Promise<UnicodeNormalizationOutcome>;
   readonly notify: (message: string, undo: () => Promise<void>) => void;
   readonly repairs: AutoRepairComponent;
+  /**
+  Runs a batch of fixes as one bulk operation, committed to git when the setting asks for it; run directly when absent.
+  */
+  readonly runBulkOperation?: (summary: string, operation: () => Promise<void>) => Promise<void>;
 }
 
 /**
@@ -196,7 +198,8 @@ export class ProblemFixes {
     if (plan.edits.length === 0) {
       return;
     }
-    await this.params.repairs.applyEdits(plan.edits);
+    const apply = (): Promise<void> => this.params.repairs.applyEdits(plan.edits);
+    await (this.params.runBulkOperation ? this.params.runBulkOperation(`Fix ${String(plan.fixes.length)} unambiguous problem(s) in ${String(plan.edits.length)} note(s)`, apply) : apply());
     this.params.notify(`Applied ${String(plan.fixes.length)} quick fix(es) in ${String(plan.edits.length)} note(s)`, () => this.params.repairs.undo(plan.edits));
   }
 
@@ -510,17 +513,8 @@ export class ProblemFixes {
         break;
       }
     }
-    const scope = this.params.getPathRepairScope();
     const parentPath = getParentPath(path);
-    const newName = repairName({
-      basename: isFile(file) ? file.basename : file.name,
-      extension: isFile(file) ? file.extension : '',
-      forbiddenCharacterReplacement: scope.forbiddenCharacterReplacement,
-      isFolder: isFolder(file),
-      maxVaultRootPathLength: scope.maxVaultRootPathLength,
-      parentPath,
-      platforms: scope.platforms
-    });
+    const newName = repairItemName(file, this.params.getPathRepairScope());
     // No name survives the repair, or the platforms that object have been turned off since the check.
     return newName === null || newName === file.name ? [] : [{ label: `Rename to ${newName}`, run: () => this.move(path, parentPath ? `${parentPath}/${newName}` : newName) }];
   }
