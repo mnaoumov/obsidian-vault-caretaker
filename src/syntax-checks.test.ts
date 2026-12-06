@@ -259,3 +259,60 @@ describe('findSyntaxIssues', () => {
     expect(codes('no bracket ](x\n')).toEqual([]);
   });
 });
+
+describe('frontmatter parse warnings', () => {
+  it('reports an unknown tag on a plain value and quotes the tag with the value', () => {
+    const content = '---\ntitle: !2021-02-05 Card list # note\ntags: [a]\n---\nBody\n';
+    const [issue] = findSyntaxIssues(content);
+    expect(issue?.code).toBe('frontmatter-parse-warning');
+    expect(issue && isWarningSyntaxIssue(issue)).toBe(true);
+    expect(issue?.position.start).toEqual({ col: 7, line: 1, offset: 11 });
+    expect(issue?.message).toContain('the value is "Card list"');
+    expect(issue?.fix?.label).toBe('Quote !2021-02-05 Card list');
+    const fixed = applyFix(content);
+    expect(fixed).toBe('---\ntitle: "!2021-02-05 Card list" # note\ntags: [a]\n---\nBody\n');
+    expect(findSyntaxIssues(fixed)).toEqual([]);
+  });
+
+  it('quotes a tagged list item and escapes quotes and backslashes, keeping CRLF', () => {
+    const content = '---\r\naliases:\r\n  - !x say "hi" \\o/\r\n---\r\n';
+    const fixed = applyFix(content);
+    expect(fixed).toBe('---\r\naliases:\r\n  - "!x say \\"hi\\" \\\\o/"\r\n---\r\n');
+    expect(findSyntaxIssues(fixed)).toEqual([]);
+  });
+
+  it('quotes a tag with no value after it', () => {
+    expect(applyFix('---\na: !x\n---\n')).toBe('---\na: "!x"\n---\n');
+  });
+
+  it('reports a tag on a multi-line or quoted value with no fix', () => {
+    const issues = findSyntaxIssues('---\na: !x y\n  z\nb: !y "q"\n---\n');
+    expect(issues.map((issue) => [issue.code, issue.fix])).toEqual([['frontmatter-parse-warning', null], ['frontmatter-parse-warning', null]]);
+  });
+
+  it('reports a tag on a flow collection with no fix', () => {
+    expect(findSyntaxIssues('---\na: !!seq {x: 1}\n---\n').map((issue) => [issue.code, issue.fix])).toEqual([['frontmatter-parse-warning', null]]);
+  });
+
+  it('reports any other warning with the parser message and no fix', () => {
+    const [issue] = findSyntaxIssues('---\na: &x: 1\n---\n');
+    expect(issue?.code).toBe('frontmatter-parse-warning');
+    expect(issue?.message).toContain('Anchor ending in : is ambiguous');
+    expect(issue?.fix).toBeNull();
+  });
+
+  it('reports nothing for quoted values and known tags', () => {
+    expect(codes('---\ntitle: "!2021-02-05 Note"\nb: \'!x\'\nc: !!str 1\n---\n')).toEqual([]);
+  });
+
+  it('quotes a plain value that opens with a reserved character', () => {
+    const content = '---\nhandle: @someone # who\n---\n';
+    const [issue] = findSyntaxIssues(content);
+    expect(issue?.code).toBe('frontmatter-parse-error');
+    expect(issue?.fix?.label).toBe('Quote @someone');
+    const fixed = applyFix(content);
+    expect(fixed).toBe('---\nhandle: "@someone" # who\n---\n');
+    expect(findSyntaxIssues(fixed)).toEqual([]);
+    expect(applyFix('---\na: `code`\n---\n')).toBe('---\na: "`code`"\n---\n');
+  });
+});

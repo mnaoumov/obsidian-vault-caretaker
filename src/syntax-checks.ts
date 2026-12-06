@@ -2,12 +2,16 @@ import type {
   Loc,
   Pos
 } from 'obsidian';
-import type { Document } from 'yaml';
+import type {
+  Document,
+  YAMLError
+} from 'yaml';
 
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import {
   isSeq,
   parseDocument,
+  Scalar,
   visit
 } from 'yaml';
 
@@ -59,6 +63,7 @@ export type SyntaxIssueCode =
   | 'duplicate-frontmatter-key'
   | 'duplicate-reference-definition'
   | 'frontmatter-parse-error'
+  | 'frontmatter-parse-warning'
   | 'unclosed-code-fence'
   | 'unclosed-code-span'
   | 'unclosed-comment'
@@ -101,7 +106,7 @@ interface SegmentsResult {
 
 const COMMENT_MARKER = '%%';
 const REFERENCE_DEFINITION_PATTERN = /^ {0,3}\[(?<label>(?:[^\\[\]]|\\.){1,999})\]:/u;
-const WARNING_CODES: ReadonlySet<SyntaxIssueCode> = new Set(['duplicate-reference-definition']);
+const WARNING_CODES: ReadonlySet<SyntaxIssueCode> = new Set(['duplicate-reference-definition', 'frontmatter-parse-warning']);
 const ESCAPED_END_PATTERN = /(?:^|[^\\])\\(?:\\\\)*$/u;
 const FENCE_PATTERN = /^ {0,3}(?<marker>`{3,}|~{3,})/u;
 const KEY_LINE_PATTERN = /^[ \t]*[^\s#"'-][^#]*?:(?:[ \t]|$)/u;
@@ -155,6 +160,34 @@ function createLocator(lines: readonly Line[]): (offset: number) => Loc {
     }
     return { col: offset - ensureNonNullable(lines[line]).start, line, offset };
   };
+}
+
+/**
+Builds the fix that wraps a plain value in double quotes: the `length` characters of the frontmatter text at `start`. It
+is offered only when the quoted text parses with no error and with fewer warnings, so it never trades one problem for
+another.
+*/
+function createQuoteFix(yamlText: string, start: number, length: number, base: number): null | SyntaxFix {
+  const text = yamlText.slice(start, start + length);
+  if (!text || text.includes('\n')) {
+    return null;
+  }
+  const insert = `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
+  const before = parseDocument(yamlText, { prettyErrors: false });
+  const after = parseDocument(yamlText.slice(0, start) + insert + yamlText.slice(start + length), { prettyErrors: false });
+  const isBetter = after.errors.length === 0 && (before.errors.length > 0 || after.warnings.length < before.warnings.length);
+  return isBetter ? { insert, label: `Quote ${text}`, length, offset: base + start } : null;
+}
+
+/**
+Builds the fix for a plain value that opens with a character YAML reserves (`@` or a backtick) or a directive (`%`),
+which YAML refuses: the value is quoted up to the end of its line, leaving a trailing comment outside the quotes.
+*/
+function createReservedIndicatorFix(yamlText: string, start: number, base: number): null | SyntaxFix {
+  const lineEnd = yamlText.indexOf('\n', start);
+  const rest = yamlText.slice(start, lineEnd === -1 ? yamlText.length : lineEnd).replace(/\r$/u, '');
+  const value = rest.replace(/[ \t]+#.*$/u, '').trimEnd();
+  return createQuoteFix(yamlText, start, value.length, base);
 }
 
 /**
@@ -335,11 +368,12 @@ function findFrontmatterIssues(content: string, lines: readonly Line[], locate: 
   const document = parseDocument(yamlText, { prettyErrors: false });
   const error = document.errors[0];
   if (!error) {
-    return findUnquotedLinks(document, yamlText, first.start, locate);
+    return [
+      ...findParseWarnings(document, yamlText, first.start, locate),
+      ...findUnquotedLinks(document, yamlText, first.start, locate)
+    ];
   }
-  const start = first.start + Math.min(error.pos[0], yamlText.length);
-  // Keep the range at least one character wide where the text allows, so the editor can underline it.
-  const end = Math.max(first.start + Math.min(error.pos[1], yamlText.length), Math.min(start + 1, last.end));
+  const { end, start } = getYamlErrorRange(error, yamlText, first.start);
   if (error.code === 'DUPLICATE_KEY') {
     const key = /^(?<key>[^:\r\n]*?)[ \t]*:/u.exec(content.slice(start, last.end))?.groups?.['key'];
     return [{
@@ -351,10 +385,60 @@ function findFrontmatterIssues(content: string, lines: readonly Line[], locate: 
   }
   return [{
     code: 'frontmatter-parse-error',
-    fix: null,
+    fix: error.code === 'BAD_SCALAR_START' ? createReservedIndicatorFix(yamlText, error.pos[0], first.start) : null,
     message: `The frontmatter does not parse, so none of its properties apply: ${error.message.split('\n', 1).join('')}`,
     position: { end: locate(end), start: locate(start) }
   }];
+}
+
+/**
+Reports every warning the `yaml` parser raises on frontmatter that otherwise parses. Obsidian's metadata worker prints
+the same warnings to the console and still applies the properties, but a value is read differently from how it reads:
+an unknown tag such as `!2021-02-05` in `title: !2021-02-05 Note` is dropped, so the title becomes `Note`. For a tag on
+a plain value of one line, the fix quotes the tag and the value together, so the text is kept as written.
+*/
+function findParseWarnings(document: Document, yamlText: string, base: number, locate: (offset: number) => Loc): SyntaxIssue[] {
+  return document.warnings.map((warning): SyntaxIssue => {
+    const { end, start } = getYamlErrorRange(warning, yamlText, base);
+    const position = { end: locate(end), start: locate(start) };
+    if (warning.code !== 'TAG_RESOLVE_FAILED') {
+      return {
+        code: 'frontmatter-parse-warning',
+        fix: null,
+        message: `The frontmatter parses with a warning, so a value may not be read as written: ${warning.message.split('\n', 1).join('')}`,
+        position
+      };
+    }
+    const tag = yamlText.slice(warning.pos[0], warning.pos[1]);
+    const scalar = findTaggedScalar(document, yamlText, warning.pos[1]);
+    const valueEnd = scalar?.type === Scalar.PLAIN ? ensureNonNullable(scalar.range)[1] : null;
+    const fix = valueEnd === null ? null : createQuoteFix(yamlText, warning.pos[0], valueEnd - warning.pos[0], base);
+    const value = JSON.stringify(scalar?.value ?? null);
+    return {
+      code: 'frontmatter-parse-warning',
+      fix,
+      message: `YAML reads ${tag} as a tag it does not know and drops it, so the value is ${value} rather than the text written here.`,
+      position
+    };
+  });
+}
+
+/**
+Finds the scalar that a tag ending at `tagEnd` applies to: the first scalar starting after it, with only spaces between.
+*/
+function findTaggedScalar(document: Document, yamlText: string, tagEnd: number): null | Scalar {
+  let found: null | Scalar = null;
+  visit(document, {
+    Scalar(_key, node) {
+      // A parsed node always carries its source range.
+      const nodeStart = ensureNonNullable(node.range)[0];
+      if (nodeStart >= tagEnd && !yamlText.slice(tagEnd, nodeStart).trim()) {
+        found = node;
+      }
+      return found === null ? visit.SKIP : visit.BREAK;
+    }
+  });
+  return found;
 }
 
 /**
@@ -425,6 +509,13 @@ function findUnterminatedQuotes(lines: readonly Line[], locate: (offset: number)
     index = next;
   }
   return issues;
+}
+
+function getYamlErrorRange(error: YAMLError, yamlText: string, base: number): Range {
+  const start = base + Math.min(error.pos[0], yamlText.length);
+  // Keep the range at least one character wide where the text allows, so the editor can underline it.
+  const end = Math.max(base + Math.min(error.pos[1], yamlText.length), Math.min(start + 1, base + yamlText.length));
+  return { end, start };
 }
 
 function isInside(offset: number, ranges: readonly Range[]): boolean {
