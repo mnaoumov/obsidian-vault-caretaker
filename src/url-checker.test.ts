@@ -18,6 +18,7 @@ import {
   isIgnoredByPattern,
   isLocalHost,
   UrlChecker,
+  UrlTimeoutError,
   UrlUnreachableError
 } from './url-checker.ts';
 
@@ -187,6 +188,20 @@ describe('UrlChecker', () => {
     });
     const thrown = await thrower.checkAll(['https://a.com/x'], OPTIONS);
     expect(thrown.get('https://a.com/x')?.detail).toBe('boom');
+  });
+
+  it('asks GET when HEAD gets no answer, as Android does for an error status with no body', async () => {
+    const { checker, requests } = createChecker({ 'GET https://a.com/x': { location: null, status: 404 }, 'HEAD https://a.com/x': new UrlUnreachableError('Request Failed. IOException Stream closed') });
+    const results = await checker.checkAll(['https://a.com/x'], OPTIONS);
+    expect(results.get('https://a.com/x')?.status).toBe('gone');
+    expect(requests.map((request) => request.method)).toEqual(['HEAD', 'GET']);
+  });
+
+  it('does not ask GET after a HEAD timeout, which would only wait as long again', async () => {
+    const { checker, requests } = createChecker({ 'HEAD https://a.com/x': new UrlTimeoutError('The site did not answer in time') });
+    const results = await checker.checkAll(['https://a.com/x'], OPTIONS);
+    expect(results.get('https://a.com/x')).toEqual({ detail: 'The site did not answer in time', movedTo: null, status: 'unreachable' });
+    expect(requests.map((request) => request.method)).toEqual(['HEAD']);
   });
 
   it('asks each address once, pauses between requests to one host, and reuses answers until they expire', async () => {

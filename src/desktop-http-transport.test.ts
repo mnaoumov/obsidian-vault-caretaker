@@ -10,7 +10,10 @@ import {
   createDesktopHttpTransport,
   describeNetworkError
 } from './desktop-http-transport.ts';
-import { UrlUnreachableError } from './url-checker.ts';
+import {
+  UrlTimeoutError,
+  UrlUnreachableError
+} from './url-checker.ts';
 
 interface FakeHeaders {
   readonly location: string | undefined;
@@ -108,6 +111,7 @@ describe('createDesktopHttpTransport', () => {
     await expect(createDesktopHttpTransport()(REQUEST)).rejects.toThrow(new UrlUnreachableError('The host name does not exist'));
     state.mode = 'timeout';
     await expect(createDesktopHttpTransport()(REQUEST)).rejects.toThrow('The site did not answer in time');
+    await expect(createDesktopHttpTransport()(REQUEST)).rejects.toBeInstanceOf(UrlTimeoutError);
   });
 });
 
