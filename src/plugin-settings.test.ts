@@ -26,10 +26,10 @@ import { PluginSettingsTab } from './plugin-settings-tab.ts';
 import {
   CheckMode,
   PluginSettings,
-  togglePlatform,
-  UrlProblemSeverity
+  togglePlatform
 } from './plugin-settings.ts';
 import { Plugin } from './plugin.ts';
+import { ProblemSeverity } from './problem-severity.ts';
 
 interface BindingHost {
   readonly bind: (params: BindingParams) => void;
@@ -85,6 +85,8 @@ describe('Plugin settings', () => {
 
   it.each([
     ['checkMode', 'Sometimes'],
+    ['checkSeverities', { 'broken-link': 'Loud' }],
+    ['checkSeverities', { 'no-such-check': 'Error' }],
     ['externalUrlCacheHours', -1],
     ['externalUrlSeverities', { gone: 'Loud' }],
     ['externalUrlTimeoutInSeconds', 0],
@@ -141,9 +143,14 @@ describe('Settings tab', () => {
     expect(visible()).toBe(false);
     const severities = bound.filter((params) => params.propertyName === 'externalUrlSeverities');
     expect(severities).toHaveLength(6);
-    expect(severities[0]?.pluginSettingsToComponentValueConverter?.(component.settings.externalUrlSeverities)).toBe(UrlProblemSeverity.Error);
-    expect(severities[0]?.componentToPluginSettingsValueConverter?.(UrlProblemSeverity.Warning)).toMatchObject({ gone: UrlProblemSeverity.Warning, moved: UrlProblemSeverity.Warning });
-    expect(severities[0]?.componentToPluginSettingsValueConverter?.('Unknown')).toMatchObject({ gone: UrlProblemSeverity.Off });
+    expect(severities[0]?.pluginSettingsToComponentValueConverter?.(component.settings.externalUrlSeverities)).toBe(ProblemSeverity.Error);
+    expect(severities[0]?.componentToPluginSettingsValueConverter?.(ProblemSeverity.Warning)).toMatchObject({ gone: ProblemSeverity.Warning, moved: ProblemSeverity.Warning });
+    expect(severities[0]?.componentToPluginSettingsValueConverter?.('Unknown')).toMatchObject({ gone: ProblemSeverity.Off });
+    const severityBindings = bound.filter((params) => params.propertyName === 'checkSeverities');
+    expect(severityBindings.length).toBeGreaterThan(10);
+    expect(severityBindings[0]?.pluginSettingsToComponentValueConverter?.({})).toBe(ProblemSeverity.Error);
+    expect(severityBindings[0]?.componentToPluginSettingsValueConverter?.(ProblemSeverity.Info)).toEqual({ 'broken-fragment': ProblemSeverity.Info });
+    expect(severityBindings[0]?.componentToPluginSettingsValueConverter?.('Unknown')).toEqual({ 'broken-fragment': ProblemSeverity.Off });
     const webSettings = definitions.filter((definition) => 'name' in definition && /^Web address|^Remember web/u.test(definition.name));
     expect(webSettings).toHaveLength(9);
     expect(webSettings.map((definition) => castTo<Record<'visible', () => boolean>>(definition).visible())).toEqual(Array.from({ length: 9 }, () => false));

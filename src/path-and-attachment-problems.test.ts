@@ -35,11 +35,13 @@ import { AutoRepairComponent } from './auto-repair-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
 import { PathCompatibilityComponent } from './path-compatibility-component.ts';
-import {
-  isWarningProblem,
-  PROBLEM_KIND_LABELS
-} from './problem-filter.ts';
+import { PROBLEM_KIND_LABELS } from './problem-filter.ts';
 import { ProblemFixes } from './problem-fixes.ts';
+import {
+  DEFAULT_SEVERITY_SETTINGS,
+  getProblemSeverity,
+  ProblemSeverity
+} from './problem-severity.ts';
 import {
   UnicodeNameNormalizer,
   UnicodeNormalizationOutcome
@@ -128,8 +130,8 @@ describe('Path problem labels', () => {
   it('names both new kinds and treats a misplaced attachment as a warning', () => {
     expect(PROBLEM_KIND_LABELS.path).toBe('Path compatibility');
     expect(PROBLEM_KIND_LABELS['misplaced-attachment']).toBe('Misplaced attachments');
-    expect(isWarningProblem(castTo<LinkProblem>({ misplacedAttachment: { attachmentPath: 'a.png', properAttachmentFolderPath: '/' } }))).toBe(true);
-    expect(isWarningProblem(castTo<LinkProblem>({}))).toBe(false);
+    expect(getProblemSeverity(castTo<LinkProblem>({ misplacedAttachment: { attachmentPath: 'a.png', properAttachmentFolderPath: '/' } }), DEFAULT_SEVERITY_SETTINGS) === ProblemSeverity.Warning).toBe(true);
+    expect(getProblemSeverity(castTo<LinkProblem>({ row: { targetPath: null } }), DEFAULT_SEVERITY_SETTINGS) === ProblemSeverity.Warning).toBe(false);
   });
 });
 

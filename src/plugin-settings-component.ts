@@ -12,9 +12,12 @@ import { pathsValidator } from '@mnaoumov/obsidian-lib/path-settings';
 import { getForbiddenCharacterReplacementsValidationMessage } from './forbidden-character-replacements.ts';
 import {
   CheckMode,
-  PluginSettings,
-  UrlProblemSeverity
+  PluginSettings
 } from './plugin-settings.ts';
+import {
+  isProblemSeverity,
+  PROBLEM_CHECKS
+} from './problem-severity.ts';
 import { REPORTABLE_URL_STATUSES } from './url-checker.ts';
 
 const MAX_TIMEOUT_IN_SECONDS = 120;
@@ -36,7 +39,8 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
     this.registerValidator('checkMode', (value) => validate(Object.values(CheckMode).includes(value), 'Choose one of the listed modes.'));
     this.registerValidator('externalAttachmentLinkMode', (value) => validate(Object.values(ExternalAttachmentLinkMode).includes(value), 'Choose one of the listed modes.'));
     this.registerValidator('externalUrlCacheHours', (value) => validate(Number.isSafeInteger(value) && value >= 0, 'Enter a whole number of hours, 0 to ask every time.'));
-    this.registerValidator('externalUrlSeverities', (value) => validate(REPORTABLE_URL_STATUSES.every((status) => Object.values(UrlProblemSeverity).includes(value[status])), 'Choose one of the listed severities for every status.'));
+    this.registerValidator('checkSeverities', (value) => validate(Object.entries(value).every(([check, severity]) => PROBLEM_CHECKS.some((known) => known === check) && isProblemSeverity(severity)), 'Choose one of the listed severities for every check.'));
+    this.registerValidator('externalUrlSeverities', (value) => validate(REPORTABLE_URL_STATUSES.every((status) => isProblemSeverity(value[status])), 'Choose one of the listed severities for every status.'));
     this.registerValidator('externalUrlTimeoutInSeconds', (value) => validate(Number.isSafeInteger(value) && value >= 1 && value <= MAX_TIMEOUT_IN_SECONDS, `Enter a whole number of seconds from 1 to ${String(MAX_TIMEOUT_IN_SECONDS)}.`));
     this.registerValidator('forbiddenCharacterReplacement', (value) => getForbiddenCharacterReplacementValidationMessage(value));
     this.registerValidator('forbiddenCharacterReplacements', (value) => getForbiddenCharacterReplacementsValidationMessage(value));

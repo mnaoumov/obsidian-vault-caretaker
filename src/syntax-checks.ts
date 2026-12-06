@@ -106,7 +106,6 @@ interface SegmentsResult {
 
 const COMMENT_MARKER = '%%';
 const REFERENCE_DEFINITION_PATTERN = /^ {0,3}\[(?<label>(?:[^\\[\]]|\\.){1,999})\]:/u;
-const WARNING_CODES: ReadonlySet<SyntaxIssueCode> = new Set(['duplicate-reference-definition', 'frontmatter-parse-warning']);
 const ESCAPED_END_PATTERN = /(?:^|[^\\])\\(?:\\\\)*$/u;
 const FENCE_PATTERN = /^ {0,3}(?<marker>`{3,}|~{3,})/u;
 const KEY_LINE_PATTERN = /^[ \t]*[^\s#"'-][^#]*?:(?:[ \t]|$)/u;
@@ -134,13 +133,6 @@ export function findSyntaxIssues(content: string): SyntaxIssue[] {
   }
   issues.push(...findBodyIssues(content, lines.slice(closeLine === null ? 0 : closeLine + 1), locate));
   return issues.sort((left, right) => left.position.start.offset - right.position.start.offset);
-}
-
-/**
-Tells whether a syntax issue is a warning: the note still renders, but part of its text is ignored.
-*/
-export function isWarningSyntaxIssue(issue: SyntaxIssue): boolean {
-  return WARNING_CODES.has(issue.code);
 }
 
 /**

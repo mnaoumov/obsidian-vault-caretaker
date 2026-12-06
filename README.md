@@ -65,6 +65,18 @@ Each check runs every rule and opens the Problems view narrowed to what was chec
 
 The settings tab groups the menu commands in a submenu, or shows and hides each of them.
 
+## Severity
+
+Every check has its own level in settings, under **Severity**, like an `ESLint` rule:
+
+1. **Error**: the vault is broken here, such as a link to a missing note or frontmatter that does not parse.
+2. **Warning**: likely wrong and worth fixing soon, such as a misplaced attachment or a repeated reference definition.
+3. **Info**: a fact worth knowing, not a problem to fix.
+4. **Suggestion**: an improvement you may take or leave. It is shown faintly, with a dotted underline, as `VS Code` shows a hint.
+5. **Off**: the check reports nothing. The HTML check and the misplaced-attachment check then do not run at all, so they cost nothing.
+
+Each check starts at the level it always had: breaks are errors; misplaced attachments, HTML problems, enabled plugins that are not installed, repeated reference definitions and frontmatter values read other than written are warnings. A link that breaks under a check set to **Off** raises no notice. Web addresses keep one level per answer, described under [Web address check](#web-address-check).
+
 ## Problems view
 
 Run `Vault Caretaker: Open problems` or select the checklist ribbon icon. The side panel lists unresolved links, syntax problems and HTML problems by note, with their location and the change that broke them when known. Click a problem to open its source, or choose **Quick fixes** to select a replacement, create a note or heading, restore a block id, or remove the link while keeping its caption. Related links to a renamed endpoint can be updated together. Every applied fix offers **Undo** and refuses to overwrite later edits.
@@ -80,11 +92,11 @@ A link to a note or file that does not exist is labelled one of two ways:
 
 Turn on **Hide planned notes** to keep only the links that are probably broken. This is useful in a vault that holds many intentional links to notes still to be written.
 
-Use the kind and folder filters to narrow the list. **Ignore paths in Problems** in settings accepts one path, folder or glob per line: `Archive`, `**/Drafts/**`, or `Private/*.md`. These filters affect the panel. Reference-style unlinking is unavailable in notes containing `%%` comments; replacement targets remain available.
+Use the kind, severity and folder filters to narrow the list. **Ignore paths in Problems** in settings accepts one path, folder or glob per line: `Archive`, `**/Drafts/**`, or `Private/*.md`. These filters affect the panel. Reference-style unlinking is unavailable in notes containing `%%` comments; replacement targets remain available.
 
 ## Editor problems
 
-Unresolved links with a known source range have a wavy underline in the editor. Hover over an underline and choose **Quick fixes**, or place the cursor inside the link and run `Vault Caretaker: Quick fixes at cursor`. These use the same repairs and Undo as the Problems view. Underlines clear while edits await fresh metadata. Frontmatter links remain in the panel because Obsidian does not supply their exact text ranges.
+Problems with a known source range are underlined in the editor: a wavy line for an error or a warning, a dotted one for info or a suggestion. Hover over an underline and choose **Quick fixes**, or place the cursor inside the link and run `Vault Caretaker: Quick fixes at cursor`. These use the same repairs and Undo as the Problems view. Underlines clear while edits await fresh metadata. Frontmatter links remain in the panel because Obsidian does not supply their exact text ranges.
 
 ## Syntax checks
 
@@ -149,7 +161,7 @@ Each address gets one of these answers:
 5. **Unreachable**: no answer. The host name does not exist, the connection failed, or the site took too long. The page may need a VPN or a network this device is not on.
 6. **Not checked**: an address on your own device or a private network (such as `localhost` or `192.168.1.1`), one on the **Web addresses to skip** list, or a site that limited the requests.
 
-They appear in the Problems view under the **external-url** kind and as editor underlines. Each answer has its own setting: **Error**, **Warning** or **Do not report**. By default only **Gone** is an error, **Not checked** is not reported, and the rest are warnings, because the check cannot always tell a broken page from one it is not allowed to see.
+They appear in the Problems view under the **external-url** kind and as editor underlines. Each answer has its own [severity](#severity): **Error**, **Warning**, **Info**, **Suggestion** or **Off**. By default only **Gone** is an error, **Not checked** is not reported, and the rest are warnings, because the check cannot always tell a broken page from one it is not allowed to see.
 
 Quick fixes put the new address in place of a moved one, link the [Wayback Machine](https://web.archive.org/) copy of a gone one, or add the address or its whole host to **Web addresses to skip**. A host name there, such as `example.com`, also covers its subdomains. An address there skips exactly that page, and one ending in `*` skips every page under it.
 

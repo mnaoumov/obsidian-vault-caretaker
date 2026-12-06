@@ -22,7 +22,7 @@ import type {
 } from './url-checker.ts';
 
 import { findExternalUrls } from './external-urls.ts';
-import { UrlProblemSeverity } from './plugin-settings.ts';
+import { ProblemSeverity } from './problem-severity.ts';
 import { createRequestUrlTransport } from './request-url-transport.ts';
 import {
   getSkipReason,
@@ -56,7 +56,7 @@ The settings of the web address check, read when a check starts and whenever its
 export interface ExternalUrlCheckSettings {
   readonly isEnabled: boolean;
   readonly options: UrlCheckerCheckAllOptions;
-  readonly severities: Readonly<Record<ReportableUrlStatus, UrlProblemSeverity>>;
+  readonly severities: Readonly<Record<ReportableUrlStatus, ProblemSeverity>>;
 }
 
 /**
@@ -163,11 +163,11 @@ export class ExternalUrlCheckComponent extends ComponentEx {
         continue;
       }
       const severity = severities[result.status];
-      if (severity === UrlProblemSeverity.Off) {
+      if (severity === ProblemSeverity.Off) {
         continue;
       }
       entries.push({
-        finding: { detail: result.detail, movedTo: result.movedTo, severity: severity === UrlProblemSeverity.Error ? 'error' : 'warning', status: result.status, url },
+        finding: { detail: result.detail, movedTo: result.movedTo, status: result.status, url },
         position
       });
     }

@@ -17,7 +17,6 @@ export interface ExternalUrlFinding {
   Where a permanent redirect leads; `null` unless the status is `moved`.
   */
   readonly movedTo: null | string;
-  readonly severity: 'error' | 'warning';
   readonly status: ReportableUrlStatus;
   /**
   The address exactly as written in the note.
