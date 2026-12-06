@@ -315,4 +315,10 @@ describe('frontmatter parse warnings', () => {
     expect(findSyntaxIssues(fixed)).toEqual([]);
     expect(applyFix('---\na: `code`\n---\n')).toBe('---\na: "`code`"\n---\n');
   });
+
+  it('offers no quote fix when another error would remain', () => {
+    const [issue] = findSyntaxIssues('---\na: @x\nb: @y\n---\n');
+    expect(issue?.code).toBe('frontmatter-parse-error');
+    expect(issue?.fix).toBeNull();
+  });
 });

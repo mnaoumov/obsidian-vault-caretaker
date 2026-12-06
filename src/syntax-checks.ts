@@ -169,13 +169,14 @@ another.
 */
 function createQuoteFix(yamlText: string, start: number, length: number, base: number): null | SyntaxFix {
   const text = yamlText.slice(start, start + length);
-  if (!text || text.includes('\n')) {
+  if (text.includes('\n')) {
     return null;
   }
   const insert = `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
   const before = parseDocument(yamlText, { prettyErrors: false });
   const after = parseDocument(yamlText.slice(0, start) + insert + yamlText.slice(start + length), { prettyErrors: false });
-  const isBetter = after.errors.length === 0 && (before.errors.length > 0 || after.warnings.length < before.warnings.length);
+  const isBetter = after.errors.length === 0
+    && after.warnings.length < before.errors.length + before.warnings.length;
   return isBetter ? { insert, label: `Quote ${text}`, length, offset: base + start } : null;
 }
 
