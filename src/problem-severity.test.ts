@@ -30,11 +30,16 @@ import { groupProblems } from './problem-filter.ts';
 import {
   DEFAULT_CHECK_SEVERITIES,
   DEFAULT_SEVERITY_SETTINGS,
+  findSeverityOverride,
   getCheckSeverity,
+  getParsedSeverityOverrides,
   getProblemCheck,
   getProblemSeverity,
+  getSeverityOverridesValidationMessage,
   isCheckEnabled,
   isProblemSeverity,
+  parseSeverityOverride,
+  parseSeverityOverrides,
   PROBLEM_CHECK_LABELS,
   PROBLEM_CHECKS,
   PROBLEM_SEVERITIES,
@@ -109,6 +114,51 @@ describe('Problem severity', () => {
     expect(getProblemSeverity(gone, DEFAULT_SEVERITY_SETTINGS)).toBe(ProblemSeverity.Error);
     expect(getProblemSeverity(gone, { checkSeverities: {}, externalUrlSeverities: castTo({ gone: 'Loud' }) })).toBe(ProblemSeverity.Off);
     expect(getProblemSeverity(problem({ html: castTo({}) }), DEFAULT_SEVERITY_SETTINGS)).toBe(DEFAULT_CHECK_SEVERITIES.html);
+  });
+
+  it('parses override lines and explains each line it cannot parse', () => {
+    const parsed = parseSeverityOverride('Daily: notes/**: broken-link=OFF, *=info');
+    expect(parsed).toEqual({ levels: new Map([['*', ProblemSeverity.Info], ['broken-link', ProblemSeverity.Off]]), pattern: 'Daily: notes/**' });
+    expect(parseSeverityOverride('  ')).toBeNull();
+    expect(parseSeverityOverride('broken-link=off')).toContain('Start');
+    expect(parseSeverityOverride(': broken-link=off')).toContain('Start');
+    expect(parseSeverityOverride('A: broken-link')).toContain('<check>=<level>');
+    expect(parseSeverityOverride('A: broken-link=off=on')).toContain('<check>=<level>');
+    expect(parseSeverityOverride('A: loud-link=off')).toContain('not a check id');
+    expect(parseSeverityOverride('A: external-url=loud')).toContain('not a level');
+    expect(getSeverityOverridesValidationMessage(['A: html=off', '', 'B: html'])).toContain('"B: html"');
+    expect(getSeverityOverridesValidationMessage(['A: html=off', ''])).toBe('');
+    expect(parseSeverityOverrides(['A: html=off', 'bad', ''])).toHaveLength(1);
+  });
+
+  it('applies the last override covering the path, a named check before *, web addresses by external-url', () => {
+    const overrides = {
+      ...settings({}),
+      severityOverrides: ['Archive/**: *=info', 'Archive/Keep/**: broken-link=error', 'Templates: broken-link=off, external-url=suggestion', 'bad line']
+    };
+    const archived = problem({ row: { ...problem().row, sourcePath: 'Archive/Old.md' } });
+    const kept = problem({ row: { ...problem().row, sourcePath: 'Archive/Keep/Note.md' } });
+    const keptHtml = problem({ html: castTo({}), row: { ...problem().row, sourcePath: 'Archive/Keep/Note.md' } });
+    const template = problem({ row: { ...problem().row, sourcePath: 'Templates/Day.md' } });
+    const templateUrl = problem({ externalUrl: { detail: 'd', movedTo: null, status: 'gone', url: 'https://example.com' }, row: { ...problem().row, sourcePath: 'Templates/Day.md' } });
+    const templateHtml = problem({ html: castTo({}), row: { ...problem().row, sourcePath: 'Templates/Day.md' } });
+    expect(getProblemSeverity(archived, overrides)).toBe(ProblemSeverity.Info);
+    expect(getProblemSeverity(kept, overrides)).toBe(ProblemSeverity.Error);
+    expect(getProblemSeverity(keptHtml, overrides)).toBe(ProblemSeverity.Info);
+    expect(getProblemSeverity(template, overrides)).toBe(ProblemSeverity.Off);
+    expect(getProblemSeverity(templateUrl, overrides)).toBe(ProblemSeverity.Suggestion);
+    expect(getProblemSeverity(templateHtml, overrides)).toBe(DEFAULT_CHECK_SEVERITIES.html);
+    expect(getProblemSeverity(problem(), overrides)).toBe(ProblemSeverity.Error);
+    expect(getParsedSeverityOverrides(overrides)).toBe(getParsedSeverityOverrides(overrides));
+    expect(findSeverityOverride('Note.md', 'html', [])).toBeNull();
+  });
+
+  it('keeps a check that is off running while an override turns it on for some paths', () => {
+    const off = settings({ html: ProblemSeverity.Off });
+    expect(isCheckEnabled('html', { ...off, severityOverrides: ['A: html=warning'] })).toBe(true);
+    expect(isCheckEnabled('html', { ...off, severityOverrides: ['A: *=info'] })).toBe(true);
+    expect(isCheckEnabled('html', { ...off, severityOverrides: ['A: html=off', 'B: broken-link=error'] })).toBe(false);
+    expect(isCheckEnabled('html', { ...off, severityOverrides: [] })).toBe(false);
   });
 
   it('saves only the levels that differ from their default', () => {
