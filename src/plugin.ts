@@ -622,6 +622,6 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
     externalUrlRules: [settings.isExternalUrlCheckEnabled, [...settings.externalUrlIgnorePatterns], { ...settings.externalUrlSeverities }],
     htmlRules: [isCheckEnabled('html', settings)],
     pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms],
-    severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities])
+    severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides])
   };
 }

@@ -77,6 +77,21 @@ Every check has its own level in settings, under **Severity**, like an `ESLint` 
 
 Each check starts at the level it always had: breaks are errors; misplaced attachments, HTML problems, enabled plugins that are not installed, repeated reference definitions and frontmatter values read other than written are warnings. A link that breaks under a check set to **Off** raises no notice. Web addresses keep one level per answer, described under [Web address check](#web-address-check).
 
+**Severity overrides** set a different level for some paths, like `ESLint`'s `overrides`. Write one rule per line: a path, folder or glob, a colon, then `check=level` entries separated by commas:
+
+```text
+Templates/**: broken-link=off, broken-fragment=off
+Archive: *=info
+Archive/Current: *=error, html=warning
+Clippings: external-url=off
+```
+
+1. The path is matched like **Ignore paths in Problems**: a folder covers everything under it, `*` is part of a name, `**` any folders and `?` one character. For a link or syntax problem, it is the note the problem is in.
+2. Each check's id is shown under its level in settings, such as `broken-link` or `misplaced-attachment`. `external-url` covers every web address answer, and `*` covers every check.
+3. A level is `error`, `warning`, `info`, `suggestion` or `off`, in any letter case.
+4. A later line wins over an earlier one, and in one line a named check wins over `*`. In the example, a broken link in `Archive/Current` is an error, an HTML problem there is a warning, and everything else in `Archive` is info.
+5. A check set to **Off** still runs while an override turns it on for some paths.
+
 ## Problems view
 
 Run `Vault Caretaker: Open problems` or select the checklist ribbon icon. The side panel lists unresolved links, syntax problems and HTML problems by note, with their location and the change that broke them when known. Click a problem to open its source, or choose **Quick fixes** to select a replacement, create a note or heading, restore a block id, or remove the link while keeping its caption. Related links to a renamed endpoint can be updated together. Every applied fix offers **Undo** and refuses to overwrite later edits.

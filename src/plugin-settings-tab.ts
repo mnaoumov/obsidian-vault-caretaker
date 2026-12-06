@@ -254,7 +254,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
       }),
       ...PROBLEM_CHECKS.map((check) =>
         this.settingEx({
-          desc: `Default: ${PROBLEM_SEVERITY_LABELS[DEFAULT_CHECK_SEVERITIES[check]]}. Error and Warning are problems to fix, Info is a fact worth knowing, Suggestion is an improvement you may take, and Off stops the check.`,
+          desc: `Default: ${PROBLEM_SEVERITY_LABELS[DEFAULT_CHECK_SEVERITIES[check]]}. Error and Warning are problems to fix, Info is a fact worth knowing, Suggestion is an improvement you may take, and Off stops the check. Id for severity overrides: ${check}.`,
           name: `Severity: ${PROBLEM_CHECK_LABELS[check]}`,
           render: (setting) => {
             setting.addDropdown((dropdown) => {
@@ -269,6 +269,15 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           }
         })
       ),
+      this.settingEx({
+        desc: 'A different level for some paths, one rule per line: a path, folder or glob, a colon, then check=level entries separated by commas, such as Templates/**: broken-link=off or Archive: *=info. Each check\'s id is shown under its severity; external-url covers every web address and * every check. A later line wins over an earlier one.',
+        name: 'Severity overrides',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'severityOverrides', valueComponent: multipleText });
+          });
+        }
+      }),
       this.settingEx({
         desc: 'When a check command runs, also ask each website linked from the checked notes whether the page still opens. This sends a request to every site the notes link, which uses data and tells each site which of its pages the notes hold. Nothing is sent until a check command runs.',
         name: 'Check web addresses',

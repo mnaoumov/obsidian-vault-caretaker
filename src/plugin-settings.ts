@@ -117,6 +117,11 @@ export class PluginSettings {
   */
   public reportPath = 'problems-report.md';
   /**
+  Per-path levels, one rule per line, `<path or glob>: <check>=<level>, ...`, a later line winning over an earlier one,
+  like ESLint's `overrides`.
+  */
+  public severityOverrides: string[] = [];
+  /**
   Folders, globs or `/regular expressions/flags` where any note may keep attachments; no reference into one is
   misplaced.
   */
