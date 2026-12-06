@@ -1,0 +1,171 @@
+import type { CustomArrayDict } from '@obsidian-typings/obsidian-public-latest';
+import type {
+  CachedMetadata,
+  Reference
+} from 'obsidian';
+
+import { noop } from '@mnaoumov/typescript-lib/function';
+import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
+import { App } from 'obsidian-test-mocks/obsidian';
+import {
+  describe,
+  expect,
+  it,
+  vi
+} from 'vitest';
+
+import type { LinkProblem } from './link-model.ts';
+import type { SeverityLevels } from './problem-severity.ts';
+
+import { LinkEngine } from './link-engine.ts';
+import { NoteSeverityComponent } from './note-severity-component.ts';
+import {
+  DEFAULT_SEVERITY_SETTINGS,
+  getProblemSeverity,
+  NOTE_SEVERITY_PROPERTY,
+  parseNoteSeverityProperty,
+  ProblemSeverity,
+  readNoteSeverityLevels
+} from './problem-severity.ts';
+import { findSyntaxIssues } from './syntax-checks.ts';
+
+const POSITION = { end: { col: 1, line: 0, offset: 1 }, start: { col: 0, line: 0, offset: 0 } };
+
+interface ProblemParams {
+  readonly extra?: Partial<LinkProblem>;
+  readonly sourcePath?: string;
+}
+
+function levels(value: unknown): Record<string, string> | string {
+  const parsed = parseNoteSeverityProperty(value);
+  return typeof parsed === 'string' ? parsed : Object.fromEntries(parsed);
+}
+
+function onlyHtml(): SeverityLevels {
+  return new Map([['html', ProblemSeverity.Off]]);
+}
+
+function problem({ extra = {}, sourcePath = 'Note.md' }: ProblemParams = {}): LinkProblem {
+  return { cause: null, message: 'Problem', row: { id: '1', key: null, kind: 'link', link: 'Missing', position: POSITION, sourcePath, target: null, targetPath: null }, status: 'standing', ...extra };
+}
+
+describe('Note severity property', () => {
+  it('reads a level alone, entries in one text, a list of entries and a mapping', () => {
+    expect(levels('off')).toEqual({ '*': ProblemSeverity.Off });
+    expect(levels('broken-link=OFF, html=info')).toEqual({ 'broken-link': ProblemSeverity.Off, 'html': ProblemSeverity.Info });
+    expect(levels(['broken-link=off', '*=suggestion', ''])).toEqual({ '*': ProblemSeverity.Suggestion, 'broken-link': ProblemSeverity.Off });
+    expect(levels({ 'external-url': 'Warning', 'html': 'off' })).toEqual({ 'external-url': ProblemSeverity.Warning, 'html': ProblemSeverity.Off });
+  });
+
+  it('sets nothing for an empty value', () => {
+    expect(levels(null)).toEqual({});
+    expect(levels(undefined)).toEqual({});
+    expect(levels('  ')).toEqual({});
+    expect(levels([])).toEqual({});
+  });
+
+  it('explains every value it cannot read', () => {
+    expect(levels('loud')).toBe('"loud" in "loud" is not a level. Use error, warning, info, suggestion or off.');
+    expect(levels('broken=off')).toContain('"broken" in "broken=off" is not a check id');
+    expect(levels('a=b=c')).toBe('Write each entry of "a=b=c" as <check>=<level>, such as broken-link=off.');
+    expect(levels([1])).toBe(`Write each item of ${NOTE_SEVERITY_PROPERTY} as <check>=<level>, such as broken-link=off.`);
+    expect(levels(['html=loud'])).toContain('"loud" in "html=loud" is not a level');
+    expect(levels({ html: 1 })).toBe(`Give "html" in ${NOTE_SEVERITY_PROPERTY} a level: error, warning, info, suggestion or off.`);
+    expect(levels({ html: 'loud' })).toContain('"loud" in "html: loud" is not a level');
+    expect(levels(3)).toBe(`Set ${NOTE_SEVERITY_PROPERTY} to a level, such as off, or to <check>=<level> entries, such as broken-link=off.`);
+  });
+
+  it('reads the levels from frontmatter once per frontmatter object, and none from a value it cannot read', () => {
+    const frontmatter = { [NOTE_SEVERITY_PROPERTY]: 'broken-link=off' };
+    const first = readNoteSeverityLevels(frontmatter);
+    expect(first && Object.fromEntries(first)).toEqual({ 'broken-link': ProblemSeverity.Off });
+    expect(readNoteSeverityLevels(frontmatter)).toBe(first);
+    expect(readNoteSeverityLevels({ [NOTE_SEVERITY_PROPERTY]: 'loud' })).toBeNull();
+    expect(readNoteSeverityLevels({ [NOTE_SEVERITY_PROPERTY]: [] })).toBeNull();
+    expect(readNoteSeverityLevels({ title: 'Note' })).toBeNull();
+    expect(readNoteSeverityLevels(undefined)).toBeNull();
+  });
+
+  it('wins over the settings lines and the check level, and a named check wins over * in the note', () => {
+    const settings = { ...DEFAULT_SEVERITY_SETTINGS, severityOverrides: ['Note.md: broken-link=warning'] };
+    const noteLevels = new Map<string, null | SeverityLevels>([
+      ['Note.md', new Map([['*', ProblemSeverity.Info], ['broken-link', ProblemSeverity.Off]])],
+      ['Other.md', new Map([['*', ProblemSeverity.Suggestion]])]
+    ]);
+    function read(sourcePath: string): null | SeverityLevels {
+      return noteLevels.get(sourcePath) ?? null;
+    }
+    expect(getProblemSeverity(problem(), settings)).toBe(ProblemSeverity.Warning);
+    expect(getProblemSeverity(problem(), settings, read)).toBe(ProblemSeverity.Off);
+    expect(getProblemSeverity(problem({ extra: { html: castTo({}) } }), settings, read)).toBe(ProblemSeverity.Info);
+    expect(getProblemSeverity(problem({ sourcePath: 'Other.md' }), DEFAULT_SEVERITY_SETTINGS, read)).toBe(ProblemSeverity.Suggestion);
+    expect(getProblemSeverity(problem({ sourcePath: 'Third.md' }), settings, read)).toBe(ProblemSeverity.Error);
+    expect(getProblemSeverity(problem(), settings, onlyHtml)).toBe(ProblemSeverity.Warning);
+  });
+});
+
+describe('Invalid severity property syntax check', () => {
+  it('reports a value that does not parse, at the value, and nothing for a valid or missing one', () => {
+    const text = `---\n${NOTE_SEVERITY_PROPERTY}: loud\n---\n`;
+    const [issue, ...rest] = findSyntaxIssues(text);
+    expect(rest).toEqual([]);
+    expect(issue?.code).toBe('invalid-severity-property');
+    expect(issue?.message).toContain('"loud" in "loud" is not a level');
+    expect(text.slice(issue?.position.start.offset, issue?.position.end.offset)).toBe('loud');
+    expect(findSyntaxIssues(`---\n${NOTE_SEVERITY_PROPERTY}:\n  - broken-link=off\n---\n`)).toEqual([]);
+    expect(findSyntaxIssues(`---\n${NOTE_SEVERITY_PROPERTY}:\n---\n`)).toEqual([]);
+    expect(findSyntaxIssues('---\ntitle: Note\n---\n')).toEqual([]);
+    expect(findSyntaxIssues('---\n- a list\n---\n')).toEqual([]);
+  });
+
+  it('reports a nested list it cannot read at the whole list', () => {
+    const text = `---\n${NOTE_SEVERITY_PROPERTY}: [[1]]\n---\n`;
+    const issues = findSyntaxIssues(text).filter((found) => found.code === 'invalid-severity-property');
+    expect(issues).toHaveLength(1);
+    expect(text.slice(issues[0]?.position.start.offset, issues[0]?.position.end.offset)).toBe('[[1]]');
+  });
+});
+
+describe('NoteSeverityComponent', () => {
+  it('re-publishes only the note whose property changed, and follows renames and deletions', async () => {
+    const mock = App.createConfigured__();
+    const app = mock.asOriginalType__();
+    const note = await app.vault.create('Note.md', '');
+    await app.vault.create('Other.md', '');
+    vi.spyOn(app.metadataCache, 'getFileCache').mockReturnValue({} satisfies CachedMetadata);
+    app.metadataCache.getBacklinksForFile = (): CustomArrayDict<Reference> => castTo({ keys: () => [] });
+    const engine = new LinkEngine({ app, notify: noop });
+    engine.initialize();
+    engine.setSyntaxIssues('Note.md', [{ code: 'unclosed-comment', fix: null, message: 'Unclosed', position: POSITION }]);
+    engine.setSyntaxIssues('Other.md', [{ code: 'unclosed-comment', fix: null, message: 'Unclosed', position: POSITION }]);
+    const component = new NoteSeverityComponent({ app, engine });
+    component.load();
+    const changed = vi.fn();
+    engine.onChanged(changed);
+    function change(frontmatter?: Record<string, unknown>): void {
+      app.metadataCache.trigger('changed', ensureNonNullable(app.vault.getFileByPath(note.path)), '', { ...(frontmatter && { frontmatter }) } satisfies CachedMetadata);
+    }
+
+    change({ title: 'Note' });
+    expect(changed).not.toHaveBeenCalled();
+    change({ [NOTE_SEVERITY_PROPERTY]: 'off' });
+    expect(changed).toHaveBeenCalledExactlyOnceWith({ newProblems: [], sourcePaths: ['Note.md'] });
+    change({ [NOTE_SEVERITY_PROPERTY]: 'off' });
+    expect(changed).toHaveBeenCalledOnce();
+    change();
+    expect(changed).toHaveBeenCalledTimes(2);
+
+    change({ [NOTE_SEVERITY_PROPERTY]: 'off' });
+    await app.vault.rename(note, 'Renamed.md');
+    changed.mockClear();
+    change({ [NOTE_SEVERITY_PROPERTY]: 'off' });
+    expect(changed).not.toHaveBeenCalled();
+    await app.vault.delete(note);
+    await app.vault.create('Renamed.md', '');
+    const recreated = ensureNonNullable(app.vault.getFileByPath('Renamed.md'));
+    app.metadataCache.trigger('changed', recreated, '', { frontmatter: { [NOTE_SEVERITY_PROPERTY]: 'off' } } satisfies CachedMetadata);
+    expect(changed).not.toHaveBeenCalled();
+    component.unload();
+  });
+});

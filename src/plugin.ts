@@ -67,6 +67,7 @@ import {
 import { LinkEngineComponent } from './link-engine-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
+import { NoteSeverityComponent } from './note-severity-component.ts';
 import { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import {
   escapePathSettingsEntry,
@@ -84,7 +85,8 @@ import { writeProblemReport } from './problem-report.ts';
 import {
   getProblemSeverity,
   isCheckEnabled,
-  ProblemSeverity
+  ProblemSeverity,
+  readNoteSeverityLevels
 } from './problem-severity.ts';
 import {
   PROBLEMS_VIEW_TYPE,
@@ -233,7 +235,7 @@ export class Plugin extends PluginBase {
   The level a problem is reported at under the current settings.
   */
   public getProblemSeverity(problem: LinkProblem): ProblemSeverity {
-    return getProblemSeverity(problem, this.pluginSettings);
+    return getProblemSeverity(problem, this.pluginSettings, (sourcePath) => readNoteSeverityLevels(this.app.metadataCache.getCache(sourcePath)?.frontmatter));
   }
 
   /**
@@ -299,6 +301,7 @@ export class Plugin extends PluginBase {
     });
     this.addChild(new LinkEngineComponent({ app: this.app, engine: this.linkEngine }));
     this.addChild(new RenameHandlerBatchComponent({ app: this.app, engine: this.linkEngine }));
+    this.addChild(new NoteSeverityComponent({ app: this.app, engine: this.linkEngine }));
     const syntaxCheckComponent = this.addChild(new SyntaxCheckComponent({ app: this.app, engine: this.linkEngine }));
     const pathCompatibilityComponent = this.addChild(
       new PathCompatibilityComponent({ app: this.app, engine: this.linkEngine, getScope: (): PathRepairScope => this.getPathRepairScope() })

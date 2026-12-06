@@ -9,11 +9,19 @@ import type {
 
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import {
+  isMap,
+  isNode,
+  isScalar,
   isSeq,
   parseDocument,
   Scalar,
   visit
 } from 'yaml';
+
+import {
+  NOTE_SEVERITY_PROPERTY,
+  parseNoteSeverityProperty
+} from './problem-severity.ts';
 
 /**
 A paragraph outside fenced code, and the code spans inside it, as offsets into the note's text.
@@ -64,6 +72,7 @@ export type SyntaxIssueCode =
   | 'duplicate-reference-definition'
   | 'frontmatter-parse-error'
   | 'frontmatter-parse-warning'
+  | 'invalid-severity-property'
   | 'unclosed-code-fence'
   | 'unclosed-code-span'
   | 'unclosed-comment'
@@ -363,7 +372,8 @@ function findFrontmatterIssues(content: string, lines: readonly Line[], locate: 
   if (!error) {
     return [
       ...findParseWarnings(document, yamlText, first.start, locate),
-      ...findUnquotedLinks(document, yamlText, first.start, locate)
+      ...findUnquotedLinks(document, yamlText, first.start, locate),
+      ...findInvalidSeverityProperty(document, first.start, locate)
     ];
   }
   const { end, start } = getYamlErrorRange(error, yamlText, first.start);
@@ -381,6 +391,35 @@ function findFrontmatterIssues(content: string, lines: readonly Line[], locate: 
     fix: error.code === 'BAD_SCALAR_START' ? createReservedIndicatorFix(yamlText, error.pos[0], first.start) : null,
     message: `The frontmatter does not parse, so none of its properties apply: ${error.message.split('\n', 1).join('')}`,
     position: { end: locate(end), start: locate(start) }
+  }];
+}
+
+/**
+Reports a {@link NOTE_SEVERITY_PROPERTY} value that does not parse, at the value, so a note that meant to quiet a
+check is told why it did not.
+*/
+function findInvalidSeverityProperty(document: Document, base: number, locate: (offset: number) => Loc): SyntaxIssue[] {
+  const contents = document.contents;
+  if (!isMap(contents)) {
+    return [];
+  }
+  // An empty value has no node of its own, and sets nothing.
+  const value = contents.items.find((item) => isScalar(item.key) && item.key.value === NOTE_SEVERITY_PROPERTY)?.value;
+  if (!isNode(value)) {
+    return [];
+  }
+  const data = document.toJS() as Record<string, unknown>;
+  const reason = parseNoteSeverityProperty(data[NOTE_SEVERITY_PROPERTY]);
+  if (typeof reason !== 'string') {
+    return [];
+  }
+  // A parsed node always carries its source range.
+  const [start, end] = ensureNonNullable(value.range);
+  return [{
+    code: 'invalid-severity-property',
+    fix: null,
+    message: `${NOTE_SEVERITY_PROPERTY} sets no level, so the settings apply to this note: ${reason}`,
+    position: { end: locate(base + end), start: locate(base + start) }
   }];
 }
 
