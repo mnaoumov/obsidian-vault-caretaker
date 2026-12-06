@@ -3,15 +3,19 @@ import type {
   LinkProblem,
   LinkRow
 } from './link-model.ts';
+import type { ProblemSeverity } from './problem-severity.ts';
 
 import { isInScope } from './check-scope.ts';
-import { isWarningSyntaxIssue } from './syntax-checks.ts';
 
 /**
 View filters also provide the shared path exclusion policy for diagnostics consumers.
 */
 export interface ProblemFilter {
   readonly folder: string;
+  /**
+  The level each problem is reported at; required for {@link ProblemFilter.severity} to apply.
+  */
+  readonly getSeverity?: (problem: LinkProblem) => ProblemSeverity;
   readonly ignoredPaths: readonly string[];
   readonly kind: string;
   /**
@@ -22,6 +26,10 @@ export interface ProblemFilter {
   What the last check covered; the whole vault when absent.
   */
   readonly scope?: CheckScope;
+  /**
+  The one level to show; every level when absent or empty.
+  */
+  readonly severity?: '' | ProblemSeverity;
 }
 
 /**
@@ -83,11 +91,7 @@ export function groupProblems(problems: readonly LinkProblem[], filter: ProblemF
   const folder = filter.folder.trim().replaceAll(/^\/+|\/+$/gu, '');
   for (const problem of [...problems].sort((left, right) => left.row.sourcePath.localeCompare(right.row.sourcePath) || (left.row.position?.start.offset ?? -1) - (right.row.position?.start.offset ?? -1))) {
     const path = problem.row.sourcePath;
-    if (
-      isIgnoredPath(path, filter.ignoredPaths) || (filter.kind && problem.row.kind !== filter.kind) || (folder && !isInScope(path, { kind: 'folder', path: folder }))
-      || (filter.scope && !isInScope(path, filter.scope))
-      || filter.plannedProblems?.has(problem)
-    ) {
+    if (!isShown(problem, filter, folder)) {
       continue;
     }
     const key = grouping === 'kind' ? problem.row.kind : path;
@@ -135,11 +139,13 @@ export function isIgnoredPath(path: string, patterns: readonly string[]): boolea
   });
 }
 
-/**
-Whether a problem is a candidate to review rather than a break: an HTML finding comes from a lexical index, a
-misplaced attachment still resolves, an enabled id with no plugin may be one still syncing to this device, and a web
-address takes the severity its status is set to.
-*/
-export function isWarningProblem(problem: LinkProblem): boolean {
-  return Boolean(problem.html ?? problem.misplacedAttachment ?? problem.missingCommunityPluginId) || problem.externalUrl?.severity === 'warning' || (problem.syntax !== undefined && isWarningSyntaxIssue(problem.syntax));
+function isShown(problem: LinkProblem, filter: ProblemFilter, folder: string): boolean {
+  const path = problem.row.sourcePath;
+  if (isIgnoredPath(path, filter.ignoredPaths) || (filter.kind && problem.row.kind !== filter.kind) || (folder && !isInScope(path, { kind: 'folder', path: folder }))) {
+    return false;
+  }
+  if ((filter.scope && !isInScope(path, filter.scope)) || filter.plannedProblems?.has(problem)) {
+    return false;
+  }
+  return !filter.severity || !filter.getSeverity || filter.getSeverity(problem) === filter.severity;
 }

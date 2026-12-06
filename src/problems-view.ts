@@ -30,9 +30,14 @@ import { CheckMode } from './plugin-settings.ts';
 import {
   describeLocation,
   groupProblems,
-  isWarningProblem,
   PROBLEM_KIND_LABELS
 } from './problem-filter.ts';
+import {
+  isProblemSeverity,
+  PROBLEM_SEVERITY_LABELS,
+  ProblemSeverity,
+  REPORTED_SEVERITIES
+} from './problem-severity.ts';
 
 /**
 The workspace persists this view type across reloads.
@@ -103,6 +108,10 @@ export class ProblemsView extends ItemView {
   private readonly missingTargetClassifier = new MissingTargetClassifier(this.app, (): readonly string[] => this.owner.pluginSettings.folderNoteFileNames);
   private readonly rowLimits = new Map<string, number>();
   private readonly rows = this.addChild(new Component());
+  /**
+  The one level to show, or every level.
+  */
+  private severity: '' | ProblemSeverity = '';
 
   public constructor(leaf: WorkspaceLeaf, private readonly owner: Plugin) {
     super(leaf);
@@ -138,6 +147,18 @@ export class ProblemsView extends ItemView {
     kind.value = this.kind;
     this.registerDomEvent(kind, 'change', () => {
       this.kind = kind.value;
+      this.groupLimit = PROBLEMS_PAGE_SIZE;
+      this.render();
+    });
+    const severity = controls.createEl('select', { attr: { 'aria-label': 'Severity' } });
+    severity.createEl('option', { text: 'All severities', value: '' });
+    for (const value of REPORTED_SEVERITIES) {
+      severity.createEl('option', { text: PROBLEM_SEVERITY_LABELS[value], value });
+    }
+    severity.value = this.severity;
+    this.registerDomEvent(severity, 'change', () => {
+      const value = severity.value;
+      this.severity = isProblemSeverity(value) ? value : '';
       this.groupLimit = PROBLEMS_PAGE_SIZE;
       this.render();
     });
@@ -304,7 +325,7 @@ export class ProblemsView extends ItemView {
     const plannedProblems = this.hidePlanned
       ? new Set([...this.missingTargetClasses].filter(([, missingTargetClass]) => missingTargetClass === 'planned').map(([problem]) => problem))
       : new Set<LinkProblem>();
-    const groups = groupProblems(allProblems, { folder: this.folder, ignoredPaths: this.owner.pluginSettings.ignoredPaths, kind: this.kind, plannedProblems, scope: this.checkScope }, this.grouping);
+    const groups = groupProblems(allProblems, { folder: this.folder, getSeverity: (problem): ProblemSeverity => this.owner.getProblemSeverity(problem), ignoredPaths: this.owner.pluginSettings.ignoredPaths, kind: this.kind, plannedProblems, scope: this.checkScope, severity: this.severity }, this.grouping);
     return { groups, plannedProblems };
   }
 
@@ -394,8 +415,8 @@ export class ProblemsView extends ItemView {
     const line = describeLocation(problem.row);
     // Grouped by kind, the heading no longer names the note, so each row does.
     const location = this.grouping === 'kind' ? `${problem.row.sourcePath}, ${line}` : line;
-    // An HTML finding is a candidate from a lexical index, so it is reviewed rather than asserted.
-    row.createSpan({ cls: isWarningProblem(problem) ? 'vault-caretaker-severity is-warning' : 'vault-caretaker-severity', text: isWarningProblem(problem) ? 'Warning' : 'Error' });
+    const level = this.owner.getProblemSeverity(problem);
+    row.createSpan({ cls: `vault-caretaker-severity is-${level.toLowerCase()}`, text: PROBLEM_SEVERITY_LABELS[level] });
     const missingTargetClass = this.missingTargetClasses.get(problem);
     if (missingTargetClass) {
       row.createSpan({ cls: `vault-caretaker-missing-target is-${missingTargetClass}`, text: MISSING_TARGET_CLASS_LABELS[missingTargetClass] });

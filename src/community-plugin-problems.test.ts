@@ -28,10 +28,14 @@ import {
 import { LinkEngine } from './link-engine.ts';
 import {
   groupProblems,
-  isWarningProblem,
   PROBLEM_KIND_LABELS
 } from './problem-filter.ts';
 import { ProblemFixes } from './problem-fixes.ts';
+import {
+  DEFAULT_SEVERITY_SETTINGS,
+  getProblemSeverity,
+  ProblemSeverity
+} from './problem-severity.ts';
 
 interface Fixture {
   readonly app: AppOriginal;
@@ -109,7 +113,7 @@ describe('Community plugin problem labels', () => {
     engine.setMissingCommunityPlugins(getCommunityPluginsConfigPath(app), ['gone']);
     const [problem] = engine.getAllProblems();
     expect(PROBLEM_KIND_LABELS['community-plugin']).toBe('Community plugins');
-    expect(isWarningProblem(ensureNonNullable(problem))).toBe(true);
+    expect(getProblemSeverity(ensureNonNullable(problem), DEFAULT_SEVERITY_SETTINGS) === ProblemSeverity.Warning).toBe(true);
     expect(problem?.row.sourcePath).toBe(`${app.vault.configDir}/community-plugins.json`);
     expect(problem?.message).toContain('gone is enabled but not installed');
     expect([...groupProblems(engine.getAllProblems(), { folder: '', ignoredPaths: [], kind: 'community-plugin' }).keys()]).toEqual([`${app.vault.configDir}/community-plugins.json`]);

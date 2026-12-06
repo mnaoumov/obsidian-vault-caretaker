@@ -9,14 +9,19 @@ import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 
 import type { CheckScope } from './check-scope.ts';
 import type { LinkProblem } from './link-model.ts';
+import type { ProblemSeverity } from './problem-severity.ts';
 
 import { describeScope } from './check-scope.ts';
 import {
   describeLocation,
   groupProblems,
-  isWarningProblem,
   PROBLEM_KIND_LABELS
 } from './problem-filter.ts';
+import {
+  DEFAULT_SEVERITY_SETTINGS,
+  getProblemSeverity,
+  PROBLEM_SEVERITY_LABELS
+} from './problem-severity.ts';
 
 /**
 The most problems one section lists. Obsidian renders a note whole, and a report of every problem in a big vault can
@@ -35,6 +40,12 @@ What an export writes.
 export interface BuildProblemReportParams {
   readonly app: App;
   readonly createdAt: Date;
+  /**
+  The level each problem is reported at.
+
+  @default Each check's default level.
+  */
+  readonly getSeverity?: (problem: LinkProblem) => ProblemSeverity;
   readonly problems: readonly LinkProblem[];
   readonly reportPath: string;
   readonly scope: CheckScope;
@@ -50,6 +61,7 @@ Builds the report: one section per kind, its true count in the heading.
 */
 export function buildProblemReport(params: BuildProblemReportParams): string {
   const { app, createdAt, problems, reportPath, scope } = params;
+  const getSeverity = params.getSeverity ?? ((problem: LinkProblem): ProblemSeverity => getProblemSeverity(problem, DEFAULT_SEVERITY_SETTINGS));
   const lines = [
     '---',
     REPORT_MARKER,
@@ -63,7 +75,7 @@ export function buildProblemReport(params: BuildProblemReportParams): string {
   for (const [kind, kindProblems] of groupProblems(problems, { folder: '', ignoredPaths: [], kind: '' }, 'kind')) {
     lines.push(`## ${PROBLEM_KIND_LABELS[kind as LinkProblem['row']['kind']]} (${String(kindProblems.length)})`, '');
     for (const problem of kindProblems.slice(0, REPORT_SECTION_LIMIT)) {
-      const severity = isWarningProblem(problem) ? 'Warning' : 'Error';
+      const severity = PROBLEM_SEVERITY_LABELS[getSeverity(problem)];
       lines.push(`1. ${severity}: ${formatSource(app, problem.row.sourcePath, reportPath)}, ${formatCode(describeLocation(problem.row))}: ${formatCode(problem.message)}`);
     }
     if (kindProblems.length > REPORT_SECTION_LIMIT) {

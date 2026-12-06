@@ -34,6 +34,11 @@ import type {
 } from './link-model.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
 
+import {
+  DEFAULT_SEVERITY_SETTINGS,
+  getProblemSeverity,
+  ProblemSeverity
+} from './problem-severity.ts';
 import { URL_STATUS_LABELS } from './url-checker.ts';
 
 /**
@@ -54,6 +59,12 @@ Collaborators for a metadata-backed link engine.
 */
 export interface LinkEngineConstructorParams {
   readonly app: App;
+  /**
+  The level a problem is reported at, read whenever problems are listed; an `Off` problem is kept but never listed.
+
+  @default Each check's default level.
+  */
+  readonly getSeverity?: (problem: LinkProblem) => ProblemSeverity;
   /**
   Whether every change is followed; `false` follows only the paths that already list a problem. Read at every change.
 
@@ -89,6 +100,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   private batchDepth = 0;
   private readonly communityPluginProblems = new Map<string, readonly LinkProblem[]>();
   private readonly externalUrlProblems = new Map<string, readonly LinkProblem[]>();
+  private readonly getSeverityCallback: (problem: LinkProblem) => ProblemSeverity;
   private readonly htmlProblems = new Map<string, readonly LinkProblem[]>();
   private initialized = false;
   private readonly isContinuousCallback: () => boolean;
@@ -106,6 +118,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     super();
     this.app = params.app;
     this.isContinuousCallback = params.isContinuous ?? ((): boolean => true);
+    this.getSeverityCallback = params.getSeverity ?? ((problem): ProblemSeverity => getProblemSeverity(problem, DEFAULT_SEVERITY_SETTINGS));
     this.notify = params.notify;
   }
 
@@ -176,7 +189,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   All current problems, without another vault scan.
   */
   public getAllProblems(): readonly LinkProblem[] {
-    return [...this.problems.values(), ...this.getTextStores().flatMap((store) => [...store.values()])].flat();
+    return this.getStoredProblems().filter((problem) => this.isReported(problem));
   }
 
   /**
@@ -191,7 +204,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   misplaced attachments and the path's own name.
   */
   public getProblems(sourcePath: string): readonly LinkProblem[] {
-    return [...this.getLinkProblems(sourcePath), ...this.getTextStores().flatMap((store) => store.get(sourcePath) ?? [])];
+    return [...this.getLinkProblems(sourcePath), ...this.getTextStores().flatMap((store) => store.get(sourcePath) ?? [])].filter((problem) => this.isReported(problem));
   }
 
   /**
@@ -199,6 +212,13 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   */
   public getRows(sourcePath: string): readonly LinkRow[] {
     return this.rows.get(sourcePath) ?? [];
+  }
+
+  /**
+  The level a problem is reported at under the current settings.
+  */
+  public getSeverity(problem: LinkProblem): ProblemSeverity {
+    return this.getSeverityCallback(problem);
   }
 
   /**
@@ -245,10 +265,22 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   /**
+  Publishes every listed path again, after the levels changed, so each view and editor shows the problems the new levels
+  report. Nothing is judged again.
+  */
+  public refreshSeverities(): void {
+    const sourcePaths = new Set(this.getStoredProblems().map((problem) => problem.row.sourcePath));
+    if (sourcePaths.size === 0) {
+      return;
+    }
+    this.trigger('changed', { newProblems: [], sourcePaths: [...sourcePaths] } satisfies LinkEngineChange);
+  }
+
+  /**
   Drops the whole snapshot, so {@link LinkEngine.initialize} starts over under the current check mode.
   */
   public reset(): void {
-    const sourcePaths = new Set([...this.rows.keys(), ...this.getAllProblems().map((problem) => problem.row.sourcePath)]);
+    const sourcePaths = new Set([...this.rows.keys(), ...this.getStoredProblems().map((problem) => problem.row.sourcePath)]);
     for (const store of [this.problems, this.rows, this.names, this.targets, ...this.getTextStores()]) {
       store.clear();
     }
@@ -519,8 +551,16 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     return this.problems.get(sourcePath) ?? [];
   }
 
+  private getStoredProblems(): readonly LinkProblem[] {
+    return [...this.problems.values(), ...this.getTextStores().flatMap((store) => [...store.values()])].flat();
+  }
+
   private getTextStores(): readonly Map<string, readonly LinkProblem[]>[] {
     return [this.syntaxProblems, this.htmlProblems, this.externalUrlProblems, this.misplacedProblems, this.pathProblems, this.communityPluginProblems];
+  }
+
+  private isReported(problem: LinkProblem): boolean {
+    return this.getSeverity(problem) !== ProblemSeverity.Off;
   }
 
   private readRows(sourcePath: string, cache: CachedMetadata): LinkRow[] {
@@ -621,11 +661,13 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
         this.externalUrlProblems.delete(path);
       }
     }
-    this.trigger('changed', { newProblems, sourcePaths: paths } satisfies LinkEngineChange);
-    if (newProblems.length === 0) {
+    // A break of a check set to Off is kept, so it lists again once the check is back on, but never announced.
+    const reportedProblems = newProblems.filter((problem) => this.isReported(problem));
+    this.trigger('changed', { newProblems: reportedProblems, sourcePaths: paths } satisfies LinkEngineChange);
+    if (reportedProblems.length === 0) {
       return;
     }
-    this.notify(newProblems);
+    this.notify(reportedProblems);
   }
 
   private removeIndexes(sourcePath: string): void {

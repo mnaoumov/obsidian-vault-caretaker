@@ -78,6 +78,8 @@ export const DEFAULT_CHECK_SEVERITIES: Readonly<Record<ProblemCheck, ProblemSeve
   // The first definition wins and the note still renders.
   'duplicate-reference-definition': ProblemSeverity.Warning,
   'frontmatter-parse-error': ProblemSeverity.Error,
+  // The frontmatter parses; only the value YAML warns about is read other than written.
+  'frontmatter-parse-warning': ProblemSeverity.Warning,
   // A finding from a lexical index is a candidate, reviewed rather than asserted.
   'html': ProblemSeverity.Warning,
   'incompatible-path': ProblemSeverity.Error,
@@ -109,6 +111,7 @@ export const PROBLEM_CHECK_LABELS: Readonly<Record<ProblemCheck, string>> = {
   'duplicate-frontmatter-key': 'Repeated frontmatter key',
   'duplicate-reference-definition': 'Repeated reference definition',
   'frontmatter-parse-error': 'Frontmatter that does not parse',
+  'frontmatter-parse-warning': 'Frontmatter value read other than written',
   'html': 'HTML problem',
   'incompatible-path': 'Name a platform cannot store',
   'misplaced-attachment': 'Misplaced attachment',
@@ -124,6 +127,19 @@ export const PROBLEM_CHECK_LABELS: Readonly<Record<ProblemCheck, string>> = {
 };
 
 /**
+How each status of a web address is reported until the user sets another. Only an address the site says is gone is an
+error; the others say why the check could not tell.
+*/
+export const DEFAULT_EXTERNAL_URL_SEVERITIES: Readonly<Record<ReportableUrlStatus, ProblemSeverity>> = {
+  'gone': ProblemSeverity.Error,
+  'moved': ProblemSeverity.Warning,
+  'needs-login': ProblemSeverity.Warning,
+  'not-checked': ProblemSeverity.Off,
+  'site-error': ProblemSeverity.Warning,
+  'unreachable': ProblemSeverity.Warning
+};
+
+/**
 The settings a severity is read from.
 */
 export interface ProblemSeveritySettings {
@@ -133,6 +149,14 @@ export interface ProblemSeveritySettings {
   readonly checkSeverities: Readonly<Partial<Record<ProblemCheck, ProblemSeverity>>>;
   readonly externalUrlSeverities: Readonly<Record<ReportableUrlStatus, ProblemSeverity>>;
 }
+
+/**
+The levels every check takes while the user has set none.
+*/
+export const DEFAULT_SEVERITY_SETTINGS: ProblemSeveritySettings = {
+  checkSeverities: {},
+  externalUrlSeverities: DEFAULT_EXTERNAL_URL_SEVERITIES
+};
 
 /**
 The level a check reports at: the user's choice, else its default.
@@ -145,9 +169,31 @@ export function getCheckSeverity(check: ProblemCheck, settings: ProblemSeverityS
 The check that reported a problem, or `null` for a web address, whose level comes from its status.
 */
 export function getProblemCheck(problem: LinkProblem): null | ProblemCheck {
-  if (problem.externalUrl) {
-    return null;
-  }
+  return problem.externalUrl ? null : getNonUrlCheck(problem);
+}
+
+/**
+The level a problem is reported at under the given settings.
+*/
+export function getProblemSeverity(problem: LinkProblem, settings: ProblemSeveritySettings): ProblemSeverity {
+  return problem.externalUrl ? readSeverity(settings.externalUrlSeverities[problem.externalUrl.status]) ?? ProblemSeverity.Off : getCheckSeverity(getNonUrlCheck(problem), settings);
+}
+
+/**
+Whether a check reports at all, so a check set to `off` can skip its work.
+*/
+export function isCheckEnabled(check: ProblemCheck, settings: ProblemSeveritySettings): boolean {
+  return getCheckSeverity(check, settings) !== ProblemSeverity.Off;
+}
+
+/**
+Whether a saved value is one of the levels.
+*/
+export function isProblemSeverity(value: unknown): value is ProblemSeverity {
+  return PROBLEM_SEVERITIES.includes(value as ProblemSeverity);
+}
+
+function getNonUrlCheck(problem: LinkProblem): ProblemCheck {
   if (problem.syntax) {
     return problem.syntax.code;
   }
@@ -164,27 +210,6 @@ export function getProblemCheck(problem: LinkProblem): null | ProblemCheck {
     return getPathCheck(problem.pathViolation.type);
   }
   return problem.row.targetPath === null ? 'broken-link' : 'broken-fragment';
-}
-
-/**
-The level a problem is reported at under the given settings.
-*/
-export function getProblemSeverity(problem: LinkProblem, settings: ProblemSeveritySettings): ProblemSeverity {
-  return problem.externalUrl ? readSeverity(settings.externalUrlSeverities[problem.externalUrl.status]) ?? ProblemSeverity.Off : getCheckSeverity(getProblemCheck(problem) ?? 'broken-link', settings);
-}
-
-/**
-Whether a check reports at all, so a check set to `off` can skip its work.
-*/
-export function isCheckEnabled(check: ProblemCheck, settings: ProblemSeveritySettings): boolean {
-  return getCheckSeverity(check, settings) !== ProblemSeverity.Off;
-}
-
-/**
-Whether a saved value is one of the levels.
-*/
-export function isProblemSeverity(value: unknown): value is ProblemSeverity {
-  return PROBLEM_SEVERITIES.includes(value as ProblemSeverity);
 }
 
 function getPathCheck(type: PathCompatibilityViolationType): ProblemCheck {

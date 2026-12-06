@@ -17,7 +17,6 @@ interface FixOutcome {
 
 interface UrlRow {
   readonly movedTo: null | string;
-  readonly severity: string;
   readonly status: string;
   readonly url: string;
 }
@@ -76,13 +75,13 @@ describe('Demo vault web addresses', () => {
         });
         // The check command awaits every request, so its rows are published when it returns.
         await plugin.runCheck({ kind: 'folder', path: 'Materials/08 Web addresses' });
-        return (plugin.linkEngine?.getProblems(notePath) ?? []).flatMap((problem) => problem.externalUrl ? [problem.externalUrl] : []).map(({ movedTo, severity, status, url }) => ({ movedTo, severity, status, url }));
+        return (plugin.linkEngine?.getProblems(notePath) ?? []).flatMap((problem) => problem.externalUrl ? [problem.externalUrl] : []).map(({ movedTo, status, url }) => ({ movedTo, status, url }));
       },
       input: { notePath: NOTE_PATH }
     });
     const byUrl = new Map(rows.map((row) => [row.url, row]));
     const description = JSON.stringify(rows);
-    expect(byUrl.get(GONE_URL), description).toMatchObject({ severity: 'error', status: 'gone' });
+    expect(byUrl.get(GONE_URL), description).toMatchObject({ status: 'gone' });
     expect(byUrl.get(MOVED_URL), description).toMatchObject({ movedTo: MOVED_TO_URL, status: 'moved' });
     expect(byUrl.get(UNREACHABLE_URL), description).toMatchObject({ status: 'unreachable' });
     expect(byUrl.has('https://obsidian.md/'), description).toBe(false);

@@ -8,25 +8,32 @@ import {
 import { PluginSettingsTabBase } from '@mnaoumov/obsidian-lib/plugin/plugin-settings-tab';
 
 import type { PluginSettings } from './plugin-settings.ts';
+import type { ProblemCheck } from './problem-severity.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
 
 import {
   CheckMode,
-  togglePlatform,
-  UrlProblemSeverity
+  togglePlatform
 } from './plugin-settings.ts';
+import {
+  DEFAULT_CHECK_SEVERITIES,
+  getCheckSeverity,
+  isProblemSeverity,
+  PROBLEM_CHECK_LABELS,
+  PROBLEM_CHECKS,
+  PROBLEM_SEVERITIES,
+  PROBLEM_SEVERITY_LABELS,
+  ProblemSeverity
+} from './problem-severity.ts';
 import {
   REPORTABLE_URL_STATUSES,
   URL_STATUS_LABELS
 } from './url-checker.ts';
 
-const SEVERITY_LABELS: Readonly<Record<UrlProblemSeverity, string>> = {
-  [UrlProblemSeverity.Error]: 'Error',
-  [UrlProblemSeverity.Off]: 'Do not report',
-  [UrlProblemSeverity.Warning]: 'Warning'
-};
-
-const SEVERITY_BY_VALUE: ReadonlyMap<string, UrlProblemSeverity> = new Map(Object.values(UrlProblemSeverity).map((severity) => [severity, severity]));
+/**
+The dropdown options, highest level first.
+*/
+const SEVERITY_OPTIONS: Readonly<Record<string, string>> = Object.fromEntries(PROBLEM_SEVERITIES.map((severity) => [severity, PROBLEM_SEVERITY_LABELS[severity]]));
 
 const URL_STATUS_DESCRIPTIONS: Readonly<Record<ReportableUrlStatus, string>> = {
   'gone': 'The site says the page does not exist (HTTP 404 or 410).',
@@ -245,6 +252,23 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           });
         }
       }),
+      ...PROBLEM_CHECKS.map((check) =>
+        this.settingEx({
+          desc: `Default: ${PROBLEM_SEVERITY_LABELS[DEFAULT_CHECK_SEVERITIES[check]]}. Error and Warning are problems to fix, Info is a fact worth knowing, Suggestion is an improvement you may take, and Off stops the check.`,
+          name: `Severity: ${PROBLEM_CHECK_LABELS[check]}`,
+          render: (setting) => {
+            setting.addDropdown((dropdown) => {
+              dropdown.addOptions(SEVERITY_OPTIONS);
+              this.bind({
+                componentToPluginSettingsValueConverter: (severity: string) => setCheckSeverity(this.pluginSettingsComponent.settings.checkSeverities, check, parseSeverity(severity)),
+                pluginSettingsToComponentValueConverter: (severities) => getCheckSeverity(check, { checkSeverities: severities, externalUrlSeverities: this.pluginSettingsComponent.settings.externalUrlSeverities }),
+                propertyName: 'checkSeverities',
+                valueComponent: dropdown
+              });
+            });
+          }
+        })
+      ),
       this.settingEx({
         desc: 'When a check command runs, also ask each website linked from the checked notes whether the page still opens. This sends a request to every site the notes link, which uses data and tells each site which of its pages the notes hold. Nothing is sent until a check command runs.',
         name: 'Check web addresses',
@@ -260,7 +284,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           name: `Web addresses: ${URL_STATUS_LABELS[status]}`,
           render: (setting) => {
             setting.addDropdown((dropdown) => {
-              dropdown.addOptions(SEVERITY_LABELS);
+              dropdown.addOptions(SEVERITY_OPTIONS);
               this.bind({
                 componentToPluginSettingsValueConverter: (severity: string) => ({ ...this.pluginSettingsComponent.settings.externalUrlSeverities, [status]: parseSeverity(severity) }),
                 pluginSettingsToComponentValueConverter: (severities) => severities[status],
@@ -315,6 +339,25 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
   }
 }
 
-function parseSeverity(value: string): UrlProblemSeverity {
-  return SEVERITY_BY_VALUE.get(value) ?? UrlProblemSeverity.Off;
+/**
+The saved levels after one check is set: a check set back to its default is dropped, so a later change of the
+default reaches it.
+*/
+export function setCheckSeverity(
+  severities: Readonly<Partial<Record<ProblemCheck, ProblemSeverity>>>,
+  check: ProblemCheck,
+  severity: ProblemSeverity
+): Partial<Record<ProblemCheck, ProblemSeverity>> {
+  const next = { ...severities };
+  if (severity === DEFAULT_CHECK_SEVERITIES[check]) {
+    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete -- The key is one of the listed checks.
+    delete next[check];
+  } else {
+    next[check] = severity;
+  }
+  return next;
+}
+
+function parseSeverity(value: string): ProblemSeverity {
+  return isProblemSeverity(value) ? value : ProblemSeverity.Off;
 }

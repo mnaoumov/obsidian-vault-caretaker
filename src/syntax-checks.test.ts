@@ -5,10 +5,15 @@ import {
   it
 } from 'vitest';
 
+import type { SyntaxIssue } from './syntax-checks.ts';
+
+import {
+  DEFAULT_CHECK_SEVERITIES,
+  ProblemSeverity
+} from './problem-severity.ts';
 import {
   applySyntaxFix,
-  findSyntaxIssues,
-  isWarningSyntaxIssue
+  findSyntaxIssues
 } from './syntax-checks.ts';
 
 function applyFix(content: string): string {
@@ -21,6 +26,10 @@ function applyFix(content: string): string {
 
 function codes(content: string): string[] {
   return findSyntaxIssues(content).map((issue) => issue.code);
+}
+
+function isWarningSyntaxIssue(issue: SyntaxIssue): boolean {
+  return DEFAULT_CHECK_SEVERITIES[issue.code] === ProblemSeverity.Warning;
 }
 
 describe('unquoted frontmatter links', () => {

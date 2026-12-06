@@ -1,7 +1,6 @@
 import type { StateField } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { ReadonlyPluginSettings } from '@mnaoumov/obsidian-lib/components/plugin-settings-component';
-import type { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import type { MarkdownFileInfo } from 'obsidian';
 
 import { OpenBugReportCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-bug-report-command-handler';
@@ -12,6 +11,7 @@ import { BulkOperationCommitComponent } from '@mnaoumov/obsidian-lib/components/
 import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/plugin-settings-tab-component';
 import { PluginDataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
+import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import {
   getCurrentPathCompatibilityPlatform,
   PATH_COMPATIBILITY_PLATFORMS,
@@ -82,6 +82,11 @@ import { groupProblems } from './problem-filter.ts';
 import { ProblemFixes } from './problem-fixes.ts';
 import { writeProblemReport } from './problem-report.ts';
 import {
+  getProblemSeverity,
+  isCheckEnabled,
+  ProblemSeverity
+} from './problem-severity.ts';
+import {
   PROBLEMS_VIEW_TYPE,
   ProblemsView
 } from './problems-view.ts';
@@ -98,7 +103,9 @@ interface AppliedSettings {
   readonly attachmentRules: readonly unknown[];
   readonly checkMode: CheckMode;
   readonly externalUrlRules: readonly unknown[];
+  readonly htmlRules: readonly unknown[];
   readonly pathRules: readonly (boolean | number | string)[];
+  readonly severityRules: string;
 }
 
 /**
@@ -160,7 +167,8 @@ export class Plugin extends PluginBase {
       scope: VAULT_SCOPE
     };
     try {
-      await writeProblemReport({ app: this.app, createdAt: new Date(), problems: shown.problems, reportPath, scope: shown.scope });
+      const engine = this.linkEngine;
+      await writeProblemReport({ app: this.app, createdAt: new Date(), ...(engine && { getSeverity: (problem: LinkProblem): ProblemSeverity => engine.getSeverity(problem) }), problems: shown.problems, reportPath, scope: shown.scope });
       await this.app.workspace.openLinkText(reportPath, '', true);
     } catch (error) {
       this.showProblemError(error);
@@ -176,6 +184,13 @@ export class Plugin extends PluginBase {
     } catch (error) {
       this.showProblemError(error);
     }
+  }
+
+  /**
+  Which misplaced attachments are reported: none while that check is `Off`, so nothing is judged.
+  */
+  public getExternalAttachmentLinkMode(): ExternalAttachmentLinkMode {
+    return isCheckEnabled('misplaced-attachment', this.pluginSettings) ? this.pluginSettings.externalAttachmentLinkMode : ExternalAttachmentLinkMode.Ignore;
   }
 
   /**
@@ -212,6 +227,13 @@ export class Plugin extends PluginBase {
 
   public getProblems(): readonly import('./link-model.ts').LinkProblem[] {
     return this.linkEngine?.getAllProblems() ?? [];
+  }
+
+  /**
+  The level a problem is reported at under the current settings.
+  */
+  public getProblemSeverity(problem: LinkProblem): ProblemSeverity {
+    return getProblemSeverity(problem, this.pluginSettings);
   }
 
   /**
@@ -269,6 +291,7 @@ export class Plugin extends PluginBase {
     const isContinuous = (): boolean => this.pluginSettings.checkMode === CheckMode.Continuous;
     this.linkEngine = new LinkEngine({
       app: this.app,
+      getSeverity: (problem): ProblemSeverity => this.getProblemSeverity(problem),
       isContinuous,
       notify: (problems): void => {
         this.pluginNoticeComponent.showNotice(`${String(problems.length)} link(s) just broke: ${problems.map((problem) => problem.row.link).join(', ')}`);
@@ -285,7 +308,7 @@ export class Plugin extends PluginBase {
       new MisplacedAttachmentComponent({
         app: this.app,
         engine: this.linkEngine,
-        getMode: (): ExternalAttachmentLinkMode => this.pluginSettings.externalAttachmentLinkMode,
+        getMode: (): ExternalAttachmentLinkMode => this.getExternalAttachmentLinkMode(),
         getTreatAsAttachmentExtensions: (): readonly string[] => this.pluginSettings.treatAsAttachmentExtensions,
         isSharedAttachmentPath: (path): boolean => this.sharedPathRuleCache.getExclusion(this.pluginSettings.sharedAttachmentPaths)(path, false)
       })
@@ -294,6 +317,7 @@ export class Plugin extends PluginBase {
       new HtmlCheckComponent({
         app: this.app,
         engine: this.linkEngine,
+        isEnabled: (): boolean => isCheckEnabled('html', this.pluginSettings),
         onStatusChanged: (): void => {
           this.renderProblemsViews();
         }
@@ -361,6 +385,7 @@ export class Plugin extends PluginBase {
     const diagnostics = new EditorProblems({
       getPath: (state): null | string => state.field(castTo<StateField<MarkdownFileInfo>>(editorInfoField), false)?.file?.path ?? null,
       getProblems: (path): readonly LinkProblem[] => engine.getProblems(path),
+      getSeverity: (problem): ProblemSeverity => engine.getSeverity(problem),
       showFixes: (problem, view): void => {
         this.showEditorFixes(problem, view);
       },
@@ -461,6 +486,12 @@ export class Plugin extends PluginBase {
       }
       if (!isDeepEqual(applied.externalUrlRules, previous.externalUrlRules)) {
         checks.externalUrlCheckComponent.refreshAll();
+      }
+      if (!isDeepEqual(applied.htmlRules, previous.htmlRules)) {
+        checks.htmlCheckComponent.refreshAll();
+      }
+      if (applied.severityRules !== previous.severityRules) {
+        this.linkEngine?.refreshSeverities();
       }
       this.renderProblemsViews();
     };
@@ -586,9 +617,11 @@ Copies the settings that a running check has to be told about.
 */
 function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): AppliedSettings {
   return {
-    attachmentRules: [settings.externalAttachmentLinkMode, [...settings.sharedAttachmentPaths], [...settings.treatAsAttachmentExtensions]],
+    attachmentRules: [settings.externalAttachmentLinkMode, isCheckEnabled('misplaced-attachment', settings), [...settings.sharedAttachmentPaths], [...settings.treatAsAttachmentExtensions]],
     checkMode: settings.checkMode,
     externalUrlRules: [settings.isExternalUrlCheckEnabled, [...settings.externalUrlIgnorePatterns], { ...settings.externalUrlSeverities }],
-    pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms]
+    htmlRules: [isCheckEnabled('html', settings)],
+    pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms],
+    severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities])
   };
 }

@@ -18,8 +18,12 @@ import type {
   LinkProblem,
   LinkRow
 } from './link-model.ts';
+import type { ProblemSeverity } from './problem-severity.ts';
 
-import { isWarningProblem } from './problem-filter.ts';
+import {
+  DEFAULT_SEVERITY_SETTINGS,
+  getProblemSeverity
+} from './problem-severity.ts';
 
 export interface RangedLinkProblem extends LinkProblem {
   readonly row: RangedLinkRow;
@@ -28,6 +32,12 @@ export interface RangedLinkProblem extends LinkProblem {
 interface EditorProblemsConstructorParams {
   readonly getPath: (state: EditorState) => null | string;
   readonly getProblems: (path: string) => readonly LinkProblem[];
+  /**
+  The level a problem is reported at, which picks the underline's style.
+
+  @default Each check's default level.
+  */
+  readonly getSeverity?: (problem: LinkProblem) => ProblemSeverity;
   readonly showFixes: (problem: RangedLinkProblem, view: EditorView) => void;
   readonly subscribe: (refresh: (path?: string) => void) => () => void;
 }
@@ -46,6 +56,7 @@ export class EditorProblems {
   private readonly projection;
 
   public constructor(params: EditorProblemsConstructorParams) {
+    const getSeverity = params.getSeverity ?? ((problem: LinkProblem): ProblemSeverity => getProblemSeverity(problem, DEFAULT_SEVERITY_SETTINGS));
     this.projection = ViewPlugin.define((view) => {
       let isAlive = true;
       const projection = {
@@ -75,7 +86,7 @@ export class EditorProblems {
             return problem.row.sourcePath === projection.path && position !== null && position.start.offset >= 0 && position.end.offset > position.start.offset && position.end.offset <= view.state.doc.length;
           })
           : [];
-        projection.decorations = Decoration.set(projection.problems.map((problem) => Decoration.mark({ class: isWarningProblem(problem) ? 'vault-caretaker-underline is-warning' : 'vault-caretaker-underline' }).range(problem.row.position.start.offset, problem.row.position.end.offset)), true);
+        projection.decorations = Decoration.set(projection.problems.map((problem) => Decoration.mark({ class: getUnderlineClass(getSeverity(problem)) }).range(problem.row.position.start.offset, problem.row.position.end.offset)), true);
       }
       const unsubscribe = params.subscribe((path) => {
         if (path !== undefined && path !== params.getPath(view.state)) {
@@ -134,4 +145,12 @@ export class EditorProblems {
   private findProblem(view: EditorView, offset: number): null | RangedLinkProblem {
     return view.plugin(this.projection)?.problems.find((problem) => problem.row.position.start.offset <= offset && offset < problem.row.position.end.offset) ?? null;
   }
+}
+
+/**
+The underline's classes: an error and a warning are wavy, a fact is dotted, and a suggestion is a faint dotted line under
+its start, as VS Code shows a hint.
+*/
+export function getUnderlineClass(severity: ProblemSeverity): string {
+  return `vault-caretaker-underline is-${severity.toLowerCase()}`;
 }

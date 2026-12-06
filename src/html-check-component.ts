@@ -37,6 +37,13 @@ Lifecycle dependencies for HTML checks.
 export interface HtmlCheckComponentConstructorParams {
   readonly app: App;
   readonly engine: LinkEngine;
+  /**
+  Whether the HTML check is on; while it is off, no note is asked about and nothing is listed. Read at every scan and
+  change.
+
+  @default `() => true`
+  */
+  readonly isEnabled?: () => boolean;
   readonly onStatusChanged: () => void;
 }
 
@@ -53,6 +60,9 @@ export class HtmlCheckComponent extends ComponentEx {
   A sentence for the Problems view while HTML is not fully checked, or `null` once it is.
   */
   public get statusMessage(): null | string {
+    if (!this.isEnabled()) {
+      return null;
+    }
     if (!this.api) {
       return 'HTML is not checked: it needs the Advanced Metadata Cache plugin, 2.5.0 or later, with its HTML module turned on.';
     }
@@ -70,6 +80,7 @@ export class HtmlCheckComponent extends ComponentEx {
   private readonly app: App;
   private readonly changedDuringScan = new Set<string>();
   private readonly engine: LinkEngine;
+  private readonly isEnabled: () => boolean;
   private isScanning = false;
   private readonly onStatusChanged: () => void;
   private readonly uncheckedPaths = new Set<string>();
@@ -78,6 +89,7 @@ export class HtmlCheckComponent extends ComponentEx {
     super();
     this.app = params.app;
     this.engine = params.engine;
+    this.isEnabled = params.isEnabled ?? ((): boolean => true);
     this.onStatusChanged = params.onStatusChanged;
   }
 
@@ -85,6 +97,9 @@ export class HtmlCheckComponent extends ComponentEx {
   Checks one note now, whatever the check mode; without the provider there is nothing to ask, and the status says so.
   */
   public async check(path: string): Promise<void> {
+    if (!this.isEnabled()) {
+      return;
+    }
     const signal = this.abortController.signal;
     const diagnostics = await this.api?.getHtmlDiagnosticsSafe(path);
     if (diagnostics !== undefined && !signal.aborted) {
@@ -111,7 +126,7 @@ export class HtmlCheckComponent extends ComponentEx {
       if (this.isScanning) {
         this.changedDuringScan.add(file.path);
       }
-      if (!this.engine.isWatched(file.path)) {
+      if (!this.isEnabled() || !this.engine.isWatched(file.path)) {
         return;
       }
       invokeAsyncSafely(() => this.refresh(file.path, this.abortController.signal));
@@ -130,7 +145,7 @@ export class HtmlCheckComponent extends ComponentEx {
   }
 
   /**
-  Starts over under the current check mode.
+  Starts over under the current check mode and level.
   */
   public refreshAll(): void {
     this.connect(this.api);
@@ -143,7 +158,7 @@ export class HtmlCheckComponent extends ComponentEx {
     this.api = api;
     this.uncheckedPaths.clear();
     this.changedDuringScan.clear();
-    const shouldScan = api !== null && this.engine.isContinuous();
+    const shouldScan = api !== null && this.isEnabled() && this.engine.isContinuous();
     this.isScanning = shouldScan;
     this.engine.clearHtmlDiagnostics();
     this.onStatusChanged();

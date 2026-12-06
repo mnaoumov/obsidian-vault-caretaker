@@ -8,9 +8,13 @@ import type { LinkProblem } from './link-model.ts';
 
 import {
   groupProblems,
-  isIgnoredPath,
-  isWarningProblem
+  isIgnoredPath
 } from './problem-filter.ts';
+import {
+  DEFAULT_SEVERITY_SETTINGS,
+  getProblemSeverity,
+  ProblemSeverity
+} from './problem-severity.ts';
 
 function problem(path: string, offset: null | number, kind: LinkProblem['row']['kind'] = 'link'): LinkProblem {
   return { cause: null, message: 'Missing', row: { id: path, key: null, kind, link: 'Missing', position: offset === null ? null : { end: { col: offset, line: 0, offset }, start: { col: offset, line: 0, offset } }, sourcePath: path, target: null, targetPath: null }, status: 'standing' };
@@ -22,9 +26,9 @@ describe('Problems filters', () => {
     function syntax(code: 'duplicate-frontmatter-key' | 'duplicate-reference-definition'): LinkProblem {
       return { ...problem('a.md', 0, 'syntax'), syntax: { code, fix: null, message: code, position } };
     }
-    expect(isWarningProblem(syntax('duplicate-reference-definition'))).toBe(true);
-    expect(isWarningProblem(syntax('duplicate-frontmatter-key'))).toBe(false);
-    expect(isWarningProblem(problem('a.md', 0))).toBe(false);
+    expect(getProblemSeverity(syntax('duplicate-reference-definition'), DEFAULT_SEVERITY_SETTINGS) === ProblemSeverity.Warning).toBe(true);
+    expect(getProblemSeverity(syntax('duplicate-frontmatter-key'), DEFAULT_SEVERITY_SETTINGS) === ProblemSeverity.Warning).toBe(false);
+    expect(getProblemSeverity(problem('a.md', 0), DEFAULT_SEVERITY_SETTINGS) === ProblemSeverity.Warning).toBe(false);
   });
 
   it('matches literal names and folders without treating regex syntax as a glob', () => {

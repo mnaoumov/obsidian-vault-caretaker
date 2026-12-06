@@ -36,12 +36,13 @@ import type {
 import { AutoRepairComponent } from './auto-repair-component.ts';
 import { ExternalUrlCheckComponent } from './external-url-check-component.ts';
 import { LinkEngine } from './link-engine.ts';
-import { UrlProblemSeverity } from './plugin-settings.ts';
-import {
-  isWarningProblem,
-  PROBLEM_KIND_LABELS
-} from './problem-filter.ts';
+import { PROBLEM_KIND_LABELS } from './problem-filter.ts';
 import { ProblemFixes } from './problem-fixes.ts';
+import {
+  DEFAULT_SEVERITY_SETTINGS,
+  getProblemSeverity,
+  ProblemSeverity
+} from './problem-severity.ts';
 import { UrlUnreachableError } from './url-checker.ts';
 
 const transports = vi.hoisted(() => ({ desktop: vi.fn(), requestUrl: vi.fn() }));
@@ -102,22 +103,23 @@ async function fixture(): Promise<Fixture> {
   const file = await app.vault.create('Note.md', NOTE);
   vi.spyOn(app.metadataCache, 'getFileCache').mockReturnValue({} satisfies CachedMetadata);
   app.metadataCache.getBacklinksForFile = (): CustomArrayDict<Reference> => castTo({ keys: () => [] });
-  const engine = new LinkEngine({ app, notify: vi.fn() });
-  engine.initialize();
   const requests: HttpProbeRequest[] = [];
   const hooks: Fixture['hooks'] = { onRequest: vi.fn<() => void>() };
   const settings: Fixture['settings'] = {
     isEnabled: true,
     options: { cacheDurationInMilliseconds: 60_000, ignorePatterns: [], timeoutInMilliseconds: 1000 },
     severities: {
-      'gone': UrlProblemSeverity.Error,
-      'moved': UrlProblemSeverity.Warning,
-      'needs-login': UrlProblemSeverity.Warning,
-      'not-checked': UrlProblemSeverity.Off,
-      'site-error': UrlProblemSeverity.Warning,
-      'unreachable': UrlProblemSeverity.Warning
+      'gone': ProblemSeverity.Error,
+      'moved': ProblemSeverity.Warning,
+      'needs-login': ProblemSeverity.Warning,
+      'not-checked': ProblemSeverity.Off,
+      'site-error': ProblemSeverity.Warning,
+      'unreachable': ProblemSeverity.Warning
     }
   };
+  // The engine reads the same levels as the component, as the plugin wires them.
+  const engine = new LinkEngine({ app, getSeverity: (problem): ProblemSeverity => getProblemSeverity(problem, { checkSeverities: {}, externalUrlSeverities: settings.severities }), notify: vi.fn() });
+  engine.initialize();
   const notices: PluginNoticeComponentShowNoticeAfterDelayParams[] = [];
   const noticeContents: string[] = [];
   const component = new ExternalUrlCheckComponent({
@@ -169,16 +171,16 @@ describe('ExternalUrlCheckComponent', () => {
   it('lists every address that does not open, with its class and severity, and skips a local one', async () => {
     const { abortController, component, engine, file, noticeContents } = await fixture();
     expect(await component.checkNotes([file], abortController.signal)).toBe(true);
-    expect(findings(engine).map((finding) => [finding?.status, finding?.severity, finding?.url])).toEqual([
-      ['gone', 'error', 'https://example.com/gone'],
-      ['moved', 'warning', 'https://example.com/old'],
-      ['needs-login', 'warning', 'https://example.com/private'],
-      ['unreachable', 'warning', 'https://offline.example/']
+    expect(findings(engine).map((finding) => [finding?.status, finding?.url])).toEqual([
+      ['gone', 'https://example.com/gone'],
+      ['moved', 'https://example.com/old'],
+      ['needs-login', 'https://example.com/private'],
+      ['unreachable', 'https://offline.example/']
     ]);
     const problems = engine.getProblems('Note.md');
     expect(problems.map((problem) => problem.row.kind)).toEqual(['external-url', 'external-url', 'external-url', 'external-url']);
     expect(problems[0]?.row.position?.start).toEqual({ col: 5, line: 0, offset: 5 });
-    expect(problems.map((problem) => isWarningProblem(problem))).toEqual([false, true, true, true]);
+    expect(problems.map((problem) => (getProblemSeverity(problem, DEFAULT_SEVERITY_SETTINGS) === ProblemSeverity.Warning))).toEqual([false, true, true, true]);
     expect(problems[2]?.message).toContain('signed in');
     expect(problems[3]?.message).toBe('Unreachable: https://offline.example/. The host name does not exist. It may need a VPN, a proxy or a network this device is not on');
     expect(problems[1]?.message).toBe('Moved: https://example.com/old. Redirects permanently to https://example.com/new');
@@ -189,7 +191,7 @@ describe('ExternalUrlCheckComponent', () => {
 
   it('reports a skipped address when its severity is on, and drops a class set to Off', async () => {
     const { abortController, component, engine, file, settings } = await fixture();
-    settings.severities = { ...settings.severities, 'gone': UrlProblemSeverity.Off, 'not-checked': UrlProblemSeverity.Warning };
+    settings.severities = { ...settings.severities, 'gone': ProblemSeverity.Off, 'not-checked': ProblemSeverity.Warning };
     await component.checkNotes([file], abortController.signal);
     expect(findings(engine).map((finding) => finding?.status)).toEqual(['moved', 'needs-login', 'unreachable', 'not-checked']);
   });
@@ -210,7 +212,7 @@ describe('ExternalUrlCheckComponent', () => {
     const { abortController, component, engine, file, settings } = await fixture();
     await component.checkNotes([file], abortController.signal);
     settings.options = { ...settings.options, ignorePatterns: ['offline.example'] };
-    settings.severities = { ...settings.severities, 'needs-login': UrlProblemSeverity.Off };
+    settings.severities = { ...settings.severities, 'needs-login': ProblemSeverity.Off };
     component.refreshAll();
     await vi.waitFor(() => {
       expect(findings(engine).map((finding) => finding?.status)).toEqual(['gone', 'moved']);
@@ -263,7 +265,7 @@ describe('ExternalUrlCheckComponent', () => {
         const component = new ExternalUrlCheckComponent({
           app,
           engine,
-          getSettings: (): ExternalUrlCheckSettings => ({ isEnabled: true, options: { cacheDurationInMilliseconds: 0, ignorePatterns: [], timeoutInMilliseconds: 1000 }, severities: { 'gone': UrlProblemSeverity.Error, 'moved': UrlProblemSeverity.Off, 'needs-login': UrlProblemSeverity.Off, 'not-checked': UrlProblemSeverity.Off, 'site-error': UrlProblemSeverity.Off, 'unreachable': UrlProblemSeverity.Off } }),
+          getSettings: (): ExternalUrlCheckSettings => ({ isEnabled: true, options: { cacheDurationInMilliseconds: 0, ignorePatterns: [], timeoutInMilliseconds: 1000 }, severities: { 'gone': ProblemSeverity.Error, 'moved': ProblemSeverity.Off, 'needs-login': ProblemSeverity.Off, 'not-checked': ProblemSeverity.Off, 'site-error': ProblemSeverity.Off, 'unreachable': ProblemSeverity.Off } }),
           pluginNoticeComponent: castTo({ showNoticeAfterDelay: (): unknown => ({ dispose: vi.fn(), setContent: vi.fn() }) }),
           userAgent: 'test-agent'
         });

@@ -5,9 +5,14 @@ import {
   PathCompatibilityPlatform
 } from '@mnaoumov/obsidian-lib/path-compatibility';
 
+import type {
+  ProblemCheck,
+  ProblemSeverity
+} from './problem-severity.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
 
 import { FOLDER_NOTE_FILE_NAMES } from './missing-targets.ts';
+import { DEFAULT_EXTERNAL_URL_SEVERITIES } from './problem-severity.ts';
 
 const DEFAULT_EXTERNAL_URL_CACHE_HOURS = 24;
 const DEFAULT_EXTERNAL_URL_TIMEOUT_IN_SECONDS = 10;
@@ -27,15 +32,6 @@ export enum CheckMode {
 }
 
 /**
-How a web address with a given status is reported.
-*/
-export enum UrlProblemSeverity {
-  Error = 'Error',
-  Off = 'Off',
-  Warning = 'Warning'
-}
-
-/**
 The plugin's settings, saved in its data file under these names.
 */
 export class PluginSettings {
@@ -43,6 +39,11 @@ export class PluginSettings {
   When the vault is checked.
   */
   public checkMode = CheckMode.Continuous;
+  /**
+  The level each check reports at, where the user chose one other than its default. `Off` stops a check reporting, and
+  where that saves work, stops it running.
+  */
+  public checkSeverities: Partial<Record<ProblemCheck, ProblemSeverity>> = {};
   /**
   Which references to an attachment outside the referencing note's attachment folder are reported.
   */
@@ -59,14 +60,7 @@ export class PluginSettings {
   How each status of a web address is reported. Only an address the site says is gone is an error by default; the
   others say why the check could not tell.
   */
-  public externalUrlSeverities: Record<ReportableUrlStatus, UrlProblemSeverity> = {
-    'gone': UrlProblemSeverity.Error,
-    'moved': UrlProblemSeverity.Warning,
-    'needs-login': UrlProblemSeverity.Warning,
-    'not-checked': UrlProblemSeverity.Off,
-    'site-error': UrlProblemSeverity.Warning,
-    'unreachable': UrlProblemSeverity.Warning
-  };
+  public externalUrlSeverities: Record<ReportableUrlStatus, ProblemSeverity> = { ...DEFAULT_EXTERNAL_URL_SEVERITIES };
 
   /**
   How many seconds a site has to answer before its address is reported as unreachable.
