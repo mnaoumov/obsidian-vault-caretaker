@@ -41,7 +41,7 @@ A copy of the vault ships with every release. You can access it via any of the f
 2. **Automatic repairs.** A heading or block id edited in place, or a heading or block cut from one note and pasted into another, takes its links with it. Each repair shows a notice with a one-step **Undo**. See [Automatic repairs](<./demo-vault/02 Automatic repairs.md>).
 3. **Problems view.** One live list of every problem in the vault, grouped by note, with quick fixes. See [Problems](<./demo-vault/03 Problems.md>).
 4. **Editor problems.** The same problems underlined where they are, with the same quick fixes on hover and at the cursor.
-5. **Syntax checks.** Frontmatter that does not parse, repeats a key, swallowed its properties or holds a bare wikilink, an unclosed link destination, code span, code block or `%%` comment, and a repeated reference definition. See [Syntax checks](<./demo-vault/04 Syntax checks.md>).
+5. **Syntax checks.** Frontmatter that does not parse, parses with a warning (such as a value opening with `!`, read as a tag), repeats a key, swallowed its properties or holds a bare wikilink, an unclosed link destination, code span, code block or `%%` comment, and a repeated reference definition. See [Syntax checks](<./demo-vault/04 Syntax checks.md>).
 6. **HTML problems.** Tags that Obsidian's sanitizer changes or removes, with `Advanced Metadata Cache` installed. See [HTML problems](<./demo-vault/05 HTML problems.md>).
 7. **Path and attachment checks.** A file or folder name that a platform the vault syncs to cannot store, and a link to an attachment kept outside the note's attachment folder. See [Path and attachment checks](<./demo-vault/06 Path and attachment checks.md>).
 8. **Check modes.** Check continuously, or only when you ask: one file, one folder or the entire vault, with a report note to export. See [Check modes](<./demo-vault/07 Check modes.md>).
@@ -91,7 +91,7 @@ Unresolved links with a known source range have a wavy underline in the editor. 
 Some mistakes change what a note means without any visible error, so they are reported as problems too:
 
 1. A quoted frontmatter value whose closing quote is missing, so it swallows the property lines after it and Obsidian drops the note's properties. Its quick fix closes the quote at the end of the line.
-2. Frontmatter that does not parse as YAML, reported at the line of the error.
+2. Frontmatter that does not parse as YAML, reported at the line of the error. When the value opens with a character YAML reserves (`@`, `%` or a backtick), its quick fix wraps the value in double quotes.
 3. A link destination with no closing `)`, which shows as plain text.
 4. A code span with no closing backticks in its paragraph.
 5. A `%%` comment opener with no closer, which hides the rest of the note.
@@ -99,6 +99,7 @@ Some mistakes change what a note means without any visible error, so they are re
 7. A frontmatter key that appears twice, reported at its second occurrence. Obsidian then rejects the whole frontmatter, so none of the note's properties apply.
 8. A reference definition (`[label]: destination`) whose label an earlier definition already uses, compared without case. Obsidian uses the first one and ignores this one, so it is reported as a warning.
 9. A frontmatter value or list item written as a bare wikilink, such as `related: [[Note]]`. YAML reads it as a list inside a list, so Obsidian does not take it as a link. Its quick fix wraps the link in double quotes.
+10. Frontmatter that parses with a YAML warning, which Obsidian only prints to its developer console. The common one is an unquoted value that opens with `!`, such as `title: !2021-02-05 Note`: YAML reads `!2021-02-05` as a tag and drops it, so the title becomes `Note`. It is reported as a warning, and its quick fix wraps the tag and the value in double quotes.
 
 They appear in the Problems view under the **syntax** kind and as editor underlines. Fenced code blocks and code spans are skipped.
 
