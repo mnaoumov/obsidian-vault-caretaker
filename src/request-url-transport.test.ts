@@ -10,6 +10,7 @@ import {
 } from 'vitest';
 
 import { createRequestUrlTransport } from './request-url-transport.ts';
+import { UrlTimeoutError } from './url-checker.ts';
 
 const state = vi.hoisted(() => ({ handler: (_parameter: RequestUrlParam): Promise<unknown> => Promise.resolve({}), params: [] as RequestUrlParam[] }));
 
@@ -52,7 +53,7 @@ describe('createRequestUrlTransport', () => {
         new Promise(() => {
           // Never answers.
         });
-      const result = expect(createRequestUrlTransport()(REQUEST)).rejects.toThrow('The site did not answer in time');
+      const result = expect(createRequestUrlTransport()(REQUEST)).rejects.toBeInstanceOf(UrlTimeoutError);
       await vi.advanceTimersByTimeAsync(1000);
       await result;
     } finally {

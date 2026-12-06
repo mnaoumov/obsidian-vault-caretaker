@@ -129,6 +129,13 @@ export class UrlUnreachableError extends Error {
   public override name = 'UrlUnreachableError';
 }
 
+/**
+The site did not answer within the timeout. A second request would only wait as long again.
+*/
+export class UrlTimeoutError extends UrlUnreachableError {
+  public override name = 'UrlTimeoutError';
+}
+
 const DEFAULT_HOST_GAP_IN_MILLISECONDS = 500;
 const DEFAULT_MAX_CONCURRENT_HOSTS = 4;
 const MAX_REDIRECTS = 10;
@@ -244,6 +251,25 @@ export class UrlChecker {
     return this.cache.get(url)?.result ?? null;
   }
 
+  /**
+  Many sites refuse or mishandle HEAD, so only a GET answer counts against an address. A HEAD that gets no answer at all
+  is asked again as GET too: Android's `requestUrl` fails a HEAD whose answer is an error status with an empty body
+  (`IOException Stream closed`), where GET gets the status. Only a timeout is not asked again.
+  */
+  private async askHeadThenGet(url: string, timeoutInMilliseconds: number): Promise<HttpProbeResponse> {
+    try {
+      const response = await this.transport({ method: 'HEAD', timeoutInMilliseconds, url, userAgent: this.userAgent });
+      if (response.status >= HTTP_FIRST_SUCCESS && response.status < HTTP_FIRST_CLIENT_ERROR) {
+        return response;
+      }
+    } catch (error) {
+      if (error instanceof UrlTimeoutError) {
+        throw error;
+      }
+    }
+    return await this.transport({ method: 'GET', timeoutInMilliseconds, url, userAgent: this.userAgent });
+  }
+
   private async probe(url: string, timeoutInMilliseconds: number): Promise<UrlCheckResult> {
     let current = url;
     let movedTo: null | string = null;
@@ -251,11 +277,7 @@ export class UrlChecker {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       let response: HttpProbeResponse;
       try {
-        response = await this.transport({ method: 'HEAD', timeoutInMilliseconds, url: current, userAgent: this.userAgent });
-        // Many sites refuse or mishandle HEAD; only a GET answer counts against an address.
-        if (response.status < HTTP_FIRST_SUCCESS || response.status >= HTTP_FIRST_CLIENT_ERROR) {
-          response = await this.transport({ method: 'GET', timeoutInMilliseconds, url: current, userAgent: this.userAgent });
-        }
+        response = await this.askHeadThenGet(current, timeoutInMilliseconds);
       } catch (error) {
         return { detail: error instanceof Error ? error.message : String(error), movedTo: null, status: 'unreachable' };
       }

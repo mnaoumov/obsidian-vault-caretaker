@@ -6,11 +6,15 @@ import type {
   HttpTransport
 } from './url-checker.ts';
 
-import { UrlUnreachableError } from './url-checker.ts';
+import {
+  UrlTimeoutError,
+  UrlUnreachableError
+} from './url-checker.ts';
 
 /**
-Sends requests through Obsidian's `requestUrl`, which works on every platform and is not limited by CORS. The platform
-follows redirects on its own, so a permanent move is seen only when it hands back the redirect itself.
+Sends requests through Obsidian's `requestUrl`, which works on every platform and is not limited by CORS. On Android it
+hands back a redirect with its `Location` header, as the desktop transport does (seen live on 2026-12-06), so the checker
+follows the chain itself. Were a platform to follow redirects on its own, a permanent move would be seen as `ok`.
 */
 export function createRequestUrlTransport(): HttpTransport {
   return sendRequest;
@@ -32,7 +36,7 @@ async function sendRequest(request: HttpProbeRequest): Promise<HttpProbeResponse
   let timer = 0;
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = window.setTimeout(() => {
-      reject(new UrlUnreachableError('The site did not answer in time'));
+      reject(new UrlTimeoutError('The site did not answer in time'));
     }, request.timeoutInMilliseconds);
   });
   try {

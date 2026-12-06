@@ -154,7 +154,7 @@ Quick fixes put the new address in place of a moved one, link the [Wayback Machi
 
 Answers are kept in memory for **Remember web address answers** hours (24 by default), so checking again soon sends no new requests. The **Web address timeout** (10 seconds by default) is how long a site has to answer. Requests to one site go one at a time with a short pause between them, and at most four sites are asked at once.
 
-On desktop, the check follows redirects itself, so it can tell a permanent move from a temporary one. On mobile, requests go through Obsidian's own `requestUrl`. When that follows a redirect by itself, the plugin sees only the final page, so the move is not reported.
+The check follows redirects itself, so it can tell a permanent move from a temporary one. On desktop it sends its requests with Node. On mobile they go through Obsidian's own `requestUrl`, which on Android hands back each redirect, so a move is reported there too. On iOS this has not been checked: if `requestUrl` follows a redirect by itself there, the check sees only the final page, and the move is not reported.
 
 ### Network use
 

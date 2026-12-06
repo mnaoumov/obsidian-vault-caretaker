@@ -9,7 +9,10 @@ import type {
   HttpTransport
 } from './url-checker.ts';
 
-import { UrlUnreachableError } from './url-checker.ts';
+import {
+  UrlTimeoutError,
+  UrlUnreachableError
+} from './url-checker.ts';
 
 /**
 What each Node network error code means, in words a user can act on.
@@ -59,7 +62,8 @@ function sendRequest(request: HttpProbeRequest): Promise<HttpProbeResponse> {
       clientRequest.destroy(Object.assign(new Error('Timed out'), { code: 'ETIMEDOUT' }));
     });
     clientRequest.on('error', (error: NodeJS.ErrnoException) => {
-      reject(new UrlUnreachableError(describeNetworkError(error)));
+      const ErrorClass = error.code === 'ETIMEDOUT' ? UrlTimeoutError : UrlUnreachableError;
+      reject(new ErrorClass(describeNetworkError(error)));
     });
     clientRequest.end();
   });
