@@ -92,6 +92,21 @@ Clippings: external-url=off
 4. A later line wins over an earlier one, and in one line a named check wins over `*`. In the example, a broken link in `Archive/Current` is an error, an HTML problem there is a warning, and everything else in `Archive` is info.
 5. A check set to **Off** still runs while an override turns it on for some paths.
 
+A note can set levels for its own problems with the `vault-caretaker-severity` property, as an `eslint-disable` comment does for one file. It wins over the settings and the override lines:
+
+```yaml
+---
+vault-caretaker-severity:
+  - broken-link=off
+  - "*=info"
+---
+```
+
+1. The value is a level alone (`off` covers every check in the note), entries in one text (`broken-link=off, html=info`), a list with one entry per item, which the Properties panel edits, or a mapping (`{ broken-link: off }`). Quote `*` in YAML.
+2. In the note, a named check wins over `*`.
+3. A value that does not parse is reported in the note as **Severity property that does not parse**, and the note then takes the levels from the settings.
+4. The HTML and misplaced-attachment checks do not run at all while they are **Off** in settings and no override line turns them on, so a note property cannot turn them on.
+
 ## Problems view
 
 Run `Vault Caretaker: Open problems` or select the checklist ribbon icon. The side panel lists unresolved links, syntax problems and HTML problems by note, with their location and the change that broke them when known. Click a problem to open its source, or choose **Quick fixes** to select a replacement, create a note or heading, restore a block id, or remove the link while keeping its caption. Related links to a renamed endpoint can be updated together. Every applied fix offers **Undo** and refuses to overwrite later edits.

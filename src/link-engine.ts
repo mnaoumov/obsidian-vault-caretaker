@@ -265,11 +265,16 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   /**
-  Publishes every listed path again, after the levels changed, so each view and editor shows the problems the new levels
+  Publishes listed paths again, after the levels changed, so each view and editor shows the problems the new levels
   report. Nothing is judged again.
+
+  @param paths - The paths whose levels changed, such as a note whose severity property changed; every path by default.
   */
-  public refreshSeverities(): void {
-    const sourcePaths = new Set(this.getStoredProblems().map((problem) => problem.row.sourcePath));
+  public refreshSeverities(paths?: readonly string[]): void {
+    const changedPaths = paths && new Set(paths);
+    const sourcePaths = new Set(
+      this.getStoredProblems().map((problem) => problem.row.sourcePath).filter((path) => !changedPaths || changedPaths.has(path))
+    );
     if (sourcePaths.size === 0) {
       return;
     }
