@@ -1,5 +1,44 @@
 # CHANGELOG
 
+## 2.0.0
+
+This release has 1 breaking change, 11 new features, 2 fixes and 9 documentation changes. 5 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### Breaking changes
+
+- rename to `Vault Caretaker`, with the new id `vault-caretaker`
+
+### New
+
+- reach parity with `Consistent Attachments and Links`
+- **checks:** report decomposed Unicode names and name collisions
+- **checks:** check on demand that web addresses in notes still open
+- **checks:** check on demand by file, folder or vault, and export problems
+- **auto-repair:** links follow a block id edited in place
+- **syntax:** report a bare wikilink in frontmatter, with a fix that quotes it
+- **syntax:** report a repeated frontmatter key and a repeated reference definition
+- **syntax:** report an unclosed code fence, with a fix that closes it
+- **problems:** fix all unambiguous problems at once, after a preview, with one Undo
+- **problems:** label links to missing files as near misses or planned notes, with a filter to hide planned notes
+- **fixes:** list the closest heading or block first for a broken fragment link
+
+### Fixed
+
+- **checks:** start the vault scans once the metadata cache is ready, on current dependencies
+- **docs:** skip the demo's localhost link in the link check
+
+### Documentation
+
+- **readme:** show the download count of the releases until the new id is listed
+- show the Obsidian downloads badge in the README
+- sign the license as Michael Naumov
+- **readme:** add the missing comma to the Debugging section
+- write bare command names as code
+- write command names as one code span
+- say the Open demo vault command is desktop-only
+- **readme:** refresh See also with eight similar plugins found on 2026-11-24
+- **readme:** add the minimum Obsidian version and CI badges
+
 ## 1.1.0
 
 This release has 2 new features, 2 fixes and 6 documentation changes. 8 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
