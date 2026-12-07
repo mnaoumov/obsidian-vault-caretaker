@@ -18,7 +18,23 @@ const DEMO_VAULT_TEST_FILES = 'src/**/*.demo-vault.integration.test.ts';
  * explicit operation (`npm run capture:screenshots`), and folding it into `test:integration` would rewrite the PNGs
  * on every run.
  */
-const DESKTOP_CAPTURE_TEST_FILES = 'src/**/*.desktop-capture.integration.test.ts';
+const DESKTOP_CAPTURE_TEST_FILES = 'src/screenshots.desktop-capture.integration.test.ts';
+
+/**
+ * The README's demo films, which write PNG frames into `demo-films/` for `encode-demo-films`
+ * (`npm run capture:films`).
+ *
+ * They share the `*.desktop-capture.` suffix with the desktop store shots, so each of the two desktop
+ * capture projects names its files: refreshing the screenshots must not re-record the film, and the other
+ * way round.
+ */
+const FILMS_CAPTURE_DESKTOP_TEST_FILES = 'src/captures/*.desktop-capture.integration.test.ts';
+
+/**
+ * A film waits for every state behind each of its frames, one after another, which far exceeds the
+ * desktop project's default test timeout.
+ */
+const FILM_TIMEOUT_IN_MILLISECONDS = 300_000;
 
 /**
  * The mobile counterpart, writing `images/screenshots/screenshot-mobile-*.png`, named `*.android-capture.` for the
@@ -99,6 +115,14 @@ export const config = defineObsidianPluginVitestConfig({
           ...context.desktop,
           include: [DESKTOP_CAPTURE_TEST_FILES],
           name: 'capture-screenshots:desktop'
+        }
+      },
+      {
+        test: {
+          ...context.desktop,
+          include: [FILMS_CAPTURE_DESKTOP_TEST_FILES],
+          name: 'capture-films:desktop',
+          testTimeout: FILM_TIMEOUT_IN_MILLISECONDS
         }
       },
       {
