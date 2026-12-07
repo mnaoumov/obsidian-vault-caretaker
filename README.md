@@ -55,11 +55,14 @@ The **Check mode** setting decides when the vault is checked:
 1. **Continuous** (the default) checks every change as you work, after one scan at startup.
 2. **On demand** checks nothing until you ask. After a check, only the listed problems are kept up to date, so a fixed one disappears and a big vault pays nothing in between. Automatic repairs and break notices are off in this mode.
 
+In continuous mode, each group of checks has its own **Run** setting, continuous or on demand: links, syntax, HTML, file and folder names, misplaced attachments, and community plugins. Set a costly group to on demand to keep the rest live. Misplaced attachments are judged from the links, so they run on demand while links do. A group whose checks are all set to **Off** cannot be changed.
+
 Each check runs every rule and opens the Problems view narrowed to what was checked. In continuous mode the same commands force a re-check.
 
 1. **The current file**: `Vault Caretaker: Check current file`, or **Check for problems** in the file and editor menus.
 2. **A folder with everything under it**: `Vault Caretaker: Check current folder`, `Vault Caretaker: Check folder...`, or **Check for problems** in the folder menu.
 3. **The entire vault**: `Vault Caretaker: Check entire vault`.
+4. **The entire vault, errors only**: `Vault Caretaker: Check entire vault for errors, stopping at the first`. It checks one note at a time, stops at the first problem whose level is **Error**, and opens it. Warnings and lower levels do not stop it, and web addresses are not checked.
 
 `Vault Caretaker: Export problems to a note`, and the **Export** button of the Problems view, write the shown problems to the **Report note**. Each section lists up to 1,000 problems and counts the rest. An export replaces an earlier report, never a note you wrote.
 

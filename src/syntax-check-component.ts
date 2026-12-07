@@ -56,7 +56,7 @@ export class SyntaxCheckComponent extends ComponentEx {
       if (this.isScanning) {
         this.changedDuringScan.add(file.path);
       }
-      if (!this.engine.isWatched(file.path)) {
+      if (!this.engine.isWatched(file.path, 'syntax')) {
         return;
       }
       this.engine.setSyntaxIssues(file.path, findSyntaxIssues(data));
@@ -70,7 +70,7 @@ export class SyntaxCheckComponent extends ComponentEx {
   Scans the whole vault in continuous mode, after startup or a mode change.
   */
   public refresh(): void {
-    if (this.engine.isContinuous()) {
+    if (this.engine.isContinuous('syntax')) {
       invokeAsyncSafely(() => this.scan());
     }
   }
@@ -97,7 +97,7 @@ export class SyntaxCheckComponent extends ComponentEx {
         continue;
       }
       const content = await this.app.vault.cachedRead(file);
-      if (!this.active || !this.engine.isContinuous()) {
+      if (!this.active || !this.engine.isContinuous('syntax')) {
         return;
       }
       // A change while the read was in flight has already published fresher issues.

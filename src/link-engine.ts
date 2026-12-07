@@ -22,6 +22,7 @@ import {
 } from 'obsidian';
 
 import type { HtmlDiagnostic } from './advanced-metadata-cache.ts';
+import type { CheckGroup } from './check-run-mode.ts';
 import type {
   ExternalUrlFinding,
   LinkChange,
@@ -34,6 +35,7 @@ import type {
 } from './link-model.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
 
+import { isFollowedBy } from './check-run-mode.ts';
 import {
   DEFAULT_SEVERITY_SETTINGS,
   getProblemSeverity,
@@ -66,11 +68,12 @@ export interface LinkEngineConstructorParams {
   */
   readonly getSeverity?: (problem: LinkProblem) => ProblemSeverity;
   /**
-  Whether every change is followed; `false` follows only the paths that already list a problem. Read at every change.
+  Whether every change is followed for a group of checks; `false` follows only the paths that already list a problem of
+  that group. Read at every change.
 
   @default `() => true`
   */
-  readonly isContinuous?: () => boolean;
+  readonly isContinuous?: (group: CheckGroup) => boolean;
   readonly notify: (problems: readonly LinkProblem[]) => void;
 }
 
@@ -103,7 +106,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   private readonly getSeverityCallback: (problem: LinkProblem) => ProblemSeverity;
   private readonly htmlProblems = new Map<string, readonly LinkProblem[]>();
   private initialized = false;
-  private readonly isContinuousCallback: () => boolean;
+  private readonly isContinuousCallback: (group: CheckGroup) => boolean;
   private readonly misplacedProblems = new Map<string, readonly LinkProblem[]>();
   private readonly names = new Map<string, Set<string>>();
   private readonly notify: (problems: readonly LinkProblem[]) => void;
@@ -236,7 +239,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
       return;
     }
     this.initialized = true;
-    if (!this.isContinuous()) {
+    if (!this.isContinuous('links')) {
       return;
     }
     const paths = this.app.vault.getMarkdownFiles().map((file) => file.path);
@@ -244,17 +247,18 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   /**
-  Whether every change is followed, rather than only the listed paths.
+  Whether every change is followed for a group of checks, rather than only the listed paths.
   */
-  public isContinuous(): boolean {
-    return this.isContinuousCallback();
+  public isContinuous(group: CheckGroup): boolean {
+    return this.isContinuousCallback(group);
   }
 
   /**
-  Whether a change of this path is followed: always in continuous mode, otherwise only while the path lists a problem.
+  Whether a change of this path is followed by a group of checks: always while the group runs continuously, otherwise
+  only while the path lists a problem of that group.
   */
-  public isWatched(path: string): boolean {
-    return this.isContinuous() || this.getProblems(path).length > 0;
+  public isWatched(path: string, group: CheckGroup): boolean {
+    return this.isContinuous(group) || this.getProblems(path).some((problem) => isFollowedBy(problem, group));
   }
 
   /**
@@ -486,7 +490,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     if (changes.length === 0) {
       return;
     }
-    const isContinuous = this.isContinuous();
+    const isContinuous = this.isContinuous('links');
     const affected = new Set<string>();
     for (const change of changes) {
       for (const path of [change.path, change.oldPath]) {
@@ -529,7 +533,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     }
     if (!isContinuous) {
       // A removed note is dropped even when it listed nothing, so its rows do not outlive it.
-      const followed = [...affected].filter((path) => this.isWatched(path) || !this.app.vault.getFileByPath(path));
+      const followed = [...affected].filter((path) => this.isWatched(path, 'links') || !this.app.vault.getFileByPath(path));
       if (followed.length > 0) {
         this.recompute(followed, null);
       }

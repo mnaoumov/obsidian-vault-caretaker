@@ -9,6 +9,7 @@ import {
 } from '@mnaoumov/obsidian-lib/path-compatibility';
 import { pathsValidator } from '@mnaoumov/obsidian-lib/path-settings';
 
+import { RUN_MODE_GROUPS } from './check-run-mode.ts';
 import { getForbiddenCharacterReplacementsValidationMessage } from './forbidden-character-replacements.ts';
 import {
   CheckMode,
@@ -38,6 +39,7 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
 
   protected override registerValidators(): void {
     this.registerValidator('checkMode', (value) => validate(Object.values(CheckMode).includes(value), 'Choose one of the listed modes.'));
+    this.registerValidator('checkRunModes', (value) => validate(Object.entries(value).every(([group, mode]) => RUN_MODE_GROUPS.some((known) => known === group) && Object.values(CheckMode).includes(mode)), 'Choose one of the listed modes for every group.'));
     this.registerValidator('externalAttachmentLinkMode', (value) => validate(Object.values(ExternalAttachmentLinkMode).includes(value), 'Choose one of the listed modes.'));
     this.registerValidator('externalUrlCacheHours', (value) => validate(Number.isSafeInteger(value) && value >= 0, 'Enter a whole number of hours, 0 to ask every time.'));
     this.registerValidator('checkSeverities', (value) => validate(Object.entries(value).every(([check, severity]) => PROBLEM_CHECKS.some((known) => known === check) && isProblemSeverity(severity)), 'Choose one of the listed severities for every check.'));

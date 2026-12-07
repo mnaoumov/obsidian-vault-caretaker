@@ -44,7 +44,7 @@ export class CommunityPluginComponent extends ComponentEx {
     this.app.workspace.onLayoutReady(() => {
       // The registry fires `changed` after each manifest load, enable, disable, install and uninstall.
       this.registerEvent(this.app.plugins.on('changed', () => {
-        if (this.engine.isWatched(getCommunityPluginsConfigPath(this.app))) {
+        if (this.engine.isWatched(getCommunityPluginsConfigPath(this.app), 'community-plugins')) {
           this.check();
         }
       }));
@@ -56,7 +56,7 @@ export class CommunityPluginComponent extends ComponentEx {
   Checks at once in continuous mode, after startup or a mode change.
   */
   public refresh(): void {
-    if (this.engine.isContinuous()) {
+    if (this.engine.isContinuous('community-plugins')) {
       this.check();
     }
   }
