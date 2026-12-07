@@ -177,6 +177,26 @@ describe('Settings tab', () => {
     tab.hide();
   });
 
+  it('shows the import offer toggle inverted: on while the offer is unanswered', async () => {
+    const component = await load({});
+    const plugin = new Plugin(App.createConfigured__().asOriginalType__(), manifest);
+    const tab = new PluginSettingsTab({ plugin, pluginSettingsComponent: component });
+    const bound: BindingParams[] = [];
+    vi.spyOn(castTo<BindingHost>(tab), 'bind').mockImplementation((params) => {
+      bound.push(params);
+    });
+    const group = new SettingGroup(tab.containerEl);
+    for (const definition of tab.getSettingDefinitions()) {
+      if ('render' in definition) {
+        definition.render(new Setting(tab.containerEl), group);
+      }
+    }
+    const importOffer = bound.find((params) => params.propertyName === 'isConsistentAttachmentsAndLinksImportAnswered');
+    expect(importOffer?.pluginSettingsToComponentValueConverter?.(false)).toBe(true);
+    expect(importOffer?.componentToPluginSettingsValueConverter?.(true)).toBe(false);
+    tab.hide();
+  });
+
   it('offers a run mode per group of checks, in continuous mode only, disabled while the whole group is off', async () => {
     const component = await load({});
     const plugin = new Plugin(App.createConfigured__().asOriginalType__(), manifest);

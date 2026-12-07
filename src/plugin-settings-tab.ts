@@ -249,6 +249,20 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.settingEx({
+        desc: 'At the next start that finds the settings of Consistent Attachments and Links in this vault, offer to import them. Turns itself off once the offer is answered with Import or Dismiss.',
+        name: 'Offer to import Consistent Attachments and Links settings',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({
+              componentToPluginSettingsValueConverter: (isOffered: boolean) => !isOffered,
+              pluginSettingsToComponentValueConverter: (isAnswered: boolean) => !isAnswered,
+              propertyName: 'isConsistentAttachmentsAndLinksImportAnswered',
+              valueComponent: toggle
+            });
+          });
+        }
+      }),
+      this.settingEx({
         desc: 'A note linking an attachment outside its own attachment folder: report every such link, only links to an attachment no linking note owns, or none.',
         name: 'Misplaced attachments',
         render: (setting) => {
