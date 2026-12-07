@@ -31,6 +31,7 @@ import {
   Menu
 } from 'obsidian';
 
+import type { CheckGroup } from './check-run-mode.ts';
 import type { CheckScope } from './check-scope.ts';
 import type { RangedLinkProblem } from './editor-problems.ts';
 import type { ExternalUrlCheckSettings } from './external-url-check-component.ts';
@@ -44,6 +45,7 @@ import type {
 } from './vault-checker.ts';
 
 import { AutoRepairComponent } from './auto-repair-component.ts';
+import { isGroupContinuous } from './check-run-mode.ts';
 import { VAULT_SCOPE } from './check-scope.ts';
 import {
   CheckFileCommandHandler,
@@ -51,6 +53,7 @@ import {
   CheckFolderCommandHandler,
   CheckSelectedFolderCommandHandler,
   CheckVaultCommandHandler,
+  CheckVaultForErrorsCommandHandler,
   ExportProblemsCommandHandler
 } from './command-handlers/check-command-handlers.ts';
 import { FixIncompatiblePathsCommandHandler } from './command-handlers/fix-incompatible-paths-command-handler.ts';
@@ -75,10 +78,7 @@ import {
 } from './path-rule-cache.ts';
 import { PluginSettingsComponent } from './plugin-settings-component.ts';
 import { PluginSettingsTab } from './plugin-settings-tab.ts';
-import {
-  CheckMode,
-  PluginSettings
-} from './plugin-settings.ts';
+import { PluginSettings } from './plugin-settings.ts';
 import { groupProblems } from './problem-filter.ts';
 import { ProblemFixes } from './problem-fixes.ts';
 import { writeProblemReport } from './problem-report.ts';
@@ -103,10 +103,10 @@ const MILLISECONDS_PER_HOUR = 3_600_000;
 
 interface AppliedSettings {
   readonly attachmentRules: readonly unknown[];
-  readonly checkMode: CheckMode;
   readonly externalUrlRules: readonly unknown[];
   readonly htmlRules: readonly unknown[];
   readonly pathRules: readonly (boolean | number | string)[];
+  readonly runModes: string;
   readonly severityRules: string;
 }
 
@@ -262,6 +262,24 @@ export class Plugin extends PluginBase {
     this.getProblemsView()?.setScope(scope);
   }
 
+  /**
+  Checks the vault until the first problem at the `Error` level, then opens it; lower levels do not stop the check.
+  */
+  public async runErrorCheck(): Promise<void> {
+    const checker = this.vaultChecker;
+    if (!checker || !await checker.check(VAULT_SCOPE, { shouldStopAtFirstError: true })) {
+      return;
+    }
+    const error = checker.lastCheck?.firstError ?? null;
+    if (!error) {
+      this.pluginNoticeComponent.showNotice('No errors found.');
+      return;
+    }
+    await this.openProblems();
+    this.getProblemsView()?.setScope(VAULT_SCOPE);
+    this.pluginNoticeComponent.showNotice(`First error, in ${error.row.sourcePath}: ${error.message}`);
+  }
+
   public showMessage(message: string): void {
     this.pluginNoticeComponent.showNotice(message);
   }
@@ -290,7 +308,7 @@ export class Plugin extends PluginBase {
     await settingsComponent.whenLoadedFromFile();
     this.settingsComponent = settingsComponent;
     await this.rememberWindowsVaultRoot(settingsComponent);
-    const isContinuous = (): boolean => this.pluginSettings.checkMode === CheckMode.Continuous;
+    const isContinuous = (group: CheckGroup): boolean => isGroupContinuous(group, this.pluginSettings);
     this.linkEngine = new LinkEngine({
       app: this.app,
       getSeverity: (problem): ProblemSeverity => this.getProblemSeverity(problem),
@@ -340,6 +358,7 @@ export class Plugin extends PluginBase {
       abortSignal: this.abortSignalComponent.abortSignal,
       app: this.app,
       engine: this.linkEngine,
+      getSeverity: (problem): ProblemSeverity => this.getProblemSeverity(problem),
       pluginNoticeComponent: this.pluginNoticeComponent,
       ...checks
     });
@@ -376,7 +395,7 @@ export class Plugin extends PluginBase {
       new AutoRepairComponent({
         app: this.app,
         engine: this.linkEngine,
-        isEnabled: (): boolean => this.pluginSettings.isAutoRepairEnabled && isContinuous(),
+        isEnabled: (): boolean => this.pluginSettings.isAutoRepairEnabled && isContinuous('links'),
         notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent),
         resourceLockComponent: this.resourceLockComponent
       })
@@ -454,6 +473,7 @@ export class Plugin extends PluginBase {
       new CheckFolderCommandHandler(runCheck),
       new CheckSelectedFolderCommandHandler(this.app, runCheck),
       new CheckVaultCommandHandler(runCheck),
+      new CheckVaultForErrorsCommandHandler(() => this.runErrorCheck()),
       new ExportProblemsCommandHandler(() => this.exportProblems()),
       new FixIncompatiblePathsCommandHandler(() => this.fixIncompatiblePaths()),
       new UndoBulkOperationCommandHandler({ bulkOperationCommitComponent, isEnabled: isBulkOperationCommitEnabled })
@@ -477,7 +497,7 @@ export class Plugin extends PluginBase {
     const apply = (): void => {
       const previous = applied;
       applied = getAppliedSettings(settingsComponent.settings);
-      if (applied.checkMode !== previous.checkMode) {
+      if (applied.runModes !== previous.runModes) {
         this.restartChecks(checks);
         return;
       }
@@ -621,10 +641,10 @@ Copies the settings that a running check has to be told about.
 function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): AppliedSettings {
   return {
     attachmentRules: [settings.externalAttachmentLinkMode, isCheckEnabled('misplaced-attachment', settings), [...settings.sharedAttachmentPaths], [...settings.treatAsAttachmentExtensions]],
-    checkMode: settings.checkMode,
     externalUrlRules: [settings.isExternalUrlCheckEnabled, [...settings.externalUrlIgnorePatterns], { ...settings.externalUrlSeverities }],
     htmlRules: [isCheckEnabled('html', settings)],
     pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms],
+    runModes: JSON.stringify([settings.checkMode, settings.checkRunModes]),
     severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides])
   };
 }

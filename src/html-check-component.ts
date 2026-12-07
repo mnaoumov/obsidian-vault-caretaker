@@ -126,7 +126,7 @@ export class HtmlCheckComponent extends ComponentEx {
       if (this.isScanning) {
         this.changedDuringScan.add(file.path);
       }
-      if (!this.isEnabled() || !this.engine.isWatched(file.path)) {
+      if (!this.isEnabled() || !this.engine.isWatched(file.path, 'html')) {
         return;
       }
       invokeAsyncSafely(() => this.refresh(file.path, this.abortController.signal));
@@ -158,7 +158,7 @@ export class HtmlCheckComponent extends ComponentEx {
     this.api = api;
     this.uncheckedPaths.clear();
     this.changedDuringScan.clear();
-    const shouldScan = api !== null && this.isEnabled() && this.engine.isContinuous();
+    const shouldScan = api !== null && this.isEnabled() && this.engine.isContinuous('html');
     this.isScanning = shouldScan;
     this.engine.clearHtmlDiagnostics();
     this.onStatusChanged();

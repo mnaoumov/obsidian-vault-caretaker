@@ -7,10 +7,19 @@ import {
 } from '@mnaoumov/obsidian-lib/path-compatibility';
 import { PluginSettingsTabBase } from '@mnaoumov/obsidian-lib/plugin/plugin-settings-tab';
 
+import type { CheckGroup } from './check-run-mode.ts';
 import type { PluginSettings } from './plugin-settings.ts';
 import type { ProblemCheck } from './problem-severity.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
 
+import {
+  getChosenRunMode,
+  getGroupChecks,
+  isGroupOff,
+  RUN_MODE_GROUP_LABELS,
+  RUN_MODE_GROUPS,
+  setCheckRunMode
+} from './check-run-mode.ts';
 import {
   CheckMode,
   togglePlatform
@@ -81,6 +90,25 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         },
         visible: () => this.pluginSettingsComponent.settings.checkMode === CheckMode.Continuous
       }),
+      ...RUN_MODE_GROUPS.map((group) =>
+        this.settingEx({
+          desc: getRunModeDescription(group),
+          disabled: () => isGroupOff(group, this.pluginSettingsComponent.settings),
+          name: `Run: ${RUN_MODE_GROUP_LABELS[group]}`,
+          render: (setting) => {
+            setting.addDropdown((dropdown) => {
+              dropdown.addOptions(MODE_LABELS);
+              this.bind({
+                componentToPluginSettingsValueConverter: (mode: string) => setCheckRunMode(this.pluginSettingsComponent.settings.checkRunModes, group, parseCheckMode(mode)),
+                pluginSettingsToComponentValueConverter: (modes) => getChosenRunMode(group, { checkMode: CheckMode.Continuous, checkRunModes: modes }),
+                propertyName: 'checkRunModes',
+                valueComponent: dropdown
+              });
+            });
+          },
+          visible: () => this.pluginSettingsComponent.settings.checkMode === CheckMode.Continuous
+        })
+      ),
       this.settingEx({
         desc: 'One vault-relative path, folder or glob per line. Use * for part of a name, ** for any folders, and ? for one character.',
         name: 'Ignore paths in Problems',
@@ -346,6 +374,23 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
       })
     ];
   }
+}
+
+/**
+What a group's run mode setting says: the checks it covers, and why links bind misplaced attachments.
+*/
+export function getRunModeDescription(group: CheckGroup): string {
+  const checks = getGroupChecks(group).map((check) => PROBLEM_CHECK_LABELS[check].toLowerCase()).join(', ');
+  const note = group === 'misplaced-attachments' ? ' Runs on demand while links do, since it is judged from the links.' : '';
+  return `When these checks run: ${checks}. On demand runs them only from a check command, then follows only the notes they list.${note} Disabled while every one of them is set to Off.`;
+}
+
+/**
+Reads a run mode from the dropdown; anything else is continuous.
+*/
+export function parseCheckMode(value: string): CheckMode {
+  const modes: Partial<Record<string, CheckMode>> = { [CheckMode.Continuous]: CheckMode.Continuous, [CheckMode.OnDemand]: CheckMode.OnDemand };
+  return modes[value] ?? CheckMode.Continuous;
 }
 
 /**

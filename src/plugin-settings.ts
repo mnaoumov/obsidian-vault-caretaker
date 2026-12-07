@@ -5,6 +5,7 @@ import {
   PathCompatibilityPlatform
 } from '@mnaoumov/obsidian-lib/path-compatibility';
 
+import type { CheckGroup } from './check-run-mode.ts';
 import type {
   ProblemCheck,
   ProblemSeverity
@@ -39,6 +40,11 @@ export class PluginSettings {
   When the vault is checked.
   */
   public checkMode = CheckMode.Continuous;
+  /**
+  The groups of checks the user set to run on demand while {@link checkMode} is continuous. A group missing here runs
+  continuously.
+  */
+  public checkRunModes: Partial<Record<CheckGroup, CheckMode>> = {};
   /**
   The level each check reports at, where the user chose one other than its default. `Off` stops a check reporting, and
   where that saves work, stops it running.

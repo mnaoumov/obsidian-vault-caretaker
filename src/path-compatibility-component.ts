@@ -179,14 +179,14 @@ export class PathCompatibilityComponent extends ComponentEx {
     this.app.workspace.onLayoutReady(() => {
       // Obsidian replays a create event for every file while it loads the vault; the scan below covers those.
       this.registerEvent(this.app.vault.on('create', (file) => {
-        if (this.engine.isContinuous()) {
+        if (this.engine.isContinuous('paths')) {
           this.checkTree(file);
         }
         this.checkSiblings(file.parent);
       }));
       this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
         const clearedPaths = this.engine.clearPathViolations(oldPath);
-        if (this.engine.isContinuous() || clearedPaths.length > 0) {
+        if (this.engine.isContinuous('paths') || clearedPaths.length > 0) {
           this.checkTree(file);
         }
         this.checkSiblings(this.app.vault.getFolderByPath(getParentPath(oldPath)));
@@ -209,7 +209,7 @@ export class PathCompatibilityComponent extends ComponentEx {
       return;
     }
     const clearedPaths = this.engine.clearPathViolations(null);
-    if (this.engine.isContinuous()) {
+    if (this.engine.isContinuous('paths')) {
       this.checkTreeWith(this.app.vault.getRoot(), new Map());
       return;
     }
@@ -240,7 +240,7 @@ export class PathCompatibilityComponent extends ComponentEx {
       return;
     }
     const collisionViolations = this.findCollisionViolations(folder);
-    const isContinuous = this.engine.isContinuous();
+    const isContinuous = this.engine.isContinuous('paths');
     for (const child of folder.children) {
       if (isContinuous || this.engine.getProblems(child.path).some((problem) => problem.pathViolation)) {
         this.check(child, collisionViolations);

@@ -136,6 +136,19 @@ export class CheckVaultCommandHandler extends GlobalCommandHandler {
 }
 
 /**
+Checks the entire vault until the first problem at the `Error` level, ignoring lower levels.
+*/
+export class CheckVaultForErrorsCommandHandler extends GlobalCommandHandler {
+  public constructor(private readonly runErrorCheck: () => Promise<void>) {
+    super({ icon: 'octagon-alert', id: 'check-vault-for-errors', name: 'Check entire vault for errors, stopping at the first' });
+  }
+
+  protected override async execute(): Promise<void> {
+    await this.runErrorCheck();
+  }
+}
+
+/**
 Writes the current problems to the report note and opens it.
 */
 export class ExportProblemsCommandHandler extends GlobalCommandHandler {

@@ -21,8 +21,16 @@ import {
   vi
 } from 'vitest';
 
+import {
+  RUN_MODE_GROUP_LABELS,
+  RUN_MODE_GROUPS
+} from './check-run-mode.ts';
 import { PluginSettingsComponent } from './plugin-settings-component.ts';
-import { PluginSettingsTab } from './plugin-settings-tab.ts';
+import {
+  getRunModeDescription,
+  parseCheckMode,
+  PluginSettingsTab
+} from './plugin-settings-tab.ts';
 import {
   CheckMode,
   PluginSettings,
@@ -85,6 +93,8 @@ describe('Plugin settings', () => {
 
   it.each([
     ['checkMode', 'Sometimes'],
+    ['checkRunModes', { syntax: 'Sometimes' }],
+    ['checkRunModes', { 'no-such-group': 'OnDemand' }],
     ['checkSeverities', { 'broken-link': 'Loud' }],
     ['checkSeverities', { 'no-such-check': 'Error' }],
     ['externalUrlCacheHours', -1],
@@ -156,6 +166,39 @@ describe('Settings tab', () => {
     expect(webSettings.map((definition) => castTo<Record<'visible', () => boolean>>(definition).visible())).toEqual(Array.from({ length: 9 }, () => false));
     await component.setProperty('isExternalUrlCheckEnabled', true);
     expect(webSettings.map((definition) => castTo<Record<'visible', () => boolean>>(definition).visible())).toEqual(Array.from({ length: 9 }, () => true));
+    tab.hide();
+  });
+
+  it('offers a run mode per group of checks, in continuous mode only, disabled while the whole group is off', async () => {
+    const component = await load({});
+    const plugin = new Plugin(App.createConfigured__().asOriginalType__(), manifest);
+    const tab = new PluginSettingsTab({ plugin, pluginSettingsComponent: component });
+    const bound: BindingParams[] = [];
+    vi.spyOn(castTo<BindingHost>(tab), 'bind').mockImplementation((params) => {
+      bound.push(params);
+    });
+    const group = new SettingGroup(tab.containerEl);
+    const definitions = tab.getSettingDefinitions();
+    const runDefinitions = definitions.filter((definition) => 'name' in definition && definition.name.startsWith('Run: '));
+    expect(runDefinitions.map((definition) => 'name' in definition && definition.name)).toEqual(RUN_MODE_GROUPS.map((checkGroup) => `Run: ${RUN_MODE_GROUP_LABELS[checkGroup]}`));
+    for (const definition of runDefinitions) {
+      if ('render' in definition) {
+        definition.render(new Setting(tab.containerEl), group);
+      }
+    }
+    const [links] = bound;
+    expect(links?.pluginSettingsToComponentValueConverter?.({})).toBe(CheckMode.Continuous);
+    expect(links?.pluginSettingsToComponentValueConverter?.({ links: CheckMode.OnDemand })).toBe(CheckMode.OnDemand);
+    expect(links?.componentToPluginSettingsValueConverter?.(CheckMode.OnDemand)).toEqual({ links: CheckMode.OnDemand });
+    expect(links?.componentToPluginSettingsValueConverter?.('Unknown')).toEqual({});
+    const { disabled, visible } = castTo<Record<'disabled' | 'visible', () => boolean>>(runDefinitions[0]);
+    expect([disabled(), visible()]).toEqual([false, true]);
+    await component.setProperty('checkSeverities', { 'broken-fragment': ProblemSeverity.Off, 'broken-link': ProblemSeverity.Off });
+    await component.setProperty('checkMode', CheckMode.OnDemand);
+    expect([disabled(), visible()]).toEqual([true, false]);
+    expect(getRunModeDescription('misplaced-attachments')).toContain('while links do');
+    expect(getRunModeDescription('syntax')).not.toContain('while links do');
+    expect(parseCheckMode(CheckMode.OnDemand)).toBe(CheckMode.OnDemand);
     tab.hide();
   });
 });

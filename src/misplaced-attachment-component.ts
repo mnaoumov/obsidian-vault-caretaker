@@ -181,7 +181,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     if (this.getMode() === ExternalAttachmentLinkMode.Ignore) {
       return;
     }
-    const notePaths = this.engine.isContinuous() ? this.app.vault.getMarkdownFiles().map((note) => note.path) : judgedPaths;
+    const notePaths = this.engine.isContinuous('misplaced-attachments') ? this.app.vault.getMarkdownFiles().map((note) => note.path) : judgedPaths;
     invokeAsyncSafely(() => this.scan(notePaths));
   }
 
@@ -199,7 +199,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   Asked only under {@link ExternalAttachmentLinkMode.ReportUnowned} on demand; continuous mode holds every note's verdict.
   */
   private async findHomeNotePath(attachmentFile: TFile, notePath: string): Promise<null | string> {
-    if (this.engine.isContinuous() || this.getMode() !== ExternalAttachmentLinkMode.ReportUnowned) {
+    if (this.engine.isContinuous('misplaced-attachments') || this.getMode() !== ExternalAttachmentLinkMode.ReportUnowned) {
       return null;
     }
     for (const otherPath of this.app.metadataCache.getBacklinksForFile(attachmentFile).keys()) {
@@ -241,7 +241,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   Whether a note is judged by itself when it changes.
   */
   private isFollowed(notePath: string): boolean {
-    return this.engine.isWatched(notePath) || !this.app.vault.getFileByPath(notePath);
+    return this.engine.isWatched(notePath, 'misplaced-attachments') || !this.app.vault.getFileByPath(notePath);
   }
 
   private async judge(notePath: string): Promise<null | readonly Verdict[]> {
@@ -318,14 +318,14 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   Judges notes one at a time and publishes once, so a large vault asks the attachment-path seam once per reference.
   */
   private async scan(paths: readonly string[]): Promise<void> {
-    const isContinuous = this.engine.isContinuous();
+    const isContinuous = this.engine.isContinuous('misplaced-attachments');
     const notePaths: string[] = [];
     const releaseFileIndex = this.installFileIndex();
     try {
       for (const path of paths) {
         const verdicts = await this.judge(path);
         // A mode change starts a scan of its own.
-        if (!this.active || this.getMode() === ExternalAttachmentLinkMode.Ignore || this.engine.isContinuous() !== isContinuous) {
+        if (!this.active || this.getMode() === ExternalAttachmentLinkMode.Ignore || this.engine.isContinuous('misplaced-attachments') !== isContinuous) {
           return;
         }
         if (verdicts === null) {

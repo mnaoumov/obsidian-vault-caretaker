@@ -42,12 +42,17 @@ import {
   CheckFileInEditorCommandHandler,
   CheckFolderCommandHandler,
   CheckSelectedFolderCommandHandler,
-  CheckVaultCommandHandler
+  CheckVaultCommandHandler,
+  CheckVaultForErrorsCommandHandler
 } from './command-handlers/check-command-handlers.ts';
 import { getCommunityPluginsConfigPath } from './community-plugin-component.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
 import { CheckMode } from './plugin-settings.ts';
 import { Plugin } from './plugin.ts';
+import {
+  PROBLEM_CHECKS,
+  ProblemSeverity
+} from './problem-severity.ts';
 import { ProblemsView } from './problems-view.ts';
 import {
   UnicodeNameNormalizer,
@@ -473,6 +478,9 @@ describe('Check commands', () => {
     selectItem.mockResolvedValueOnce(null);
     await choice['execute']?.();
     await castTo<ProtectedMembers>(new CheckVaultCommandHandler(runCheck))['execute']?.();
+    const runErrorCheck = vi.fn(noopAsync);
+    await castTo<ProtectedMembers>(new CheckVaultForErrorsCommandHandler(runErrorCheck))['execute']?.();
+    expect(runErrorCheck).toHaveBeenCalledOnce();
     expect(runCheck.mock.calls.map(([scope]) => scope)).toEqual([
       { kind: 'file', path: 'Folder/Note.md' },
       { kind: 'folder', path: 'Folder' },
@@ -570,5 +578,91 @@ describe('Web address check', () => {
     });
     await plugin.runCheck(VAULT_SCOPE);
     expect(plugin.lastCheck).toBe(last);
+  });
+});
+
+describe('Run mode per check group', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
+  it('leaves a group set to on demand for a check command, while the others follow every change', async () => {
+    const { app, plugin } = await fixture({ checkMode: CheckMode.Continuous, checkRunModes: { syntax: CheckMode.OnDemand }, pathCompatibilityPlatforms: ['Windows'] });
+    expect(kinds(plugin, 'Other.md')).toEqual(['link']);
+    expect(kinds(plugin, 'Folder/Bad:name.md')).toContain('path');
+    expect(kinds(plugin, 'Folder/Syntax.md')).toEqual([]);
+    const other = ensureNonNullable(app.vault.getFileByPath('Other.md'));
+    app.metadataCache.trigger('changed', other, UNCLOSED, {});
+    expect(kinds(plugin, 'Other.md')).toEqual(['link']);
+    await plugin.runCheck({ kind: 'file', path: 'Folder/Syntax.md' });
+    expect(kinds(plugin, 'Folder/Syntax.md')).toEqual(['syntax']);
+    const settings = ensureNonNullable(plugin.settingsComponent);
+    await settings.editAndSave((value) => {
+      value.checkRunModes = {};
+    });
+    await settle();
+    expect(plugin.lastCheck).toBeNull();
+    expect(kinds(plugin, 'Folder/Syntax.md')).toEqual(['syntax']);
+    app.metadataCache.trigger('changed', other, UNCLOSED, {});
+    expect(kinds(plugin, 'Other.md')).toEqual(['link', 'syntax']);
+    plugin.unload();
+  });
+
+  it('reads a saved group mode that is not one of the listed ones as unset', async () => {
+    const { plugin } = await fixture({ checkMode: CheckMode.Continuous, checkRunModes: { syntax: 'Sometimes' } });
+    expect(plugin.pluginSettings.checkRunModes).toEqual({});
+    expect(kinds(plugin, 'Folder/Syntax.md')).toEqual(['syntax']);
+    plugin.unload();
+  });
+});
+
+describe('Error check', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
+  const ALL_WARNINGS = Object.fromEntries(PROBLEM_CHECKS.map((check) => [check, ProblemSeverity.Warning]));
+
+  it('runs from its command', async () => {
+    const { plugin } = await fixture();
+    const runErrorCheck = vi.spyOn(plugin, 'runErrorCheck').mockResolvedValue();
+    PluginHost.fromOriginalType2__(plugin).commands__.get('check-vault-for-errors')?.checkCallback?.(false);
+    await settle();
+    expect(runErrorCheck).toHaveBeenCalledOnce();
+    plugin.unload();
+  });
+
+  it('stops at the first note that lists an error, and opens the Problems view on it', async () => {
+    const { plugin } = await fixture();
+    const notice = vi.spyOn(PluginNoticeComponent.prototype, 'showNotice');
+    await plugin.runErrorCheck();
+    expect(plugin.lastCheck?.firstError?.row.sourcePath).toBe('Folder/Broken.md');
+    expect(kinds(plugin, 'Folder/Syntax.md')).toEqual([]);
+    expect(notice).toHaveBeenCalledWith(expect.stringContaining('First error, in Folder/Broken.md: '));
+    plugin.unload();
+  });
+
+  it('goes on past notes with no error to the names, and skips the web addresses', async () => {
+    const { plugin } = await fixture({ ...ON_DEMAND_DATA, checkSeverities: { ...ALL_WARNINGS, 'incompatible-path': ProblemSeverity.Error }, isExternalUrlCheckEnabled: true });
+    await plugin.runErrorCheck();
+    expect(plugin.lastCheck?.firstError?.pathViolation).toBeDefined();
+    expect(kinds(plugin, 'Folder/Syntax.md')).toEqual(['syntax']);
+    expect(webTransport).not.toHaveBeenCalled();
+    plugin.unload();
+  });
+
+  it('says so when no problem is an error, and does nothing while another check runs', async () => {
+    const { plugin } = await fixture({ ...ON_DEMAND_DATA, checkSeverities: ALL_WARNINGS });
+    const notice = vi.spyOn(PluginNoticeComponent.prototype, 'showNotice');
+    await plugin.runErrorCheck();
+    expect(plugin.lastCheck).toMatchObject({ firstError: null, scope: VAULT_SCOPE });
+    expect(notice).toHaveBeenCalledWith('No errors found.');
+    const first = plugin.runCheck(VAULT_SCOPE);
+    await plugin.runErrorCheck();
+    expect(notice).toHaveBeenCalledWith('A check is already running.');
+    await first;
+    plugin.unload();
+  });
+
+  it('finds an error a misplaced attachment reports once the notes are published', async () => {
+    const { app, caches, plugin } = await fixture({ ...ON_DEMAND_DATA, checkSeverities: { ...ALL_WARNINGS, 'misplaced-attachment': ProblemSeverity.Error } });
+    await app.vault.create('Image.png', '');
+    caches.set('Other.md', linkCache('Image.png'));
+    getAttachmentPlacement.mockResolvedValue({ isInProperFolder: false, properAttachmentFolderPath: 'Attachments' });
+    await plugin.runErrorCheck();
+    expect(plugin.lastCheck?.firstError?.misplacedAttachment).toBeDefined();
+    plugin.unload();
   });
 });
