@@ -10,6 +10,13 @@
     "present in the declared section."
   ],
   "pins": {
+    "@mnaoumov/typescript-dev-toolkit": {
+      "check": "npm view @mnaoumov/obsidian-dev-toolkit@latest peerDependencies.@mnaoumov/typescript-dev-toolkit",
+      "expect": "^13.0.0",
+      "manualCheck": "The check reads the typescript-dev-toolkit peer range of the newest obsidian-dev-toolkit release. When it admits 14, turn this pin back into a caret range and let the sweep float both toolkits together.",
+      "section": "devDependencies",
+      "why": "typescript-dev-toolkit 14 shipped on 2026-12-07 before any obsidian-dev-toolkit release admitted it: obsidian-dev-toolkit 14.2.0 peers on ^13.0.0, so a caret range here floats to 14 and npm refuses to resolve the tree (G100: the two toolkits move together or not at all). 13.3.0 is the newest release that peer range admits."
+    },
     "@codemirror/state": {
       "check": "node -e \"process.stdout.write(require('obsidian/package.json').peerDependencies['@codemirror/state'])\"",
       "expect": "6.7.6",
