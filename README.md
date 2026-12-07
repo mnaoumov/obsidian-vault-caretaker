@@ -1,6 +1,6 @@
 # Vault Caretaker
 
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/mnaoumov) [![GitHub release](https://img.shields.io/github/v/release/mnaoumov/obsidian-vault-caretaker)](https://github.com/mnaoumov/obsidian-vault-caretaker/releases) [![GitHub downloads](https://img.shields.io/github/downloads/mnaoumov/obsidian-vault-caretaker/total)](https://github.com/mnaoumov/obsidian-vault-caretaker/releases) [![Minimum Obsidian version](https://img.shields.io/github/manifest-json/minAppVersion/mnaoumov/obsidian-vault-caretaker?label=Obsidian)](https://github.com/mnaoumov/obsidian-vault-caretaker/blob/main/manifest.json) [![CI](https://img.shields.io/github/actions/workflow/status/mnaoumov/obsidian-vault-caretaker/ci.yml?branch=main&label=CI)](https://github.com/mnaoumov/obsidian-vault-caretaker/actions/workflows/ci.yml) [![Coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/mnaoumov/obsidian-vault-caretaker)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/mnaoumov) [![GitHub release](https://img.shields.io/github/v/release/mnaoumov/obsidian-vault-caretaker)](https://github.com/mnaoumov/obsidian-vault-caretaker/releases) [![Obsidian downloads](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fobsidianmd%2Fobsidian-releases%2Fmaster%2Fcommunity-plugin-stats.json&query=%24%5B%27vault-caretaker%27%5D.downloads&label=Obsidian%20downloads)](https://community.obsidian.md/plugins/vault-caretaker) [![Minimum Obsidian version](https://img.shields.io/github/manifest-json/minAppVersion/mnaoumov/obsidian-vault-caretaker?label=Obsidian)](https://github.com/mnaoumov/obsidian-vault-caretaker/blob/main/manifest.json) [![CI](https://img.shields.io/github/actions/workflow/status/mnaoumov/obsidian-vault-caretaker/ci.yml?branch=main&label=CI)](https://github.com/mnaoumov/obsidian-vault-caretaker/actions/workflows/ci.yml) [![Coverage: 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/mnaoumov/obsidian-vault-caretaker)
 
 Catches a broken link or a broken frontmatter the moment it breaks, fixes what is unambiguous, and lists every vault problem in one view with quick fixes.
 
@@ -253,7 +253,7 @@ Last searched for similar plugins on 2026-11-24.
 
 ## Installation
 
-The plugin is waiting for review for [the official Community Plugins repository](https://community.obsidian.md). Until it is listed, install it as a beta version, as below.
+The plugin is available in [the official Community Plugins repository](https://community.obsidian.md/plugins/vault-caretaker).
 
 ### Moving from Vault Problems
 
