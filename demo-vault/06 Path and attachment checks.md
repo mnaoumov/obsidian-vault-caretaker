@@ -77,3 +77,22 @@ caption: Remove the misplaced attachment
 ---
 await require('/demoSetup.ts').removeMisplacedAttachment(app);
 ```
+
+## What is checked
+
+1. **Path compatibility.** Every file and folder name is checked against the naming rules of the platforms you turn on in settings: forbidden characters, reserved names, trailing dots and spaces, and name and path lengths, counted with the **Longest vault folder path** you give. Only the platform you are running on is on by default. The quick fix renames the file or folder to a name every enabled platform accepts, putting the **Forbidden character replacement** in place of each forbidden character. Obsidian updates the links to it. Names of one folder that differ only in letter case are reported for each case-insensitive platform you turn on, and left for you to resolve. With **Unicode name form** on (the default), a name stored on disk in a Unicode form other than NFC is reported too; its quick fix stores the name in NFC on disk without renaming it in the vault, so no link changes.
+2. **Misplaced attachments.** A link or embed to an attachment that sits outside the attachment folder the linking note is configured to use, including folders that `Custom Attachment Location` sets. The **Misplaced attachments** setting reports every such link, only links to an attachment that no linking note holds in its own folder, or none. These rows are **Warning** rows, because the link still works. The quick fix moves the attachment into the right folder.
+
+Both quick fixes offer **Undo**, which moves the file back. The buttons above create one case of each to try them on.
+
+## More path and attachment settings
+
+**Path compatibility: every platform** holds every name to all platforms' rules at once. While Windows is checked and **Longest vault folder path** is `0`, the length of the longest Windows vault folder any device has opened the vault from counts too. Each Windows device records it in **Remembered Windows vault folder path**, which syncs with the settings, so a phone judges a path against the Windows folder it must fit under.
+
+**Shared attachment paths** lists folders, globs or `/regular expressions/` where any note may keep attachments, so a link into one is never misplaced. **Treat as attachments** lists the endings of notes that are judged as attachments, `.excalidraw.md` by default.
+
+A broken link's quick fixes match a moved folder note by its folder's name when its file name is listed in **Folder note file names** (`!.md` and `index.md` by default). On desktop, they also read the renames in the vault's `git` history, unless **Use `git` history for broken links** is off.
+
+**Per-character replacements** in **Forbidden character replacements** win over the single **Forbidden character replacement**, one `<character>=<replacement>` line each, such as `:= -` or `?=`, which deletes `?`. **Keep names unchanged in these paths** takes folders, globs or `/regular expressions/` whose names the path checks leave alone, such as a Calibre library whose database stores each path; their links are still checked.
+
+With **Commit bulk operations** on, on desktop, in a vault inside a `git` repository, each run of `Fix incompatible paths` and of **Fix all unambiguous** is committed on its own: `chore: before OP<n>` with whatever was pending, then `OP<n>: <summary>` with what the run changed. One `git revert`, or `Vault Caretaker: Undo a bulk operation...`, undoes the run.

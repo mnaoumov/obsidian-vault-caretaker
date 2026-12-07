@@ -24,6 +24,12 @@ Open [07 Check modes](<./07 Check modes.md>) to check one file, one folder or th
 
 Open [08 Web addresses](<./08 Web addresses.md>) to check whether the websites your notes link to still open.
 
+Open [09 Severity and fix modes](<./09 Severity and fix modes.md>) to set each check's level, per path or per note, and to let a check fix its problems by itself.
+
+Open [10 Community plugin check](<./10 Community plugin check.md>) for enabled community plugins that are not installed.
+
+Open [11 Moving from other plugins](<./11 Moving from other plugins.md>) if you used `Vault Problems` or `Consistent Attachments and Links`.
+
 ## Materials
 
 The [source note](<./Materials/01 Live links/Source.md>) and [target note](<./Materials/01 Live links/Target.md>) supply the walkthrough's linked material.

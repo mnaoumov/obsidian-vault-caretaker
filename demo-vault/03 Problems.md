@@ -20,3 +20,24 @@ For a missing block id, quick fixes list paragraphs on which to restore it. Choo
 Use **Problem kind** and **Folder** to narrow the list. In settings, **Ignore paths in Problems** accepts one path, folder or glob per line, such as `Archive` or `**/Drafts/**`. Ignoring hides panel rows; it does not change notes or disable automatic repairs.
 
 Reference-style unlinking keeps the captions at use sites and removes their definition. In notes containing `%%` comments it is conservatively refused; choose a replacement target instead. Undo refuses to replace a note edited after a fix.
+
+## Groups and pages
+
+Each note is one collapsible group headed by its problem count. A note with more than 10 problems starts collapsed, so one noisy note does not push the rest off screen. **Expand all** and **Collapse all** act on every group. Switch **Group by file** to **Group by kind** to see all broken links, embeds, syntax problems and so on together, each row naming its note. Large results are shown 100 groups, and 100 rows per group, at a time, with a **Show more** button, so the panel stays responsive on a vault with tens of thousands of problems.
+
+## Fix all unambiguous
+
+**Fix all unambiguous** applies, in one step, the one quick fix of every problem the filters show that has exactly one: a link to a missing note with a single candidate stronger than a similar name (a rename, an alias, a title, a case change, a renamed folder, the same name elsewhere), a link to a missing heading or block whose note has exactly one close match, and a frontmatter quote left open. It acts on every shown problem, including collapsed groups and pages not yet shown. A preview lists each fix first, and one **Undo** reverts every note it changed. Problems with several candidates, renames and attachment moves are left for you to choose.
+
+The checks whose problems it can fix also have a **Fix** setting, described in [09 Severity and fix modes](<./09 Severity and fix modes.md>).
+
+## Near misses and planned notes
+
+A link to a note or file that does not exist is labelled one of two ways:
+
+1. **Near miss**: a file the link probably meant exists. Its name may be a typo away (`Meeting nots` for `Meeting notes`), differ only in letter case, or match an alias, a title, or the same name in another folder. **Quick fixes** lists those files.
+2. **Planned note**: nothing in the vault is close, so it is most likely a note you have not written yet.
+
+Turn on **Hide planned notes** to keep only the links that are probably broken. This is useful in a vault that holds many intentional links to notes still to be written.
+
+Use the kind, severity and folder filters to narrow the list.
