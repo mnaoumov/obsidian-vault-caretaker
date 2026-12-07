@@ -124,7 +124,7 @@
     "fundingUrl": "",
     "fundingUsername": "mnaoumov",
     "obsidianConfigFolder": "",
-    "pluginDescription": "Catches a broken link or a broken frontmatter the moment it breaks, fixes what is unambiguous, and lists every vault problem in one view with quick fixes.",
+    "pluginDescription": "Catches a broken link or broken properties (frontmatter) the moment they break, fixes what is unambiguous, and lists every vault problem in one view with quick fixes.",
     "pluginId": "vault-caretaker",
     "pluginName": "Vault Caretaker",
     "preset": "all-in-one"
