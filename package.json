@@ -1,6 +1,6 @@
 {
   "name": "vault-caretaker",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Catches a broken link or broken properties (frontmatter) the moment they break, fixes what is unambiguous, and lists every vault problem in one view with quick fixes.",
   "keywords": [],
   "license": "MIT",

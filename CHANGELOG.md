@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## 2.1.0
+
+This release has 7 new features, 1 fix and 2 documentation changes. 3 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **settings:** import `Consistent Attachments and Links` settings on first start
+- **fixes:** fix each check's problems automatically or after a confirmation
+- **checks:** set a run mode per check group, and check the vault for errors only
+- **severity:** set levels per note through a frontmatter property
+- **severity:** override a check's level per path
+- **checks:** set a severity for every check, from error to off
+- **checks:** report frontmatter YAML warnings and quote values YAML reads as tags
+
+### Fixed
+
+- **checks:** ask GET when a HEAD to a web address gets no answer
+
+### Documentation
+
+- say broken properties (frontmatter) in the plugin description
+- **readme:** point Installation and the downloads badge at the community listing
+
 ## 2.0.0
 
 This release has 1 breaking change, 11 new features, 2 fixes and 9 documentation changes. 5 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
