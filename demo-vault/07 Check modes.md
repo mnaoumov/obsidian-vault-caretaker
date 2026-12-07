@@ -50,3 +50,11 @@ The note named by the **Report note** setting opens, with one section per kind o
 ## Choose the menu items
 
 The **Commands and menus** section of the settings groups the menu commands under one submenu entry, or shows and hides each of them.
+
+## Run some checks on demand
+
+In continuous mode, each group of checks has its own **Run** setting, continuous or on demand: links, syntax, HTML, file and folder names, misplaced attachments, and community plugins. Set a costly group to on demand to keep the rest live. Misplaced attachments are judged from the links, so they run on demand while links do. A group whose checks are all set to **Off** cannot be changed.
+
+## Stop at the first error
+
+Run `Vault Caretaker: Check entire vault for errors, stopping at the first`. It checks one note at a time, stops at the first problem whose level is **Error**, and opens it. Warnings and lower levels do not stop it, and web addresses are not checked.
