@@ -101,6 +101,11 @@ export class PluginSettings {
   */
   public isAutoRepairEnabled = true;
   /**
+  Whether the user has answered the offer to import the settings of `Consistent Attachments and Links`, by importing
+  them or by dismissing it. The offer is shown once, at the first start that finds that plugin's data.
+  */
+  public isConsistentAttachmentsAndLinksImportAnswered = false;
+  /**
   Whether a check command also asks each web address written in the checked notes whether it still opens. Off by
   default, because it sends a request to every site the notes link.
   */

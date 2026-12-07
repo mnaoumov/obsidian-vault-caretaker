@@ -16,11 +16,12 @@
 | `Consistent Attachments and Links` | `Vault Caretaker` | Notes |
 | --- | --- | --- |
 | Consistency report filename | Report note | |
-| Include paths, Exclude paths | Ignore paths in Problems | `Consistent Attachments and Links` skips these paths in every check. `Vault Caretaker` checks them and hides their rows, so the editor still underlines their problems. |
+| Include paths | (none) | `Vault Caretaker` checks every path. The import names the old value in its notice, so the rest can be listed in **Ignore paths in Problems** by hand. |
+| Exclude paths | Ignore paths in Problems | `Consistent Attachments and Links` skips these paths in every check. `Vault Caretaker` checks them and hides their rows, so the editor still underlines their problems. **Ignore paths in Problems** takes paths and the `*`, `**` and `?` globs only: the import names a `/regex/` entry, a `\` escape or a `[ ]` class in its notice and leaves it out. |
 | Treat as attachment extensions | Treat as attachments | Default `.excalidraw.md` in both. |
 | Links to attachments outside the note's folder | Misplaced attachments | Same three modes. |
 | Shared attachment locations | Shared attachment paths | |
-| Folder note file names | Folder note file names | `Vault Caretaker` starts with `!.md` and `index.md`, `Consistent Attachments and Links` with none. |
+| Folder note file names | Folder note file names | `Vault Caretaker` starts with `!.md` and `index.md`, `Consistent Attachments and Links` with none. An empty list is not imported, so `Vault Caretaker` keeps its own default. |
 | Use `git` history to find renamed targets | Use `git` history for broken links | |
 | Commit bulk operations to `git` | Commit bulk operations | Covers `Fix incompatible paths` and **Fix all unambiguous**. |
 | Ensure path compatibility on every platform | Path compatibility: every platform | |
@@ -34,6 +35,12 @@
 | Add the original name as an alias | Add the original name as an alias | |
 | Sidecar note name | Sidecar note name | |
 | Create a note to preserve the original name | Create a note to preserve the original name | |
+
+## Importing the settings
+
+On its start, when `<configDir>/plugins/consistent-attachments-and-links/data.json` exists and the offer has not been answered, `Vault Caretaker` shows a notice with **Import** and **Dismiss**. **Import** writes every setting of the table above that the old file holds with a value of the right type, under its `Vault Caretaker` name. The five platform toggles become the platform list. The keys the old plugin replaced are read too: `ignoreFolders` as literal paths (unless they hold a wildcard) and `ignoreFiles` (regular expressions) named as not imported. Either answer is saved in `data.json`; closing the notice with its X answers nothing. The settings tab's **Offer to import `Consistent Attachments and Links` settings** toggle offers it again.
+
+Not imported: **Include paths**, and the **Exclude paths** entries noted above, each named in the notice. The settings the old plugin offers to hand over to `Advanced Rename and Delete Handler` and `Custom Attachment Location`, its backup warning and its suggestion flags stay with it. The old file is only read.
 
 ## Checks only `Vault Caretaker` has
 

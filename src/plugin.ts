@@ -74,6 +74,7 @@ import {
 } from './command-handlers/check-command-handlers.ts';
 import { FixIncompatiblePathsCommandHandler } from './command-handlers/fix-incompatible-paths-command-handler.ts';
 import { CommunityPluginComponent } from './community-plugin-component.ts';
+import { ConsistentAttachmentsAndLinksImportComponent } from './consistent-attachments-and-links-import-component.ts';
 import { EditorProblems } from './editor-problems.ts';
 import { ExternalUrlCheckComponent } from './external-url-check-component.ts';
 import { HtmlCheckComponent } from './html-check-component.ts';
@@ -134,6 +135,10 @@ The components that judge the vault, which a mode change restarts.
 type CheckComponents = Pick<VaultCheckerConstructorParams, 'communityPluginComponent' | 'externalUrlCheckComponent' | 'htmlCheckComponent' | 'misplacedAttachmentComponent' | 'pathCompatibilityComponent' | 'syntaxCheckComponent'>;
 
 export class Plugin extends PluginBase {
+  /**
+  Offers to import the settings of `Consistent Attachments and Links`.
+  */
+  public consistentAttachmentsAndLinksImportComponent: ConsistentAttachmentsAndLinksImportComponent | null = null;
   /**
   The HTML checks, whose status the Problems view shows while HTML is not fully checked.
   */
@@ -329,6 +334,9 @@ export class Plugin extends PluginBase {
     await settingsComponent.whenLoadedFromFile();
     this.settingsComponent = settingsComponent;
     await this.rememberWindowsVaultRoot(settingsComponent);
+    this.consistentAttachmentsAndLinksImportComponent = this.addChild(
+      new ConsistentAttachmentsAndLinksImportComponent({ app: this.app, pluginNoticeComponent: this.pluginNoticeComponent, settingsComponent })
+    );
     const isContinuous = (group: CheckGroup): boolean => isGroupContinuous(group, this.pluginSettings);
     this.linkEngine = new LinkEngine({
       app: this.app,
