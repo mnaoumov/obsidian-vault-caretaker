@@ -1,3 +1,9 @@
+---
+obsidian-dev-toolkit:
+  docs-site:
+    publish: false
+---
+
 # Source
 
 This note supplies the links used by the [live-link walkthrough](<../../01 Live links.md>).

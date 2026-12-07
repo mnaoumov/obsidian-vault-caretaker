@@ -1,3 +1,9 @@
+---
+obsidian-dev-toolkit:
+  docs-site:
+    publish: false
+---
+
 # Links
 
 1. Opens: [Obsidian](https://obsidian.md/)

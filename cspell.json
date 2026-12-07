@@ -81,7 +81,11 @@
     "wasm",
     "wdio",
     "wikilink",
-    "wikilinks"
+    "wikilinks",
+    "linecap",
+    "linejoin",
+    "resvg",
+    "satteri"
   ],
   "ignoreRegExpList": [
     "/GHSA(-[0-9a-z]{4}){3}/g"
