@@ -127,6 +127,16 @@ Turn on **Hide planned notes** to keep only the links that are probably broken. 
 
 Use the kind, severity and folder filters to narrow the list. **Ignore paths in Problems** in settings accepts one path, folder or glob per line: `Archive`, `**/Drafts/**`, or `Private/*.md`. These filters affect the panel. Reference-style unlinking is unavailable in notes containing `%%` comments; replacement targets remain available.
 
+### Fix modes
+
+The checks whose problems **Fix all unambiguous** can fix also have a **Fix** setting, shown under their severity. These are links to a missing note, links to a missing heading or block, a frontmatter value that does not parse or that YAML reads differently from how it is written, an unclosed code fence, an unquoted link in frontmatter, and an unterminated quote.
+
+1. **Report only** (the default): the problem is listed, and you fix it yourself.
+2. **Fix automatically**: in continuous mode, the one quick fix is applied as soon as the problem is found. A check command applies it at the end of the check. A notice names each change and offers **Undo**.
+3. **Fix after confirming**: the same fixes, but a preview lists them first and nothing changes until you confirm.
+
+Only a problem with exactly one fix is ever changed, and the same rules as **Fix all unambiguous** decide which problems qualify. A problem with several candidates stays listed for you to choose. A note is left alone while you type in it, and is fixed once you switch to another tab. A problem that has no single fix is tried once, not on every keystroke. The setting is disabled while its check is **Off**.
+
 ## Editor problems
 
 Problems with a known source range are underlined in the editor: a wavy line for an error or a warning, a dotted one for info or a suggestion. Hover over an underline and choose **Quick fixes**, or place the cursor inside the link and run `Vault Caretaker: Quick fixes at cursor`. These use the same repairs and Undo as the Problems view. Underlines clear while edits await fresh metadata. Frontmatter links remain in the panel because Obsidian does not supply their exact text ranges.

@@ -9,6 +9,10 @@ import {
 } from '@mnaoumov/obsidian-lib/path-compatibility';
 import { pathsValidator } from '@mnaoumov/obsidian-lib/path-settings';
 
+import {
+  isCheckFixMode,
+  isFixableCheck
+} from './check-fix-mode.ts';
 import { RUN_MODE_GROUPS } from './check-run-mode.ts';
 import { getForbiddenCharacterReplacementsValidationMessage } from './forbidden-character-replacements.ts';
 import {
@@ -38,6 +42,7 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
   }
 
   protected override registerValidators(): void {
+    this.registerValidator('checkFixModes', (value) => validate(Object.entries(value).every(([check, mode]) => PROBLEM_CHECKS.some((known) => known === check && isFixableCheck(known)) && isCheckFixMode(mode)), 'Choose one of the listed fix modes for every check that takes one.'));
     this.registerValidator('checkMode', (value) => validate(Object.values(CheckMode).includes(value), 'Choose one of the listed modes.'));
     this.registerValidator('checkRunModes', (value) => validate(Object.entries(value).every(([group, mode]) => RUN_MODE_GROUPS.some((known) => known === group) && Object.values(CheckMode).includes(mode)), 'Choose one of the listed modes for every group.'));
     this.registerValidator('externalAttachmentLinkMode', (value) => validate(Object.values(ExternalAttachmentLinkMode).includes(value), 'Choose one of the listed modes.'));
