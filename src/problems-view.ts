@@ -479,7 +479,7 @@ export class ProblemsView extends ItemView {
 /**
 The preview of a batch fix: what it changes, line by line, and how many shown problems it leaves for an explicit choice.
 */
-function renderFixPreview(plan: UnambiguousFixPlan, shownCount: number): DocumentFragment {
+export function renderFixPreview(plan: UnambiguousFixPlan, shownCount: number): DocumentFragment {
   const fragment = createFragment();
   const left = shownCount - plan.fixes.length;
   fragment.createEl('p', {

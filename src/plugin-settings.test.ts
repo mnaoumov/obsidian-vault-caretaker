@@ -22,6 +22,10 @@ import {
 } from 'vitest';
 
 import {
+  CheckFixMode,
+  isFixableCheck
+} from './check-fix-mode.ts';
+import {
   RUN_MODE_GROUP_LABELS,
   RUN_MODE_GROUPS
 } from './check-run-mode.ts';
@@ -37,7 +41,11 @@ import {
   togglePlatform
 } from './plugin-settings.ts';
 import { Plugin } from './plugin.ts';
-import { ProblemSeverity } from './problem-severity.ts';
+import {
+  PROBLEM_CHECK_LABELS,
+  PROBLEM_CHECKS,
+  ProblemSeverity
+} from './problem-severity.ts';
 
 interface BindingHost {
   readonly bind: (params: BindingParams) => void;
@@ -200,5 +208,41 @@ describe('Settings tab', () => {
     expect(getRunModeDescription('syntax')).not.toContain('while links do');
     expect(parseCheckMode(CheckMode.OnDemand)).toBe(CheckMode.OnDemand);
     tab.hide();
+  });
+
+  it('offers a fix mode beside each check that takes one, disabled while the check is off', async () => {
+    const component = await load({});
+    const plugin = new Plugin(App.createConfigured__().asOriginalType__(), manifest);
+    const tab = new PluginSettingsTab({ plugin, pluginSettingsComponent: component });
+    const bound: BindingParams[] = [];
+    vi.spyOn(castTo<BindingHost>(tab), 'bind').mockImplementation((params) => {
+      bound.push(params);
+    });
+    const group = new SettingGroup(tab.containerEl);
+    const fixDefinitions = tab.getSettingDefinitions().filter((definition) => 'name' in definition && definition.name.startsWith('Fix: '));
+    expect(fixDefinitions.map((definition) => 'name' in definition && definition.name)).toEqual(PROBLEM_CHECKS.filter((check) => isFixableCheck(check)).map((check) => `Fix: ${PROBLEM_CHECK_LABELS[check]}`));
+    for (const definition of fixDefinitions) {
+      if ('render' in definition) {
+        definition.render(new Setting(tab.containerEl), group);
+      }
+    }
+    const [first] = bound;
+    expect(first?.pluginSettingsToComponentValueConverter?.({})).toBe(CheckFixMode.ReportOnly);
+    expect(first?.componentToPluginSettingsValueConverter?.(CheckFixMode.AutoFix)).toEqual({ 'broken-fragment': CheckFixMode.AutoFix });
+    expect(first?.componentToPluginSettingsValueConverter?.('Unknown')).toEqual({});
+    const { disabled } = castTo<Record<'disabled', () => boolean>>(fixDefinitions[0]);
+    expect(disabled()).toBe(false);
+    await component.setProperty('checkSeverities', { 'broken-fragment': ProblemSeverity.Off });
+    expect(disabled()).toBe(true);
+    tab.hide();
+  });
+
+  it('reads a saved fix mode for a check that takes none, or that is not a mode, as unset', async () => {
+    const component = await load({ checkFixModes: { 'incompatible-path': CheckFixMode.AutoFix } });
+    expect(component.settings.checkFixModes).toEqual({});
+    const other = await load({ checkFixModes: { 'broken-link': 'Sometimes' } });
+    expect(other.settings.checkFixModes).toEqual({});
+    const valid = await load({ checkFixModes: { 'broken-link': CheckFixMode.FixOnConfirm } });
+    expect(valid.settings.checkFixModes).toEqual({ 'broken-link': CheckFixMode.FixOnConfirm });
   });
 });

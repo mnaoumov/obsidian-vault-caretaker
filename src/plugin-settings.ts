@@ -5,6 +5,7 @@ import {
   PathCompatibilityPlatform
 } from '@mnaoumov/obsidian-lib/path-compatibility';
 
+import type { CheckFixMode } from './check-fix-mode.ts';
 import type { CheckGroup } from './check-run-mode.ts';
 import type {
   ProblemCheck,
@@ -36,6 +37,11 @@ export enum CheckMode {
 The plugin's settings, saved in its data file under these names.
 */
 export class PluginSettings {
+  /**
+  What happens to a problem of each check once it is found, where the user chose other than report only. Only the
+  checks in `FIXABLE_CHECKS` take a mode.
+  */
+  public checkFixModes: Partial<Record<ProblemCheck, CheckFixMode>> = {};
   /**
   When the vault is checked.
   */

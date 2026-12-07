@@ -12,6 +12,7 @@ import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/pl
 import { PluginDataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
 import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
+import { confirm } from '@mnaoumov/obsidian-lib/modals/confirm';
 import {
   getCurrentPathCompatibilityPlatform,
   PATH_COMPATIBILITY_PLATFORMS,
@@ -37,16 +38,31 @@ import type { RangedLinkProblem } from './editor-problems.ts';
 import type { ExternalUrlCheckSettings } from './external-url-check-component.ts';
 import type { OriginalNamePreservation } from './incompatible-path-fixer.ts';
 import type { LinkProblem } from './link-model.ts';
-import type { PathRepairScope } from './problem-fixes.ts';
+import type {
+  PathRepairScope,
+  UnambiguousFixPlan
+} from './problem-fixes.ts';
 import type { UnicodeNormalizationOutcome } from './unicode-name-normalizer.ts';
 import type {
   VaultCheck,
   VaultCheckerConstructorParams
 } from './vault-checker.ts';
 
+import { AutoFixComponent } from './auto-fix-component.ts';
 import { AutoRepairComponent } from './auto-repair-component.ts';
-import { isGroupContinuous } from './check-run-mode.ts';
-import { VAULT_SCOPE } from './check-scope.ts';
+import {
+  CheckFixMode,
+  getProblemFixMode
+} from './check-fix-mode.ts';
+import { CheckFixer } from './check-fixer.ts';
+import {
+  getProblemGroup,
+  isGroupContinuous
+} from './check-run-mode.ts';
+import {
+  isInScope,
+  VAULT_SCOPE
+} from './check-scope.ts';
 import {
   CheckFileCommandHandler,
   CheckFileInEditorCommandHandler,
@@ -90,7 +106,8 @@ import {
 } from './problem-severity.ts';
 import {
   PROBLEMS_VIEW_TYPE,
-  ProblemsView
+  ProblemsView,
+  renderFixPreview
 } from './problems-view.ts';
 import { RenameHandlerBatchComponent } from './rename-handler-batch-component.ts';
 import { showRepairNotice } from './repair-notice.ts';
@@ -104,6 +121,7 @@ const MILLISECONDS_PER_HOUR = 3_600_000;
 interface AppliedSettings {
   readonly attachmentRules: readonly unknown[];
   readonly externalUrlRules: readonly unknown[];
+  readonly fixModes: string;
   readonly htmlRules: readonly unknown[];
   readonly pathRules: readonly (boolean | number | string)[];
   readonly runModes: string;
@@ -143,6 +161,8 @@ export class Plugin extends PluginBase {
     return this.settingsComponent?.settings ?? DEFAULT_SETTINGS;
   }
 
+  private autoFixComponent: AutoFixComponent | null = null;
+  private checkFixer: CheckFixer | null = null;
   private incompatiblePathFixer: IncompatiblePathFixer | null = null;
   private readonly pathRuleCache = new PathRuleCache();
   private readonly sharedPathRuleCache = new PathRuleCache();
@@ -260,6 +280,7 @@ export class Plugin extends PluginBase {
     }
     await this.openProblems();
     this.getProblemsView()?.setScope(scope);
+    await this.fixCheckedProblems(scope);
   }
 
   /**
@@ -404,6 +425,33 @@ export class Plugin extends PluginBase {
     this.registerEditorExtension(castTo(repairs.extension));
     this.problemFixes = new ProblemFixes({ addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern), app: this.app, getFolderNoteFileNames: (): readonly string[] => this.pluginSettings.folderNoteFileNames, getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(), getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(), normalizeUnicodeName: (file): Promise<UnicodeNormalizationOutcome> => pathCompatibilityComponent.normalizeUnicodeName(file), notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent), repairs, runBulkOperation, shouldUseGitHistory: (): boolean => this.pluginSettings.shouldUseGitHistory });
     const engine = this.linkEngine;
+    const getFixMode = (problem: LinkProblem): CheckFixMode => getProblemFixMode(problem, this.pluginSettings);
+    this.checkFixer = new CheckFixer({
+      confirmPlan: (plan: UnambiguousFixPlan, problemCount: number): Promise<boolean> =>
+        confirm({
+          app: this.app,
+          cssClasses: ['vault-caretaker-fix-all-preview'],
+          message: renderFixPreview(plan, problemCount),
+          okButtonText: `Apply ${String(plan.fixes.length)} fix(es)`,
+          title: 'Fix the problems found'
+        }),
+      getMode: getFixMode,
+      problemFixes: this.problemFixes
+    });
+    this.autoFixComponent = this.addChild(
+      new AutoFixComponent({
+        app: this.app,
+        engine,
+        fixer: this.checkFixer,
+        isFollowed: (problem): boolean => {
+          const group = getProblemGroup(problem);
+          return getFixMode(problem) !== CheckFixMode.ReportOnly && group !== null && isContinuous(group);
+        },
+        onError: (error): void => {
+          this.showProblemError(error);
+        }
+      })
+    );
     const diagnostics = new EditorProblems({
       getPath: (state): null | string => state.field(castTo<StateField<MarkdownFileInfo>>(editorInfoField), false)?.file?.path ?? null,
       getProblems: (path): readonly LinkProblem[] => engine.getProblems(path),
@@ -489,6 +537,17 @@ export class Plugin extends PluginBase {
   }
 
   /**
+  Ends a check command by fixing the problems it listed whose check is set to fix automatically or on confirm.
+  */
+  private async fixCheckedProblems(scope: CheckScope): Promise<void> {
+    try {
+      await this.checkFixer?.fix(() => this.getProblems().filter((problem) => isInScope(problem.row.sourcePath, scope)));
+    } catch (error) {
+      this.showProblemError(error);
+    }
+  }
+
+  /**
   Applies a changed setting at once, whether the user changed it here or it synced from another device.
   */
   private followSettings(settingsComponent: PluginSettingsComponent, checks: CheckComponents): void {
@@ -500,6 +559,9 @@ export class Plugin extends PluginBase {
       if (applied.runModes !== previous.runModes) {
         this.restartChecks(checks);
         return;
+      }
+      if (applied.fixModes !== previous.fixModes) {
+        this.autoFixComponent?.fixAll();
       }
       if (!isDeepEqual(applied.pathRules, previous.pathRules)) {
         checks.pathCompatibilityComponent.refresh();
@@ -642,6 +704,7 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
   return {
     attachmentRules: [settings.externalAttachmentLinkMode, isCheckEnabled('misplaced-attachment', settings), [...settings.sharedAttachmentPaths], [...settings.treatAsAttachmentExtensions]],
     externalUrlRules: [settings.isExternalUrlCheckEnabled, [...settings.externalUrlIgnorePatterns], { ...settings.externalUrlSeverities }],
+    fixModes: JSON.stringify(settings.checkFixModes),
     htmlRules: [isCheckEnabled('html', settings)],
     pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms],
     runModes: JSON.stringify([settings.checkMode, settings.checkRunModes]),

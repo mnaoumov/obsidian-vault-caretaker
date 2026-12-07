@@ -108,6 +108,16 @@ export interface ProblemFix {
 }
 
 /**
+How a plan is written.
+*/
+export interface ProblemFixesApplyPlanOptions {
+  /**
+  The notice to show in place of the count of fixes, such as the list an automatic fix shows.
+  */
+  readonly message?: string;
+}
+
+/**
 Dependencies shared by quick fixes and their single-operation undo.
 */
 export interface ProblemFixesConstructorParams {
@@ -201,14 +211,15 @@ export class ProblemFixes {
   Each note is written only if it still holds the content the plan was made from, so nothing typed since is lost.
 
   @param plan - The plan.
+  @param options - How it is written.
   */
-  public async applyPlan(plan: UnambiguousFixPlan): Promise<void> {
+  public async applyPlan(plan: UnambiguousFixPlan, options: ProblemFixesApplyPlanOptions = {}): Promise<void> {
     if (plan.edits.length === 0) {
       return;
     }
     const apply = (): Promise<void> => this.params.repairs.applyEdits(plan.edits);
     await (this.params.runBulkOperation ? this.params.runBulkOperation(`Fix ${String(plan.fixes.length)} unambiguous problem(s) in ${String(plan.edits.length)} note(s)`, apply) : apply());
-    this.params.notify(`Applied ${String(plan.fixes.length)} quick fix(es) in ${String(plan.edits.length)} note(s)`, () => this.params.repairs.undo(plan.edits));
+    this.params.notify(options.message ?? `Applied ${String(plan.fixes.length)} quick fix(es) in ${String(plan.edits.length)} note(s)`, () => this.params.repairs.undo(plan.edits));
   }
 
   public async getFixes(problem: LinkProblem): Promise<ProblemFix[]> {

@@ -13,6 +13,14 @@ import type { ProblemCheck } from './problem-severity.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
 
 import {
+  FIX_MODE_LABELS,
+  FIX_MODES,
+  getCheckFixMode,
+  isFixableCheck,
+  parseCheckFixMode,
+  setCheckFixMode
+} from './check-fix-mode.ts';
+import {
   getChosenRunMode,
   getGroupChecks,
   isGroupOff,
@@ -27,6 +35,7 @@ import {
 import {
   DEFAULT_CHECK_SEVERITIES,
   getCheckSeverity,
+  isCheckEnabled,
   isProblemSeverity,
   PROBLEM_CHECK_LABELS,
   PROBLEM_CHECKS,
@@ -43,6 +52,11 @@ import {
 The dropdown options, highest level first.
 */
 const SEVERITY_OPTIONS: Readonly<Record<string, string>> = Object.fromEntries(PROBLEM_SEVERITIES.map((severity) => [severity, PROBLEM_SEVERITY_LABELS[severity]]));
+
+/**
+The fix mode dropdown options, report only first.
+*/
+const FIX_MODE_OPTIONS: Readonly<Record<string, string>> = Object.fromEntries(FIX_MODES.map((mode) => [mode, FIX_MODE_LABELS[mode]]));
 
 const URL_STATUS_DESCRIPTIONS: Readonly<Record<ReportableUrlStatus, string>> = {
   'gone': 'The site says the page does not exist (HTTP 404 or 410).',
@@ -280,7 +294,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
           });
         }
       }),
-      ...PROBLEM_CHECKS.map((check) =>
+      ...PROBLEM_CHECKS.flatMap((check) => [
         this.settingEx({
           desc: `Default: ${PROBLEM_SEVERITY_LABELS[DEFAULT_CHECK_SEVERITIES[check]]}. Error and Warning are problems to fix, Info is a fact worth knowing, Suggestion is an improvement you may take, and Off stops the check. Id for severity overrides: ${check}.`,
           name: `Severity: ${PROBLEM_CHECK_LABELS[check]}`,
@@ -295,8 +309,9 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
               });
             });
           }
-        })
-      ),
+        }),
+        ...(isFixableCheck(check) ? [this.getFixModeSetting(check)] : [])
+      ]),
       this.settingEx({
         desc: 'A different level for some paths, one rule per line: a path, folder or glob, a colon, then check=level entries separated by commas, such as Templates/**: broken-link=off or Archive: *=info. Each check\'s id is shown under its severity; external-url covers every web address and * every check. A later line wins over an earlier one.',
         name: 'Severity overrides',
@@ -373,6 +388,28 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       })
     ];
+  }
+
+  /**
+  The fix mode of one check that takes one, beside its severity; disabled while the check is `Off`.
+  */
+  private getFixModeSetting(check: ProblemCheck): SettingDefinitionItem {
+    return this.settingEx({
+      desc: 'Report only leaves each problem for you. Fix automatically applies its one quick fix as soon as it is found, or at the end of a check command, with a notice that names each change and an Undo. Fix after confirming shows the fixes first. Only a problem with exactly one fix is fixed, and never in a note while you type in it.',
+      disabled: () => !isCheckEnabled(check, this.pluginSettingsComponent.settings),
+      name: `Fix: ${PROBLEM_CHECK_LABELS[check]}`,
+      render: (setting) => {
+        setting.addDropdown((dropdown) => {
+          dropdown.addOptions(FIX_MODE_OPTIONS);
+          this.bind({
+            componentToPluginSettingsValueConverter: (mode: string) => setCheckFixMode(this.pluginSettingsComponent.settings.checkFixModes, check, parseCheckFixMode(mode)),
+            pluginSettingsToComponentValueConverter: (modes) => getCheckFixMode(check, { checkFixModes: modes }),
+            propertyName: 'checkFixModes',
+            valueComponent: dropdown
+          });
+        });
+      }
+    });
   }
 }
 
