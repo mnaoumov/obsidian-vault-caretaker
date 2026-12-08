@@ -1,64 +1,42 @@
+import type { Nodes } from 'mdast';
 import type { ReferenceLinkCache } from 'obsidian';
 
+import { editMarkdown } from '@mnaoumov/obsidian-markdown-parser/mdast';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
-import { fromMarkdown } from 'mdast-util-from-markdown';
-
-interface MarkdownNode {
-  readonly alt?: null | string | undefined;
-  readonly children?: readonly MarkdownNode[] | undefined;
-  readonly identifier?: string | undefined;
-  readonly position?: MarkdownPosition | undefined;
-  readonly type: string;
-}
-
-interface MarkdownPoint {
-  readonly offset?: number | undefined;
-}
-
-interface MarkdownPosition {
-  readonly end: MarkdownPoint;
-  readonly start: MarkdownPoint;
-}
-
-interface TextReplacement {
-  readonly end: number;
-  readonly start: number;
-  readonly text: string;
-}
 
 /**
-Unwraps reference use sites through a Markdown AST, preserving inline formatting and code.
+Unwraps reference use sites through the Obsidian Markdown tree, preserving inline formatting and code, and removes the
+definition. Obsidian comments are read as comments, so a use site hidden in one is left as written.
 */
 export function removeReference(content: string, definition: ReferenceLinkCache): string {
-  // CommonMark does not recognize Obsidian comments. Refuse this case rather than touching hidden text.
-  if (content.includes('%%')) {
-    throw new Error('Reference removal in a note with Obsidian comments is unavailable. Choose a replacement target instead.');
-  }
-  const replacements: TextReplacement[] = [];
   const identifier = normalizeIdentifier(definition.id);
-  function visit(node: MarkdownNode): void {
-    if ((node.type === 'linkReference' || node.type === 'imageReference') && normalizeIdentifier(ensureNonNullable(node.identifier)) === identifier) {
-      const position = ensureNonNullable(node.position);
-      const start = ensureNonNullable(position.start.offset);
-      const end = ensureNonNullable(position.end.offset);
-      const first = node.children?.[0]?.position?.start.offset;
-      const last = node.children?.at(-1)?.position?.end.offset;
-      replacements.push({ end, start, text: first === undefined || last === undefined ? node.alt ?? '' : content.slice(first, last) });
-      return;
+  return editMarkdown(content, (tree, editor) => {
+    function visit(node: Nodes): void {
+      if ((node.type === 'linkReference' || node.type === 'imageReference') && normalizeIdentifier(node.identifier) === identifier) {
+        const position = ensureNonNullable(node.position);
+        const start = ensureNonNullable(position.start.offset);
+        const end = ensureNonNullable(position.end.offset);
+        // The parser always gives an image reference its alt text, an empty string when it has none.
+        editor.replaceRange(start, end, node.type === 'imageReference' ? ensureNonNullable(node.alt) : readCaption(content, node.children));
+        return;
+      }
+      if ('children' in node) {
+        for (const child of node.children) {
+          visit(child);
+        }
+      }
     }
-    for (const child of node.children ?? []) {
-      visit(child);
-    }
-  }
-  visit(fromMarkdown(content));
-  replacements.push({ end: definition.position.end.offset, start: definition.position.start.offset, text: '' });
-  let result = content;
-  for (const replacement of replacements.sort((left, right) => right.start - left.start)) {
-    result = result.slice(0, replacement.start) + replacement.text + result.slice(replacement.end);
-  }
-  return result;
+    visit(tree);
+    editor.replaceRange(definition.position.start.offset, definition.position.end.offset, '');
+  });
 }
 
 function normalizeIdentifier(identifier: string): string {
   return identifier.trim().replaceAll(/\s+/gu, ' ').toLowerCase();
+}
+
+function readCaption(content: string, children: readonly Nodes[]): string {
+  const first = children.at(0)?.position?.start.offset;
+  const last = children.at(-1)?.position?.end.offset;
+  return first === undefined || last === undefined ? '' : content.slice(first, last);
 }
