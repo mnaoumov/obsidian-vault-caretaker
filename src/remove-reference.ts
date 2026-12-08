@@ -16,13 +16,8 @@ export function removeReference(content: string, definition: ReferenceLinkCache)
         const position = ensureNonNullable(node.position);
         const start = ensureNonNullable(position.start.offset);
         const end = ensureNonNullable(position.end.offset);
-        let text = node.type === 'imageReference' ? node.alt ?? '' : '';
-        if (node.type === 'linkReference') {
-          const first = node.children.at(0)?.position?.start.offset;
-          const last = node.children.at(-1)?.position?.end.offset;
-          text = first === undefined || last === undefined ? '' : content.slice(first, last);
-        }
-        editor.replaceRange(start, end, text);
+        // The parser always gives an image reference its alt text, an empty string when it has none.
+        editor.replaceRange(start, end, node.type === 'imageReference' ? ensureNonNullable(node.alt) : readCaption(content, node.children));
         return;
       }
       if ('children' in node) {
@@ -38,4 +33,10 @@ export function removeReference(content: string, definition: ReferenceLinkCache)
 
 function normalizeIdentifier(identifier: string): string {
   return identifier.trim().replaceAll(/\s+/gu, ' ').toLowerCase();
+}
+
+function readCaption(content: string, children: readonly Nodes[]): string {
+  const first = children.at(0)?.position?.start.offset;
+  const last = children.at(-1)?.position?.end.offset;
+  return first === undefined || last === undefined ? '' : content.slice(first, last);
 }
