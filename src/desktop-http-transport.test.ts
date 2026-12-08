@@ -1,3 +1,4 @@
+import { Platform } from 'obsidian';
 import {
   beforeEach,
   describe,
@@ -75,11 +76,18 @@ const mocks = vi.hoisted(() => {
 
 const { state } = mocks;
 
-vi.mock('node:http', () => ({ request: (_url: URL, options: unknown, onResponse: (response: unknown) => void): unknown => mocks.createRequest('http', options, onResponse) }));
-vi.mock('node:https', () => ({ request: (_url: URL, options: unknown, onResponse: (response: unknown) => void): unknown => mocks.createRequest('https', options, onResponse) }));
+function createNodeModule(protocol: string): unknown {
+  return { request: (_url: URL, options: unknown, onResponse: (response: unknown) => void): unknown => mocks.createRequest(protocol, options, onResponse) };
+}
+
+const NODE_MODULES: Readonly<Record<string, unknown>> = {
+  'node:http': createNodeModule('http'),
+  'node:https': createNodeModule('https')
+};
 const REQUEST = { method: 'HEAD', timeoutInMilliseconds: 1000, url: 'https://example.com/a', userAgent: 'agent' } as const;
 
 beforeEach(() => {
+  Object.defineProperty(window, 'require', { configurable: true, value: (id: string): unknown => NODE_MODULES[id] });
   state.mode = 'respond';
   state.location = undefined;
   state.sent.length = 0;
@@ -112,6 +120,18 @@ describe('createDesktopHttpTransport', () => {
     state.mode = 'timeout';
     await expect(createDesktopHttpTransport()(REQUEST)).rejects.toThrow('The site did not answer in time');
     await expect(createDesktopHttpTransport()(REQUEST)).rejects.toBeInstanceOf(UrlTimeoutError);
+  });
+});
+
+describe('createDesktopHttpTransport off desktop', () => {
+  it('refuses to load Node outside the desktop app', () => {
+    const isDesktopApp = Platform.isDesktopApp;
+    Object.assign(Platform, { isDesktopApp: false });
+    try {
+      expect(() => createDesktopHttpTransport()).toThrow('The Node HTTP transport runs only in the desktop app.');
+    } finally {
+      Object.assign(Platform, { isDesktopApp });
+    }
   });
 });
 

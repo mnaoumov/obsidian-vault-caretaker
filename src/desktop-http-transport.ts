@@ -1,7 +1,10 @@
-import type { IncomingMessage } from 'node:http';
+import type {
+  IncomingMessage,
+  request as requestHttp
+} from 'node:http';
+import type { request as requestHttps } from 'node:https';
 
-import { request as requestHttp } from 'node:http';
-import { request as requestHttps } from 'node:https';
+import { Platform } from 'obsidian';
 
 import type {
   HttpProbeRequest,
@@ -13,6 +16,13 @@ import {
   UrlTimeoutError,
   UrlUnreachableError
 } from './url-checker.ts';
+
+/**
+The part of `node:http` or `node:https` the transport reads.
+*/
+interface NodeRequestModule<Request> {
+  readonly request: Request;
+}
 
 /**
 What each Node network error code means, in words a user can act on.
@@ -30,9 +40,20 @@ const ERROR_DESCRIPTIONS: Readonly<Record<string, string>> = {
 /**
 Sends requests with Node, on desktop only. Redirects are not followed here: the checker follows them itself, so it can
 tell a permanent move from a temporary one. The answer's body is never read.
+
+`node:http` and `node:https` are loaded through the renderer's `require()`, behind `Platform.isDesktopApp`, rather than
+imported: a static import is read wherever the bundle runs, and the bundler keeps a dynamic `import()` of a Node module
+native, which the renderer cannot load.
 */
 export function createDesktopHttpTransport(): HttpTransport {
-  return sendRequest;
+  if (!Platform.isDesktopApp) {
+    throw new Error('The Node HTTP transport runs only in the desktop app.');
+  }
+  // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Node's require() lives on the main window, which another window may lack.
+  const http = window.require('node:http') as NodeRequestModule<typeof requestHttp>;
+  // eslint-disable-next-line obsidian-dev-toolkit/prefer-active-window -- Node's require() lives on the main window, which another window may lack.
+  const https = window.require('node:https') as NodeRequestModule<typeof requestHttps>;
+  return (request) => sendRequest(request, new URL(request.url).protocol === 'http:' ? http.request : https.request);
 }
 
 /**
@@ -50,11 +71,9 @@ export function describeNetworkError(error: NodeJS.ErrnoException): string {
   return code ? `${error.message} (${code})` : error.message;
 }
 
-function sendRequest(request: HttpProbeRequest): Promise<HttpProbeResponse> {
+function sendRequest(request: HttpProbeRequest, send: typeof requestHttp | typeof requestHttps): Promise<HttpProbeResponse> {
   return new Promise((resolve, reject) => {
-    const url = new URL(request.url);
-    const send = url.protocol === 'http:' ? requestHttp : requestHttps;
-    const clientRequest = send(url, { headers: { 'Accept': '*/*', 'User-Agent': request.userAgent }, method: request.method }, (response: IncomingMessage) => {
+    const clientRequest = send(new URL(request.url), { headers: { 'Accept': '*/*', 'User-Agent': request.userAgent }, method: request.method }, (response: IncomingMessage) => {
       resolve({ location: response.headers.location ?? null, status: response.statusCode ?? 0 });
       response.destroy();
     });
