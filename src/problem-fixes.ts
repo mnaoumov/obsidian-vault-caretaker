@@ -487,7 +487,7 @@ export class ProblemFixes {
     if (this.params.shouldUseGitHistory?.() === false || !Platform.isDesktopApp || !(adapter instanceof FileSystemAdapter)) {
       return new Map();
     }
-    const { createDesktopGitRunner } = await import('./desktop-git-runner.ts');
+    const { createDesktopGitRunner } = await import('@mnaoumov/obsidian-lib/desktop-git-runner');
     return await loadGitRenames({ runGit: createDesktopGitRunner(adapter.getBasePath()) });
   }
 

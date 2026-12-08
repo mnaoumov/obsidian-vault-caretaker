@@ -251,7 +251,7 @@ describe('Explicit quick fixes', () => {
 
   it('does not read desktop git on mobile and ignores unrelated batch causes', async () => {
     const { problem, service } = await fixture();
-    const desktopGit = await import('./desktop-git-runner.ts');
+    const desktopGit = await import('@mnaoumov/obsidian-lib/desktop-git-runner');
     const createRunner = vi.spyOn(desktopGit, 'createDesktopGitRunner');
     const descriptor = ensureNonNullable(Object.getOwnPropertyDescriptor(Platform, 'isDesktopApp'));
     Object.defineProperty(Platform, 'isDesktopApp', { configurable: true, value: false });
