@@ -26,8 +26,13 @@ describe('Remove reference-style links', () => {
     expect(removeReference(unused, definition(unused))).toBe('Before\n\n');
   });
 
-  it('refuses comments that the CommonMark parser cannot interpret', () => {
-    const content = '%% [caption][ref] %%\n\n[ref]: Missing.md';
-    expect(() => removeReference(content, definition(content))).toThrow('Obsidian comments');
+  it('leaves use sites inside Obsidian comments as written', () => {
+    const content = 'a %% [caption][ref] %% b [x][ref]\n\n%%\n[y][ref]\n%%\n\n[ref]: Missing.md';
+    expect(removeReference(content, definition(content))).toBe('a %% [caption][ref] %% b x\n\n%%\n[y][ref]\n%%\n\n');
+  });
+
+  it('unwraps an image reference without alt text to nothing', () => {
+    const content = 'x ![][ref] y\n\n[ref]: Missing.md';
+    expect(removeReference(content, definition(content))).toBe('x  y\n\n');
   });
 });
