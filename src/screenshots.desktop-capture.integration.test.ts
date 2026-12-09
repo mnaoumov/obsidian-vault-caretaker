@@ -87,9 +87,9 @@ beforeAll(async () => {
   });
 
   await evalInObsidian({
-    async callback({ app }): Promise<void> {
+    async callback({ app, lib: { useVaultConfig } }): Promise<void> {
       // The note's own H1 is its title; an inline title above it would show the name twice.
-      app.vault.setConfig('showInlineTitle', false);
+      await useVaultConfig({ values: { showInlineTitle: false } });
       app.workspace.updateOptions();
       app.workspace.leftSplit.collapse();
       const leaf = app.workspace.getRightLeaf(false);

@@ -187,11 +187,10 @@ describe('Live Problems view and quick fixes', () => {
 
   it('repairs a renamed target in a mixed wikilink, frontmatter and reference-definition batch', async () => {
     const result = await evalInObsidian({
-      async callback({ app, lib: { waitUntil } }) {
+      async callback({ app, lib: { useVaultConfig, waitUntil } }) {
         const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
         const root = 'problems-batch-probe';
-        const oldAuto = app.vault.getConfig('alwaysUpdateLinks');
-        app.vault.setConfig('alwaysUpdateLinks', false);
+        const vaultConfig = await useVaultConfig({ values: { alwaysUpdateLinks: false } });
         await app.vault.createFolder(root);
         const target = await app.vault.create(`${root}/Old.md`, '---\naliases: [Old]\n---\n');
         const source = await app.vault.create(`${root}/Source.md`, `---\nrelated: "[[${root}/Old]]"\n---\n\n[[${root}/Old|Caption]]\n\n[caption][ref]\n\n[ref]: ${root}/Old.md "Title"\n`);
@@ -212,7 +211,7 @@ describe('Live Problems view and quick fixes', () => {
           await waitUntil({ predicate: () => plugin.linkEngine?.getProblems(source.path).length === 0, timeoutInMilliseconds: 8000 });
           return await app.vault.read(source);
         } finally {
-          app.vault.setConfig('alwaysUpdateLinks', oldAuto);
+          await vaultConfig.restore();
           const folder = app.vault.getFolderByPath(root);
           if (folder) {
             await app.fileManager.trashFile(folder);

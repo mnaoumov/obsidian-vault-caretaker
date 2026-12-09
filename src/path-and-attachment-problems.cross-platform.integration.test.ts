@@ -61,10 +61,9 @@ describe('Path and misplaced-attachment problems', () => {
 
   it('reports an embed of an attachment outside the note\'s attachment folder, and moves it there', async () => {
     const result = await evalInObsidian({
-      async callback({ app, lib: { waitUntil } }) {
+      async callback({ app, lib: { useVaultConfig, waitUntil } }) {
         const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
-        const oldFolder = app.vault.getConfig('attachmentFolderPath');
-        app.vault.setConfig('attachmentFolderPath', 'misplaced-probe-home');
+        const vaultConfig = await useVaultConfig({ values: { attachmentFolderPath: 'misplaced-probe-home' } });
         const root = 'misplaced-probe';
         await app.vault.createFolder(root);
         const image = await app.vault.createBinary(`${root}/probe-image.png`, new ArrayBuffer(8));
@@ -85,7 +84,7 @@ describe('Path and misplaced-attachment problems', () => {
           await waitUntil({ predicate: () => misplaced().length === 0, timeoutInMilliseconds: 8000 });
           return { before, label: fix.label, moved: image.path, text: await app.vault.read(note) };
         } finally {
-          app.vault.setConfig('attachmentFolderPath', oldFolder);
+          await vaultConfig.restore();
           await app.fileManager.trashFile(note);
           for (const path of [root, 'misplaced-probe-home']) {
             const folder = app.vault.getFolderByPath(path);

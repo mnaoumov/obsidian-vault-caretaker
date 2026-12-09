@@ -19,6 +19,7 @@ import {
 } from '@mnaoumov/obsidian-lib/path-compatibility';
 import { PluginBase } from '@mnaoumov/obsidian-lib/plugin/plugin';
 import { PluginEventSourceImpl } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
+import { getLoadedViewOfType } from '@mnaoumov/obsidian-lib/view-of-type';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import {
   castTo,
@@ -594,7 +595,7 @@ export class Plugin extends PluginBase {
   }
 
   private getProblemsView(): null | ProblemsView {
-    const view = this.app.workspace.getLeavesOfType(PROBLEMS_VIEW_TYPE)[0]?.view;
+    const view = getLoadedViewOfType(this.app, PROBLEMS_VIEW_TYPE);
     return view instanceof ProblemsView ? view : null;
   }
 
