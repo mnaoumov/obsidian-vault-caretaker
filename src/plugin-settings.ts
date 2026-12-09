@@ -12,6 +12,7 @@ import type {
 } from './problem-severity.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
 
+import { PATH_ENTRY_SYNTAX_VERSION } from './legacy-path-entries.ts';
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { FOLDER_NOTE_FILE_NAMES } from './missing-targets.ts';
 import { DEFAULT_EXTERNAL_URL_SEVERITIES } from './problem-severity.ts';
@@ -93,7 +94,8 @@ export class PluginSettings {
   */
   public forbiddenCharacterReplacements: string[] = [];
   /**
-  Vault-relative paths, folders and globs whose rows the Problems view hides.
+  Vault-relative paths, folders, globs and `/regular expressions/flags` whose rows the Problems view hides, in the
+  `PathSettings` syntax.
   */
   public ignoredPaths: string[] = [];
   /**
@@ -124,6 +126,11 @@ export class PluginSettings {
   other one is the user saying where else the vault is synced.
   */
   public pathCompatibilityPlatforms: PathCompatibilityPlatform[] = getDefaultPlatforms();
+  /**
+  The syntax {@link ignoredPaths} and the path part of {@link severityOverrides} are written in. Saved data without it
+  predates `PathSettings` there, and is converted once at load.
+  */
+  public pathEntrySyntaxVersion = PATH_ENTRY_SYNTAX_VERSION;
   /**
   The length of the longest vault root seen on a Windows device, `0` until one is seen. Kept in the synced data, so
   another device judges Windows' path budget against a real Windows root while {@link maxVaultRootPathLength} is `0`.

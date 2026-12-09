@@ -43,11 +43,40 @@ export class PathRuleCache {
   }
 }
 
+const MAX_CACHED_MATCHERS = 100;
+const matcherCache = new Map<string, PathSettings>();
+
 /**
 Writes a vault path as a `PathSettings` plain-path entry, escaping the characters that would make it a glob.
 */
 export function escapePathSettingsEntry(path: string): string {
   return path.replaceAll(/[*?[\\]/gu, (char) => `\\${char}`);
+}
+
+/**
+Whether a path is matched by any of the entries, in the `PathSettings` syntax: plain paths and folders, globs (`*`,
+`**`, `?`, `[abc]`) and `/regular expressions/flags`, all case-insensitive. A list holding an entry that does not
+compile matches nothing, as `PathSettings` does.
+
+@param path - The vault-relative path.
+@param entries - The entries, such as `Ignore paths in Problems`.
+@param isFolder - Whether the path is a folder, read only by a folder-only glob (one ending in `/`).
+*/
+export function isPathMatchedByEntries(path: string, entries: readonly string[], isFolder = false): boolean {
+  if (entries.length === 0) {
+    return false;
+  }
+  const key = JSON.stringify(entries);
+  let pathSettings = matcherCache.get(key);
+  if (!pathSettings) {
+    if (matcherCache.size >= MAX_CACHED_MATCHERS) {
+      matcherCache.clear();
+    }
+    pathSettings = new PathSettings();
+    pathSettings.excludePaths = [...entries];
+    matcherCache.set(key, pathSettings);
+  }
+  return pathSettings.isPathIgnored(path, isFolder);
 }
 
 function isExcludedByNothing(): boolean {

@@ -99,6 +99,26 @@ describe('Plugin settings', () => {
     });
   });
 
+  it('converts ignore paths and severity override paths saved in the syntax before PathSettings, once', async () => {
+    const { settings } = await load({ ignoredPaths: ['Archive', '*.md', 'a[1].md', ' '], severityOverrides: ['*.md: *=off', 'Templates/**: broken-link=off'] });
+    expect(settings.ignoredPaths).toEqual(['Archive', String.raw`/^[^/]*\.md(?:\/|$)/`, String.raw`a\[1].md`]);
+    expect(settings.severityOverrides).toEqual([String.raw`/^[^/]*\.md(?:\/|$)/: *=off`, 'Templates/**: broken-link=off']);
+
+    const current = await load({ ignoredPaths: ['*.md'], pathEntrySyntaxVersion: 2, severityOverrides: ['*.md: *=off'] });
+    expect(current.settings.ignoredPaths).toEqual(['*.md']);
+    expect(current.settings.severityOverrides).toEqual(['*.md: *=off']);
+  });
+
+  it.each([
+    ['ignoredPaths', ['/(/']],
+    ['severityOverrides', ['Bad[: *=off']]
+  ])('falls back to the default for an invalid %s in the current path syntax', async (propertyName, value) => {
+    const component = await load({ pathEntrySyntaxVersion: 2, [propertyName]: value });
+    const key = castTo<keyof PluginSettings>(propertyName);
+    expect(component.settings[key]).toEqual(component.defaultSettings[key]);
+    expect(component.settingsState.validationMessages[key]).not.toBe('');
+  });
+
   it.each([
     ['checkMode', 'Sometimes'],
     ['checkRunModes', { syntax: 'Sometimes' }],
@@ -144,7 +164,8 @@ describe('Settings tab', () => {
         definition.render(new Setting(tab.containerEl), group);
       }
     }
-    expect(new Set(bound.map((params) => params.propertyName))).toEqual(new Set(Object.keys(new PluginSettings())));
+    // The path entry syntax version is bookkeeping for the load-time conversion, with nothing to show.
+    expect(new Set(bound.map((params) => params.propertyName))).toEqual(new Set(Object.keys(new PluginSettings()).filter((key) => key !== 'pathEntrySyntaxVersion')));
     const toggles = bound.filter((params) => params.propertyName === 'pathCompatibilityPlatforms');
     const values = toggles.map((params) => params.pluginSettingsToComponentValueConverter?.([PathCompatibilityPlatform.Windows]));
     expect(values.filter(Boolean)).toHaveLength(1);

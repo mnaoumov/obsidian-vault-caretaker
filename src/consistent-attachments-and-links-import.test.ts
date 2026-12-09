@@ -92,16 +92,32 @@ describe('mapConsistentAttachmentsAndLinksSettings', () => {
     expect(unsupported[0]?.reason).toContain('Notes, Daily');
   });
 
-  it('reports exclude entries the ignore list cannot read, and converts the keys exclude paths replaced', () => {
+  it('carries exclude paths over as written, and converts the keys exclude paths replaced', () => {
     const { settings, unsupported } = mapConsistentAttachmentsAndLinksSettings({
-      excludePaths: ['Plain', '/^Temp/i', String.raw`Literal\*`, 'Class[ab]'],
+      excludePaths: ['Plain', '/^Temp/i', String.raw`Literal\*`, 'Class[ab]', String.raw`/consistency\-report\.md$/`, String.raw`/.+\.tldraw\.md$/`, ''],
       ignoreFiles: [String.raw`\.tmp`],
       ignoreFolders: ['Old folder', 'Star*folder']
     });
-    expect(settings.ignoredPaths).toEqual(['Plain', 'Old folder']);
+    expect(settings.ignoredPaths).toEqual([
+      'Plain',
+      '/^Temp/i',
+      String.raw`Literal\*`,
+      'Class[ab]',
+      String.raw`/consistency\-report\.md$/`,
+      String.raw`/.+\.tldraw\.md$/`,
+      String.raw`/\.tmp$/`,
+      'Old folder',
+      String.raw`Star\*folder`
+    ]);
+    expect(unsupported).toEqual([]);
+  });
+
+  it('reports only the exclude entries that do not compile', () => {
+    const { settings, unsupported } = mapConsistentAttachmentsAndLinksSettings({ excludePaths: ['Plain', '/(/', 'Bad['] });
+    expect(settings.ignoredPaths).toEqual(['Plain']);
     expect(unsupported).toHaveLength(1);
     expect(unsupported[0]?.name).toBe('Exclude paths');
-    expect(unsupported[0]?.reason).toContain(String.raw`/^Temp/i, Literal\*, Class[ab], /\.tmp$/, Star*folder`);
+    expect(unsupported[0]?.reason).toContain('/(/, Bad[');
   });
 
   it('keeps the Vault Caretaker folder note defaults over an empty list, which is the other plugin\'s default', () => {

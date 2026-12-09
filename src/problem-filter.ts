@@ -6,6 +6,7 @@ import type {
 import type { ProblemSeverity } from './problem-severity.ts';
 
 import { isInScope } from './check-scope.ts';
+import { isPathMatchedByEntries } from './path-rule-cache.ts';
 
 /**
 View filters also provide the shared path exclusion policy for diagnostics consumers.
@@ -108,35 +109,11 @@ export function groupProblems(problems: readonly LinkProblem[], filter: ProblemF
 }
 
 /**
-Matches vault-relative paths and folders, with `*`, `**` and `?` glob wildcards.
+Whether a path is hidden by `Ignore paths in Problems`: plain paths and folders, globs and `/regular expressions/`, in
+the `PathSettings` syntax.
 */
 export function isIgnoredPath(path: string, patterns: readonly string[]): boolean {
-  return patterns.some((pattern) => {
-    const normalized = pattern.trim().replaceAll('\\', '/').replaceAll(/^\/+|\/+$/gu, '');
-    if (!normalized) {
-      return false;
-    }
-    const expression = normalized.split(/(?<wildcard>\*\*\/|\*\*|\*|\?)/u).map((part) => {
-      switch (part) {
-        case '?': {
-          return '[^/]';
-        }
-        case '*': {
-          return '[^/]*';
-        }
-        case '**': {
-          return '.*';
-        }
-        case '**/': {
-          return '(?:.*/)?';
-        }
-        default: {
-          return part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-        }
-      }
-    }).join('');
-    return new RegExp(`^(?:${expression})(?:/.*)?$`, 'u').test(path);
-  });
+  return isPathMatchedByEntries(path, patterns);
 }
 
 function isShown(problem: LinkProblem, filter: ProblemFilter, folder: string): boolean {

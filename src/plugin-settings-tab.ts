@@ -124,7 +124,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         })
       ),
       this.settingEx({
-        desc: 'One vault-relative path, folder or glob per line. Use * for part of a name, ** for any folders, and ? for one character.',
+        desc: 'One vault-relative path, folder, glob or /regular expression/ per line, such as Archive, **/*.tldraw.md or /draft\\.md$/. In a glob, * is part of a name, ** any folders, ? one character and [abc] one of them; a glob with no / matches a name in any folder. Letter case is ignored.',
         name: 'Ignore paths in Problems',
         render: (setting) => {
           setting.addMultipleText((multipleText) => {
@@ -327,7 +327,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         ...(isFixableCheck(check) ? [this.getFixModeSetting(check)] : [])
       ]),
       this.settingEx({
-        desc: 'A different level for some paths, one rule per line: a path, folder or glob, a colon, then check=level entries separated by commas, such as Templates/**: broken-link=off or Archive: *=info. Each check\'s id is shown under its severity; external-url covers every web address and * every check. A later line wins over an earlier one.',
+        desc: 'A different level for some paths, one rule per line: a path, folder, glob or /regular expression/ as in Ignore paths in Problems, a colon, then check=level entries separated by commas, such as Templates/**: broken-link=off or Archive: *=info. Each check\'s id is shown under its severity; external-url covers every web address and * every check. A later line wins over an earlier one.',
         name: 'Severity overrides',
         render: (setting) => {
           setting.addMultipleText((multipleText) => {

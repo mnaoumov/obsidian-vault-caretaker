@@ -6,6 +6,7 @@ import {
 
 import {
   escapePathSettingsEntry,
+  isPathMatchedByEntries,
   PathRuleCache
 } from './path-rule-cache.ts';
 
@@ -39,5 +40,18 @@ describe('PathRuleCache', () => {
     const isExcluded = new PathRuleCache().getExclusion([entry]);
     expect(isExcluded('Slides/2025[1]*?.pptx', false)).toBe(true);
     expect(isExcluded('Slides/20251ab.pptx', false)).toBe(false);
+  });
+});
+
+describe('isPathMatchedByEntries', () => {
+  it('matches nothing with no entries, and keeps answering after its cache of lists fills', () => {
+    expect(isPathMatchedByEntries('a.md', [])).toBe(false);
+    for (let index = 0; index <= 100; index++) {
+      const folder = `folder${String(index)}`;
+      expect(isPathMatchedByEntries(`${folder}/a.md`, [folder])).toBe(true);
+    }
+    expect(isPathMatchedByEntries('folder0/a.md', ['folder0'])).toBe(true);
+    expect(isPathMatchedByEntries('Drafts', ['drafts/'], true)).toBe(true);
+    expect(isPathMatchedByEntries('Drafts', ['drafts*/'], false)).toBe(false);
   });
 });

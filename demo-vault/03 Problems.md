@@ -17,7 +17,7 @@ In the editor, the same broken link has a wavy underline. Hover over it and pres
 
 For a missing block id, quick fixes list paragraphs on which to restore it. Choose the paragraph you meant. For a missing note, candidates explain their evidence; the plugin never silently selects among them. When several links share a renamed endpoint, a grouped action updates them together.
 
-Use **Problem kind** and **Folder** to narrow the list. In settings, **Ignore paths in Problems** accepts one path, folder or glob per line, such as `Archive` or `**/Drafts/**`. Ignoring hides panel rows; it does not change notes or disable automatic repairs.
+Use **Problem kind** and **Folder** to narrow the list. In settings, **Ignore paths in Problems** accepts one path, folder, glob or `/regular expression/` per line, such as `Archive`, `**/Drafts/**`, `*.tldraw.md` or `/consistency-report\.md$/`. A glob with no `/` matches a name in any folder, and letter case is ignored. Ignoring hides panel rows; it does not change notes or disable automatic repairs.
 
 Reference-style unlinking keeps the captions at use sites and removes their definition. In notes containing `%%` comments it is conservatively refused; choose a replacement target instead. Undo refuses to replace a note edited after a fix.
 
