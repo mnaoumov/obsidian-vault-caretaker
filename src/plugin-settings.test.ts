@@ -1,7 +1,6 @@
 import type { PluginEventMap } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import type { PluginManifest } from 'obsidian';
 
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import {
   getCurrentPathCompatibilityPlatform,
   PathCompatibilityPlatform
@@ -29,6 +28,7 @@ import {
   RUN_MODE_GROUP_LABELS,
   RUN_MODE_GROUPS
 } from './check-run-mode.ts';
+import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { PluginSettingsComponent } from './plugin-settings-component.ts';
 import {
   getRunModeDescription,

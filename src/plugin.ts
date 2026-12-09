@@ -11,7 +11,6 @@ import { BulkOperationCommitComponent } from '@mnaoumov/obsidian-lib/components/
 import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/plugin-settings-tab-component';
 import { PluginDataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import { confirm } from '@mnaoumov/obsidian-lib/modals/confirm';
 import {
   getCurrentPathCompatibilityPlatform,
@@ -87,6 +86,7 @@ import {
 import { LinkEngineComponent } from './link-engine-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
+import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { NoteSeverityComponent } from './note-severity-component.ts';
 import { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import {

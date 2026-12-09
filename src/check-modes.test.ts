@@ -12,7 +12,6 @@ import type {
 
 import { EditorState } from '@codemirror/state';
 import { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import { PathCompatibilityViolationType } from '@mnaoumov/obsidian-lib/path-compatibility';
 import {
   noop,
@@ -47,6 +46,7 @@ import {
 } from './command-handlers/check-command-handlers.ts';
 import { getCommunityPluginsConfigPath } from './community-plugin-component.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
+import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { CheckMode } from './plugin-settings.ts';
 import { Plugin } from './plugin.ts';
 import {
@@ -67,8 +67,8 @@ vi.mock('@mnaoumov/obsidian-lib/modals/select-item', () => ({ selectItem }));
 const { webTransport } = vi.hoisted(() => ({ webTransport: vi.fn<() => Promise<unknown>>() }));
 vi.mock('./desktop-http-transport.ts', () => ({ createDesktopHttpTransport: (): unknown => webTransport }));
 vi.mock('./request-url-transport.ts', () => ({ createRequestUrlTransport: (): unknown => webTransport }));
-vi.mock('@mnaoumov/obsidian-lib/misplaced-attachment', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@mnaoumov/obsidian-lib/misplaced-attachment')>()),
+vi.mock('./misplaced-attachment.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./misplaced-attachment.ts')>()),
   getAttachmentPlacement
 }));
 

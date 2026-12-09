@@ -1,6 +1,5 @@
 import type { SettingDefinitionItem } from 'obsidian';
 
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import {
   PATH_COMPATIBILITY_PLATFORM_LABELS,
   PATH_COMPATIBILITY_PLATFORMS
@@ -28,6 +27,7 @@ import {
   RUN_MODE_GROUPS,
   setCheckRunMode
 } from './check-run-mode.ts';
+import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import {
   CheckMode,
   togglePlatform

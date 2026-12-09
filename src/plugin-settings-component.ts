@@ -2,7 +2,6 @@ import type { DataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 
 import { PluginSettingsComponentBase } from '@mnaoumov/obsidian-lib/components/plugin-settings-component';
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import {
   getForbiddenCharacterReplacementValidationMessage,
   PATH_COMPATIBILITY_PLATFORMS
@@ -15,6 +14,7 @@ import {
 } from './check-fix-mode.ts';
 import { RUN_MODE_GROUPS } from './check-run-mode.ts';
 import { getForbiddenCharacterReplacementsValidationMessage } from './forbidden-character-replacements.ts';
+import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import {
   CheckMode,
   PluginSettings

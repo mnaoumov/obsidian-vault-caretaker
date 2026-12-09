@@ -1,4 +1,3 @@
-import type { GitRename } from '@mnaoumov/obsidian-lib/broken-link-candidates';
 import type { PathCompatibilityViolation } from '@mnaoumov/obsidian-lib/path-compatibility';
 import type {
   App,
@@ -7,10 +6,6 @@ import type {
   TFile
 } from 'obsidian';
 
-import {
-  BrokenLinkCandidateFinder,
-  BrokenLinkEvidenceKind
-} from '@mnaoumov/obsidian-lib/broken-link-candidates';
 import { loadGitRenames } from '@mnaoumov/obsidian-lib/git-rename-history';
 import {
   editReferencesInContent,
@@ -18,7 +13,6 @@ import {
   LinkStyle
 } from '@mnaoumov/obsidian-lib/link';
 import { parseMetadata } from '@mnaoumov/obsidian-lib/metadata-cache';
-import { getAttachmentPlacement } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import { parseLink } from '@mnaoumov/obsidian-lib/parse-link';
 import { PathCompatibilityViolationType } from '@mnaoumov/obsidian-lib/path-compatibility';
 import {
@@ -39,6 +33,7 @@ import type {
   AutoRepairComponent,
   RepairFileEdit
 } from './auto-repair-component.ts';
+import type { GitRename } from './broken-link-candidates.ts';
 import type {
   ExternalUrlFinding,
   LinkChange,
@@ -53,9 +48,14 @@ import type {
 } from './syntax-checks.ts';
 
 import {
+  BrokenLinkCandidateFinder,
+  BrokenLinkEvidenceKind
+} from './broken-link-candidates.ts';
+import {
   findUnambiguousFragment,
   rankFragmentCandidates
 } from './fragment-candidates.ts';
+import { getAttachmentPlacement } from './misplaced-attachment.ts';
 import {
   decodeLink,
   getMissingPath,

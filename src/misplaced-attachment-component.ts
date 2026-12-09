@@ -9,11 +9,6 @@ import { CaseInsensitiveFileIndexComponent } from '@mnaoumov/obsidian-lib/compon
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import { isNote } from '@mnaoumov/obsidian-lib/file-system';
 import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
-import {
-  ExternalAttachmentLinkMode,
-  getAttachmentPlacement,
-  MisplacedAttachmentIndex
-} from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { noop } from '@mnaoumov/typescript-lib/function';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
@@ -23,6 +18,12 @@ import type {
   MisplacedAttachmentEntry
 } from './link-engine.ts';
 import type { LinkRow } from './link-model.ts';
+
+import {
+  ExternalAttachmentLinkMode,
+  getAttachmentPlacement,
+  MisplacedAttachmentIndex
+} from './misplaced-attachment.ts';
 
 /**
 The note-shaped files that travel as attachments, as `Consistent Attachments and Links` treats them by default.

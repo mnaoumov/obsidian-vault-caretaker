@@ -10,7 +10,6 @@ import type {
 import { getCaseInsensitiveFileIndex } from '@mnaoumov/obsidian-lib/case-insensitive-file-index';
 import { CaseInsensitiveFileIndexComponent } from '@mnaoumov/obsidian-lib/components/case-insensitive-file-index-component';
 import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import {
   NameCollisionKind,
   PathCompatibilityPlatform,
@@ -34,6 +33,7 @@ import type { PathRepairScope } from './problem-fixes.ts';
 import { AutoRepairComponent } from './auto-repair-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
+import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import { PROBLEM_KIND_LABELS } from './problem-filter.ts';
 import { ProblemFixes } from './problem-fixes.ts';
