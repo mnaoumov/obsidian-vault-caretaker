@@ -7,14 +7,23 @@ import {
   invokeAsyncSafely,
   sleep
 } from '@mnaoumov/typescript-lib/async';
+import { debounce } from 'obsidian';
 
-import type { AdvancedMetadataCacheHtmlApi } from './advanced-metadata-cache.ts';
+import type {
+  AdvancedMetadataCacheHtmlApi,
+  HtmlDiagnostic,
+  HtmlRange
+} from './advanced-metadata-cache.ts';
 import type { LinkEngine } from './link-engine.ts';
 
 import {
   ADVANCED_METADATA_CACHE_HTML_API_VERSION_RANGE,
   ADVANCED_METADATA_CACHE_PLUGIN_ID
 } from './advanced-metadata-cache.ts';
+import {
+  findMissingHtmlResources,
+  getHtmlResourceRanges
+} from './html-resources.ts';
 
 /**
 How long the first re-query of an edited note waits; each later one waits twice as long.
@@ -30,6 +39,11 @@ const PENDING_EDIT_BACKOFF_FACTOR = 2;
 How many times an edited note is re-queried while the provider still answers `null` for it.
 */
 const PENDING_EDIT_MAX_RETRIES = 5;
+
+/**
+How long a burst of file creations, deletions and renames is let settle before the resource tags are resolved again.
+*/
+const RESOLVE_AGAIN_DELAY_IN_MILLISECONDS = 300;
 
 /**
 Lifecycle dependencies for HTML checks.
@@ -48,12 +62,22 @@ export interface HtmlCheckComponentConstructorParams {
 }
 
 /**
+What the provider answered for one note: its diagnostics and its HTML resource tags.
+*/
+interface HtmlNoteAnswer {
+  readonly diagnostics: readonly HtmlDiagnostic[];
+  readonly resourceRanges: readonly HtmlRange[];
+}
+
+/**
 Feeds the engine HTML problems from `Advanced Metadata Cache`'s shared HTML index.
 
 Nothing here parses Markdown or HTML: the provider keeps one persisted index of each note's HTML candidates and judges
-them through Obsidian's own sanitizer. One query per note at layout ready, then one per metadata change. While the
-provider is missing, or answers `null` because its opt-in `HTML` module is off, the status says the vault was not
-checked, so an empty list never reads as a clean vault.
+them through Obsidian's own sanitizer. One query per note at layout ready, then one per metadata change. The `src` of
+each resource tag the provider indexed (`<img>`, `<audio>`, `<video>`, `<source>`) is resolved here as the reading view
+resolves it, and resolved again when files are created, deleted or renamed, so a missing file is reported and an added
+one clears it. While the provider is missing, or answers `null` because its opt-in `HTML` module is off, the status
+says the vault was not checked, so an empty list never reads as a clean vault.
 */
 export class HtmlCheckComponent extends ComponentEx {
   /**
@@ -76,6 +100,10 @@ export class HtmlCheckComponent extends ComponentEx {
   }
 
   private abortController = new AbortController();
+  /**
+  The last answer of each note that holds a resource tag, kept to resolve its tags again when files change.
+  */
+  private readonly answers = new Map<string, HtmlNoteAnswer>();
   private api: AdvancedMetadataCacheHtmlApi | null = null;
   private readonly app: App;
   private readonly changedDuringScan = new Set<string>();
@@ -83,6 +111,14 @@ export class HtmlCheckComponent extends ComponentEx {
   private readonly isEnabled: () => boolean;
   private isScanning = false;
   private readonly onStatusChanged: () => void;
+  private readonly resolveAgainDebounced = debounce(
+    (): void => {
+      this.resolveAgain();
+    },
+    RESOLVE_AGAIN_DELAY_IN_MILLISECONDS,
+    true
+  );
+
   private readonly uncheckedPaths = new Set<string>();
 
   public constructor(params: HtmlCheckComponentConstructorParams) {
@@ -100,10 +136,14 @@ export class HtmlCheckComponent extends ComponentEx {
     if (!this.isEnabled()) {
       return;
     }
+    const api = this.api;
+    if (!api) {
+      return;
+    }
     const signal = this.abortController.signal;
-    const diagnostics = await this.api?.getHtmlDiagnosticsSafe(path);
-    if (diagnostics !== undefined && !signal.aborted) {
-      this.publish(path, diagnostics);
+    const answer = await query(api, path);
+    if (!signal.aborted) {
+      this.publish(path, answer);
     }
   }
 
@@ -121,6 +161,7 @@ export class HtmlCheckComponent extends ComponentEx {
     this.register(() => {
       ref.off('change', connect);
       this.abortController.abort();
+      this.resolveAgainDebounced.cancel();
     });
     this.registerEvent(this.app.metadataCache.on('changed', (file) => {
       if (this.isScanning) {
@@ -131,12 +172,23 @@ export class HtmlCheckComponent extends ComponentEx {
       }
       invokeAsyncSafely(() => this.refresh(file.path, this.abortController.signal));
     }));
+    this.registerEvent(this.app.vault.on('create', () => {
+      this.scheduleResolveAgain();
+    }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
+      this.answers.delete(file.path);
+      this.scheduleResolveAgain();
       if (this.uncheckedPaths.delete(file.path)) {
         this.onStatusChanged();
       }
     }));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+      const answer = this.answers.get(oldPath);
+      if (answer) {
+        this.answers.delete(oldPath);
+        this.answers.set(file.path, answer);
+      }
+      this.scheduleResolveAgain();
       if (this.uncheckedPaths.delete(oldPath)) {
         this.uncheckedPaths.add(file.path);
       }
@@ -157,6 +209,8 @@ export class HtmlCheckComponent extends ComponentEx {
     const signal = this.abortController.signal;
     this.api = api;
     this.uncheckedPaths.clear();
+    this.answers.clear();
+    this.resolveAgainDebounced.cancel();
     this.changedDuringScan.clear();
     const shouldScan = api !== null && this.isEnabled() && this.engine.isContinuous('html');
     this.isScanning = shouldScan;
@@ -170,13 +224,26 @@ export class HtmlCheckComponent extends ComponentEx {
     });
   }
 
-  private publish(path: string, diagnostics: Awaited<ReturnType<AdvancedMetadataCacheHtmlApi['getHtmlDiagnosticsSafe']>>): void {
-    if (diagnostics === null) {
+  private publish(path: string, answer: HtmlNoteAnswer | null): void {
+    if (answer === null) {
+      this.answers.delete(path);
       this.uncheckedPaths.add(path);
       return;
     }
     this.uncheckedPaths.delete(path);
-    this.engine.setHtmlDiagnostics(path, diagnostics);
+    if (answer.resourceRanges.length > 0) {
+      this.answers.set(path, answer);
+    } else {
+      this.answers.delete(path);
+    }
+    this.publishAnswer(path, answer);
+  }
+
+  private publishAnswer(path: string, answer: HtmlNoteAnswer): void {
+    this.engine.setHtmlDiagnostics(path, [
+      ...answer.diagnostics,
+      ...findMissingHtmlResources({ app: this.app, ranges: answer.resourceRanges, sourcePath: path })
+    ]);
   }
 
   /**
@@ -201,17 +268,26 @@ export class HtmlCheckComponent extends ComponentEx {
       if (isAborted()) {
         return;
       }
-      const diagnostics = await api.getHtmlDiagnosticsSafe(path);
+      const answer = await query(api, path);
       if (isAborted()) {
         return;
       }
-      if (diagnostics !== null || attempt === PENDING_EDIT_MAX_RETRIES) {
-        this.publish(path, diagnostics);
+      if (answer !== null || attempt === PENDING_EDIT_MAX_RETRIES) {
+        this.publish(path, answer);
         break;
       }
     }
     if (!this.isScanning && wasUnchecked !== this.uncheckedPaths.has(path)) {
       this.onStatusChanged();
+    }
+  }
+
+  /**
+  Resolves the known resource tags of every note again, against the files as they are now.
+  */
+  private resolveAgain(): void {
+    for (const [path, answer] of this.answers) {
+      this.publishAnswer(path, answer);
     }
   }
 
@@ -225,17 +301,35 @@ export class HtmlCheckComponent extends ComponentEx {
       if (this.changedDuringScan.has(file.path)) {
         continue;
       }
-      const diagnostics = await api.getHtmlDiagnosticsSafe(file.path);
+      const answer = await query(api, file.path);
       if (signal.aborted) {
         return;
       }
       // A change while the query was in flight publishes fresher diagnostics itself.
       if (!this.changedDuringScan.has(file.path) && this.app.vault.getFileByPath(file.path)) {
-        this.publish(file.path, diagnostics);
+        this.publish(file.path, answer);
       }
     }
     this.isScanning = false;
     this.changedDuringScan.clear();
     this.onStatusChanged();
   }
+
+  private scheduleResolveAgain(): void {
+    if (this.answers.size > 0) {
+      this.resolveAgainDebounced();
+    }
+  }
+}
+
+/**
+Asks the provider for a note's diagnostics and its resource tags; `null` when it cannot answer either.
+*/
+async function query(api: AdvancedMetadataCacheHtmlApi, path: string): Promise<HtmlNoteAnswer | null> {
+  const diagnostics = await api.getHtmlDiagnosticsSafe(path);
+  if (diagnostics === null) {
+    return null;
+  }
+  const ranges = await api.getHtmlRangesSafe(path);
+  return ranges === null ? null : { diagnostics, resourceRanges: getHtmlResourceRanges(ranges) };
 }

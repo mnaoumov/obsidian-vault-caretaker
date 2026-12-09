@@ -63,7 +63,7 @@ More: [Problems](https://mnaoumov.dev/obsidian-vault-caretaker/guides/problems/)
 
 ### Syntax and HTML checks
 
-Frontmatter that does not parse, repeats a key, swallowed its properties or holds a bare wikilink, and an unclosed link, code span, code block or `%%` comment. With `Advanced Metadata Cache` installed, HTML tags that Obsidian's sanitizer changes or removes are listed too.
+Frontmatter that does not parse, repeats a key, swallowed its properties or holds a bare wikilink, and an unclosed link, code span, code block or `%%` comment. With `Advanced Metadata Cache` installed, HTML tags that Obsidian's sanitizer changes or removes are listed too, and so are images and media whose `src` points at a missing vault file.
 
 More: [Syntax checks](https://mnaoumov.dev/obsidian-vault-caretaker/guides/syntax-checks/), [HTML problems](https://mnaoumov.dev/obsidian-vault-caretaker/guides/html-problems/)
 

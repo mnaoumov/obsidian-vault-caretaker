@@ -21,8 +21,8 @@ import {
   resolveSubpath
 } from 'obsidian';
 
-import type { HtmlDiagnostic } from './advanced-metadata-cache.ts';
 import type { CheckGroup } from './check-run-mode.ts';
+import type { HtmlFinding } from './html-resources.ts';
 import type {
   ExternalUrlFinding,
   LinkChange,
@@ -335,7 +335,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   /**
   Replaces a note's HTML problems, as the shared HTML index reported them, and publishes the change when it differs.
   */
-  public setHtmlDiagnostics(sourcePath: string, diagnostics: readonly HtmlDiagnostic[]): void {
+  public setHtmlDiagnostics(sourcePath: string, diagnostics: readonly HtmlFinding[]): void {
     const problems = [...diagnostics]
       .sort((left, right) => left.range.position.start.offset - right.range.position.start.offset || left.kind.localeCompare(right.kind))
       .map((diagnostic): LinkProblem => ({
@@ -800,15 +800,23 @@ function describeExternalUrlFinding(finding: ExternalUrlFinding): string {
 }
 
 /**
-Names what Obsidian does to the tag when it renders the note; the source is never changed.
+Names what Obsidian does to the tag when it renders the note, or the file it cannot find; the source is never changed.
 */
-function describeHtmlDiagnostic(diagnostic: HtmlDiagnostic): string {
+function describeHtmlDiagnostic(diagnostic: HtmlFinding): string {
   const html = diagnostic.range.html.length > MAX_HTML_MESSAGE_LENGTH
     ? `${diagnostic.range.html.slice(0, MAX_HTML_MESSAGE_LENGTH)}…`
     : diagnostic.range.html;
-  return diagnostic.kind === 'unknown'
-    ? `Unknown HTML tag ${html}: Obsidian renders it as an element no browser knows`
-    : `Obsidian's sanitizer changes or removes ${html} when it renders this note`;
+  switch (diagnostic.kind) {
+    case 'missing': {
+      return `<${String(diagnostic.range.tagName)}> points at a missing file: ${diagnostic.src}`;
+    }
+    case 'unknown': {
+      return `Unknown HTML tag ${html}: Obsidian renders it as an element no browser knows`;
+    }
+    default: {
+      return `Obsidian's sanitizer changes or removes ${html} when it renders this note`;
+    }
+  }
 }
 
 function nameKey(path: string): string {

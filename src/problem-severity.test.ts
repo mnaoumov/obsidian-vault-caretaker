@@ -234,7 +234,7 @@ describe('Severity in the plugin', () => {
     const refreshSeverities = vi.spyOn(engine, 'refreshSeverities');
     const settingsComponent = ensureNonNullable(plugin.settingsComponent);
     await settingsComponent.editAndSave((edited) => {
-      edited.checkSeverities = { html: ProblemSeverity.Off };
+      edited.checkSeverities = { 'html': ProblemSeverity.Off, 'missing-html-resource': ProblemSeverity.Off };
     });
     expect(refreshSeverities).toHaveBeenCalledOnce();
     expect(plugin.htmlCheckComponent?.statusMessage).toBeNull();

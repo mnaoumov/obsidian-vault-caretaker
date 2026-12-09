@@ -46,6 +46,7 @@ export type ProblemCheck =
   | 'incompatible-path'
   | 'misplaced-attachment'
   | 'missing-community-plugin'
+  | 'missing-html-resource'
   | 'name-collision'
   | 'unicode-not-normalized'
   | SyntaxIssueCode;
@@ -92,6 +93,7 @@ export const DEFAULT_CHECK_SEVERITIES: Readonly<Record<ProblemCheck, ProblemSeve
   'misplaced-attachment': ProblemSeverity.Warning,
   // An enabled id with no plugin may be one still syncing to this device.
   'missing-community-plugin': ProblemSeverity.Warning,
+  'missing-html-resource': ProblemSeverity.Error,
   'name-collision': ProblemSeverity.Error,
   'unclosed-code-fence': ProblemSeverity.Error,
   'unclosed-code-span': ProblemSeverity.Error,
@@ -122,6 +124,7 @@ export const PROBLEM_CHECK_LABELS: Readonly<Record<ProblemCheck, string>> = {
   'invalid-severity-property': 'Severity property that does not parse',
   'misplaced-attachment': 'Misplaced attachment',
   'missing-community-plugin': 'Enabled community plugin that is not installed',
+  'missing-html-resource': 'HTML image or media pointing at a missing file',
   'name-collision': 'Names that collide',
   'unclosed-code-fence': 'Unclosed code fence',
   'unclosed-code-span': 'Unclosed code span',
@@ -413,7 +416,7 @@ function getNonUrlCheck(problem: LinkProblem): ProblemCheck {
     return problem.syntax.code;
   }
   if (problem.html) {
-    return 'html';
+    return problem.html.kind === 'missing' ? 'missing-html-resource' : 'html';
   }
   if (problem.misplacedAttachment) {
     return 'misplaced-attachment';

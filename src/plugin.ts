@@ -367,7 +367,7 @@ export class Plugin extends PluginBase {
       new HtmlCheckComponent({
         app: this.app,
         engine: this.linkEngine,
-        isEnabled: (): boolean => isCheckEnabled('html', this.pluginSettings),
+        isEnabled: (): boolean => isCheckEnabled('html', this.pluginSettings) || isCheckEnabled('missing-html-resource', this.pluginSettings),
         onStatusChanged: (): void => {
           this.renderProblemsViews();
         }
@@ -713,7 +713,7 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
     attachmentRules: [settings.externalAttachmentLinkMode, isCheckEnabled('misplaced-attachment', settings), [...settings.sharedAttachmentPaths], [...settings.treatAsAttachmentExtensions]],
     externalUrlRules: [settings.isExternalUrlCheckEnabled, [...settings.externalUrlIgnorePatterns], { ...settings.externalUrlSeverities }],
     fixModes: JSON.stringify(settings.checkFixModes),
-    htmlRules: [isCheckEnabled('html', settings)],
+    htmlRules: [isCheckEnabled('html', settings), isCheckEnabled('missing-html-resource', settings)],
     pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms],
     runModes: JSON.stringify([settings.checkMode, settings.checkRunModes]),
     severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides])

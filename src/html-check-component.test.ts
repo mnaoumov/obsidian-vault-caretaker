@@ -8,6 +8,7 @@ import type {
 } from 'obsidian';
 
 import { publishPluginApi } from '@mnaoumov/obsidian-lib/plugin/plugin-api';
+import { sleep } from '@mnaoumov/typescript-lib/async';
 import { noop } from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
@@ -26,7 +27,8 @@ import {
 
 import type {
   AdvancedMetadataCacheHtmlApi,
-  HtmlDiagnostic
+  HtmlDiagnostic,
+  HtmlRange
 } from './advanced-metadata-cache.ts';
 import type { LinkProblem } from './link-model.ts';
 import type { PathRepairScope } from './problem-fixes.ts';
@@ -35,8 +37,19 @@ import { ADVANCED_METADATA_CACHE_PLUGIN_ID } from './advanced-metadata-cache.ts'
 import { HtmlCheckComponent } from './html-check-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { ProblemFixes } from './problem-fixes.ts';
+import {
+  DEFAULT_SEVERITY_SETTINGS,
+  getProblemCheck,
+  getProblemSeverity,
+  ProblemSeverity
+} from './problem-severity.ts';
 
 type Answer = HtmlDiagnostic[] | null;
+
+/**
+ Longer than the component waits for a burst of file changes to settle.
+ */
+const RESOLVE_AGAIN_SETTLED_IN_MILLISECONDS = 400;
 
 interface EngineFixture {
   readonly app: AppOriginal;
@@ -131,12 +144,16 @@ async function engineFixture(): Promise<EngineFixture> {
   return { app, engine, file };
 }
 
-function publish(app: AppOriginal, answer: (path: string) => Promise<Answer>): Provider {
+function publish(
+  app: AppOriginal,
+  answer: (path: string) => Promise<Answer>,
+  ranges: (path: string) => Promise<HtmlRange[] | null> = (): Promise<HtmlRange[]> => Promise.resolve([])
+): Provider {
   const owner = new Component();
   owner.load();
   owners.push(owner);
   const query = vi.fn(answer);
-  const api: AdvancedMetadataCacheHtmlApi = { getHtmlDiagnosticsSafe: query };
+  const api: AdvancedMetadataCacheHtmlApi = { getHtmlDiagnosticsSafe: query, getHtmlRangesSafe: ranges };
   publishPluginApi({
     api,
     apiVersion: '1.15.0',
@@ -420,6 +437,70 @@ describe('HtmlCheckComponent', () => {
   });
 });
 
+describe('HTML resource tags pointing at a missing file', () => {
+  it('reports a missing src as its own check, and resolves it again when files change', async () => {
+    const { app, component, engine, file, ready } = await setup();
+    const img = resourceTag('<img src="gone.png">', 'img', 5);
+    publish(app, () => Promise.resolve([diagnostic('unknown', 0)]), () => Promise.resolve([img, resourceTag('<iframe src="gone.html">', 'iframe', 30)]));
+    component.load();
+    ready();
+    await vi.waitFor(() => {
+      expect(engine.getProblems(file.path)).toHaveLength(2);
+    });
+    const missing = ensureNonNullable(engine.getProblems(file.path).find((problem) => problem.html?.kind === 'missing'));
+    expect(missing.message).toBe('<img> points at a missing file: gone.png');
+    expect(missing.row.id).toBe('html:missing:5');
+    expect(getProblemCheck(missing)).toBe('missing-html-resource');
+    expect(getProblemSeverity(missing, DEFAULT_SEVERITY_SETTINGS)).toBe(ProblemSeverity.Error);
+
+    const target = await app.vault.createBinary('gone.png', new ArrayBuffer(0));
+    await vi.waitFor(() => {
+      expect(engine.getProblems(file.path)).toHaveLength(1);
+    });
+    await app.vault.rename(target, 'moved.png');
+    await vi.waitFor(() => {
+      expect(engine.getProblems(file.path)).toHaveLength(2);
+    });
+    await app.vault.rename(file, 'Renamed.md');
+    await app.vault.rename(ensureNonNullable(app.vault.getFileByPath('moved.png')), 'gone.png');
+    await vi.waitFor(() => {
+      expect(engine.getProblems('Renamed.md')).toHaveLength(1);
+    });
+    await app.fileManager.trashFile(ensureNonNullable(app.vault.getFileByPath('Renamed.md')));
+    // The deleted note's tags are forgotten, so a later file resolves nothing again.
+    const setHtmlDiagnostics = vi.spyOn(engine, 'setHtmlDiagnostics');
+    await app.vault.createBinary('later.png', new ArrayBuffer(0));
+    await sleep({ milliseconds: RESOLVE_AGAIN_SETTLED_IN_MILLISECONDS });
+    expect(setHtmlDiagnostics).not.toHaveBeenCalled();
+  });
+
+  it('counts a note whose ranges the provider cannot answer as not checked', async () => {
+    const { app, component, ready } = await setup();
+    publish(app, () => Promise.resolve([]), () => Promise.resolve(null));
+    component.load();
+    ready();
+    await vi.waitFor(() => {
+      expect(component.statusMessage).toBe(
+        'HTML is not checked in 1 note(s): turn on the HTML module in Advanced Metadata Cache, or wait for it to index them.'
+      );
+    });
+  });
+});
+
 function noPathRules(): PathRepairScope {
   return { forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [], shouldNormalizeUnicodeNames: false };
+}
+
+function resourceTag(html: string, tagName: string, offset: number): HtmlRange {
+  return {
+    html,
+    isClosing: false,
+    kind: 'tag',
+    namespace: 'html',
+    position: {
+      end: { col: offset + html.length, line: 0, offset: offset + html.length },
+      start: { col: offset, line: 0, offset }
+    },
+    tagName
+  };
 }

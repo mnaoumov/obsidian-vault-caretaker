@@ -6,11 +6,14 @@
     "fresh project failing its own `lint:md` for a reason nothing local can fix. Every other link is still checked.",
     "Addresses on the reserved .invalid top-level domain are skipped too: it never resolves (RFC 2606), which is exactly",
     "why the web address demo uses one to show an unreachable link. So is localhost, which the same demo links to show an",
-    "address the plugin does not check: it answers only on a machine where something listens on that port."
+    "address the plugin does not check: it answers only on a machine where something listens on that port.",
+    "The HTML problems demo points an <img> at missing-image-fixture-never-created.png, a file that must never exist, so the",
+    "plugin has a missing HTML resource to report."
   ],
   "skip": [
     "^https://github\\.com/mnaoumov/obsidian-vault-caretaker(?:[/.?#]|$)",
     "^https?://[^/]+\\.invalid(?:[/:?#]|$)",
-    "^https?://localhost(?:[/:?#]|$)"
+    "^https?://localhost(?:[/:?#]|$)",
+    "missing-image-fixture-never-created.png$"
   ]
 }
