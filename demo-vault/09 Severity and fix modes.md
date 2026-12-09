@@ -10,7 +10,7 @@ Every check of `Vault Caretaker` has its own level in settings, under **Severity
 
 Each check starts at the level it always had: breaks are errors; misplaced attachments, HTML problems, enabled plugins that are not installed, repeated reference definitions and frontmatter values read other than written are warnings. A link that breaks under a check set to **Off** raises no notice. Web addresses keep one level per answer, described in [08 Web addresses](<./08 Web addresses.md>).
 
-**Severity overrides** set a different level for some paths, like `ESLint`'s `overrides`. Write one rule per line: a path, folder or glob, a colon, then `check=level` entries separated by commas:
+**Severity overrides** set a different level for some paths, like `ESLint`'s `overrides`. Write one rule per line: a path, folder, glob or `/regular expression/`, written as in **Ignore paths in Problems**, a colon, then `check=level` entries separated by commas:
 
 ```text
 Templates/**: broken-link=off, broken-fragment=off

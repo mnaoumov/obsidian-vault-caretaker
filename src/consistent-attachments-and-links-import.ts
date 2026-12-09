@@ -5,10 +5,12 @@ import {
   PATH_COMPATIBILITY_PLATFORMS,
   PathCompatibilityPlatform
 } from '@mnaoumov/obsidian-lib/path-compatibility';
+import { pathsValidator } from '@mnaoumov/obsidian-lib/path-settings';
 
 import type { PluginSettings } from './plugin-settings.ts';
 
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
+import { escapePathSettingsEntry } from './path-rule-cache.ts';
 
 /**
 The id of `Consistent Attachments and Links`, whose settings a user who switches may import.
@@ -192,7 +194,7 @@ export function mapConsistentAttachmentsAndLinksSettings(
   if (unsupportedPaths.length > 0) {
     unsupported.push({
       name: 'Exclude paths',
-      reason: `Ignore paths in Problems takes paths and the globs *, ** and ?, but no regular expression, escape or [ ] class. Not imported: ${unsupportedPaths.join(', ')}`
+      reason: `These entries are not valid paths, globs or regular expressions. Not imported: ${unsupportedPaths.join(', ')}`
     });
   }
 
@@ -240,14 +242,6 @@ function isExternalAttachmentLinkMode(value: unknown): value is ExternalAttachme
   return Object.values(ExternalAttachmentLinkMode).some((mode) => mode === value);
 }
 
-/**
-Whether an `Exclude paths` entry means the same in `Ignore paths in Problems`: a path or a glob of `*`, `**` and `?`.
-A `/regular expression/flags`, a `\` escape and a `[ ]` class have no counterpart there.
-*/
-function isPortablePathEntry(entry: string): boolean {
-  return !/^\/.*\/[a-z]*$/u.test(entry) && !/[\\[\]{}]/u.test(entry);
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -258,25 +252,34 @@ function isStringArray(value: unknown): value is string[] {
 
 /**
 `excludePaths`, plus the keys it replaced (`ignoreFiles`, regular expressions, and `ignoreFolders`, literal folders),
-split into the entries `ignoredPaths` reads the same way and the ones it cannot.
+converted as that plugin converts them itself. Both plugins read the `PathSettings` syntax (plain paths, globs and
+`/regular expressions/flags`), so every entry carries over as written; only an entry that does not compile is left out,
+since one such entry would make `PathSettings` ignore the whole list.
 */
 function readIgnoredPaths(data: Record<string, unknown>): IgnoredPathsImport {
-  const ignoredPaths: string[] = [];
-  const unsupportedPaths: string[] = [];
+  const entries: string[] = [];
   const excludePaths = data['excludePaths'];
-  for (const entry of isStringArray(excludePaths) ? excludePaths : []) {
-    (isPortablePathEntry(entry) ? ignoredPaths : unsupportedPaths).push(entry);
+  if (isStringArray(excludePaths)) {
+    entries.push(...excludePaths);
   }
 
   const ignoreFiles = data['ignoreFiles'];
   if (isStringArray(ignoreFiles)) {
-    unsupportedPaths.push(...ignoreFiles.map((pattern) => `/${pattern}$/`));
+    entries.push(...ignoreFiles.map((pattern) => `/${pattern}$/`));
   }
 
   const ignoreFolders = data['ignoreFolders'];
-  for (const folder of isStringArray(ignoreFolders) ? ignoreFolders : []) {
-    // A literal folder holding a wildcard would become a glob here.
-    (isPortablePathEntry(folder) && !/[*?]/u.test(folder) ? ignoredPaths : unsupportedPaths).push(folder);
+  if (isStringArray(ignoreFolders)) {
+    entries.push(...ignoreFolders.map((folder) => escapePathSettingsEntry(folder)));
+  }
+
+  const ignoredPaths: string[] = [];
+  const unsupportedPaths: string[] = [];
+  for (const entry of entries) {
+    if (entry.trim() === '') {
+      continue;
+    }
+    (pathsValidator([entry]) === undefined ? ignoredPaths : unsupportedPaths).push(entry);
   }
 
   return { ignoredPaths, unsupportedPaths };

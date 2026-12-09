@@ -1,4 +1,5 @@
 import { PathCompatibilityViolationType } from '@mnaoumov/obsidian-lib/path-compatibility';
+import { pathsValidator } from '@mnaoumov/obsidian-lib/path-settings';
 
 import type { LinkProblem } from './link-model.ts';
 import type { SyntaxIssueCode } from './syntax-checks.ts';
@@ -350,7 +351,8 @@ export function parseNoteSeverityProperty(value: unknown): SeverityLevels | stri
 
 /**
 Parses one override line, `<path or glob>: <check>=<level>, ...`, such as `Templates/**: broken-link=off` or
-`Archive: *=info, html=off`. The path is everything before the last colon, matched like Ignore paths in Problems. Each
+`Archive: *=info, html=off`. The path is everything before the last colon, a plain path, folder, glob or `/regular expression/` matched like
+Ignore paths in Problems. Each
 entry names a check id, `external-url` for every web address, or `*` for every check, and a level in any letter case.
 Returns `null` for a blank line and the reason for a line that does not parse.
 */
@@ -362,6 +364,10 @@ export function parseSeverityOverride(line: string): null | SeverityOverride | s
   const pattern = colonIndex === -1 ? '' : line.slice(0, colonIndex).trim();
   if (!pattern) {
     return `Start "${line}" with a path, folder or glob and a colon, such as Templates/**: broken-link=off.`;
+  }
+  const patternError = pathsValidator([pattern]);
+  if (patternError) {
+    return patternError;
   }
   const levels = new Map<SeverityOverrideTarget, ProblemSeverity>();
   return parseOverrideEntries(line.slice(colonIndex + 1), line, levels) ?? { levels, pattern };

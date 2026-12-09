@@ -31,22 +31,34 @@ describe('Problems filters', () => {
     expect(getProblemSeverity(problem('a.md', 0), DEFAULT_SEVERITY_SETTINGS) === ProblemSeverity.Warning).toBe(false);
   });
 
-  it('matches literal names and folders without treating regex syntax as a glob', () => {
+  it('matches plain paths and folders, case-insensitively, with escapes for literal glob characters', () => {
     expect(isIgnoredPath('notes/a.md', ['notes'])).toBe(true);
+    expect(isIgnoredPath('Notes/a.md', ['notes'])).toBe(true);
     expect(isIgnoredPath('notes2/a.md', ['notes'])).toBe(false);
-    expect(isIgnoredPath('a[1].md', ['a[1].md'])).toBe(true);
-    expect(isIgnoredPath('a1.md', ['a[1].md'])).toBe(false);
-    expect(isIgnoredPath('file.md', [' ', ''])).toBe(false);
+    expect(isIgnoredPath('a[1].md', [String.raw`a\[1].md`])).toBe(true);
+    expect(isIgnoredPath('a1.md', ['a[1].md'])).toBe(true);
+    expect(isIgnoredPath('file.md', [])).toBe(false);
   });
 
-  it('supports zero or more folders, a single segment, question marks and Windows separators', () => {
+  it('supports zero or more folders, a single segment, question marks and names at any depth', () => {
     for (const path of ['draft.md', 'folder/draft.md', 'a/b/draft.md']) {
       expect(isIgnoredPath(path, ['**/draft.md'])).toBe(true);
     }
     expect(isIgnoredPath('a/b/c.md', ['a/**'])).toBe(true);
     expect(isIgnoredPath('a/b/c.md', ['a/*.md'])).toBe(false);
-    expect(isIgnoredPath('a/x.md', [' /a\\?.md/ '])).toBe(true);
     expect(isIgnoredPath('a/xx.md', ['a/?.md'])).toBe(false);
+    expect(isIgnoredPath('deep/folder/x.tldraw.md', ['*.tldraw.md'])).toBe(true);
+  });
+
+  it('reads regular expressions, such as the ones Consistent Attachments and Links saves', () => {
+    const entries = [String.raw`/consistency\-report\.md$/`, String.raw`/.+\.tldraw\.md$/`];
+    expect(isIgnoredPath('consistency-report.md', entries)).toBe(true);
+    expect(isIgnoredPath('a/b.tldraw.md', entries)).toBe(true);
+    expect(isIgnoredPath('a/b.md', entries)).toBe(false);
+  });
+
+  it('matches nothing while an entry does not compile', () => {
+    expect(isIgnoredPath('a.md', ['a.md', '/(/'])).toBe(false);
   });
 
   it('groups by source path, sorts by position, and filters independently', () => {

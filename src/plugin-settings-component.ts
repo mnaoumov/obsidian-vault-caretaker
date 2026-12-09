@@ -1,5 +1,6 @@
 import type { DataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 import type { PluginEventSource } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
+import type { GenericObject } from '@mnaoumov/typescript-lib/type-guards';
 
 import { PluginSettingsComponentBase } from '@mnaoumov/obsidian-lib/components/plugin-settings-component';
 import {
@@ -14,6 +15,11 @@ import {
 } from './check-fix-mode.ts';
 import { RUN_MODE_GROUPS } from './check-run-mode.ts';
 import { getForbiddenCharacterReplacementsValidationMessage } from './forbidden-character-replacements.ts';
+import {
+  convertLegacyPathEntry,
+  convertLegacySeverityOverride,
+  PATH_ENTRY_SYNTAX_VERSION
+} from './legacy-path-entries.ts';
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import {
   CheckMode,
@@ -41,6 +47,26 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
     super({ ...params, pluginSettingsClass: PluginSettings });
   }
 
+  /**
+  Converts `ignoredPaths` and the path part of `severityOverrides` saved before they took the `PathSettings` syntax, so
+  each entry keeps its meaning.
+  */
+  protected override async onLoadRecord(record: GenericObject): Promise<void> {
+    await super.onLoadRecord(record);
+    if (record['pathEntrySyntaxVersion'] !== undefined) {
+      return;
+    }
+    const ignoredPaths = record['ignoredPaths'];
+    if (isStringArray(ignoredPaths)) {
+      record['ignoredPaths'] = ignoredPaths.map((entry) => convertLegacyPathEntry(entry)).filter((entry) => entry !== null);
+    }
+    const severityOverrides = record['severityOverrides'];
+    if (isStringArray(severityOverrides)) {
+      record['severityOverrides'] = severityOverrides.map((line) => convertLegacySeverityOverride(line));
+    }
+    record['pathEntrySyntaxVersion'] = PATH_ENTRY_SYNTAX_VERSION;
+  }
+
   protected override registerValidators(): void {
     this.registerValidator('checkFixModes', (value) => validate(Object.entries(value).every(([check, mode]) => PROBLEM_CHECKS.some((known) => known === check && isFixableCheck(known)) && isCheckFixMode(mode)), 'Choose one of the listed fix modes for every check that takes one.'));
     this.registerValidator('checkMode', (value) => validate(Object.values(CheckMode).includes(value), 'Choose one of the listed modes.'));
@@ -53,6 +79,8 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
     this.registerValidator('externalUrlTimeoutInSeconds', (value) => validate(Number.isSafeInteger(value) && value >= 1 && value <= MAX_TIMEOUT_IN_SECONDS, `Enter a whole number of seconds from 1 to ${String(MAX_TIMEOUT_IN_SECONDS)}.`));
     this.registerValidator('forbiddenCharacterReplacement', (value) => getForbiddenCharacterReplacementValidationMessage(value));
     this.registerValidator('forbiddenCharacterReplacements', (value) => getForbiddenCharacterReplacementsValidationMessage(value));
+    this.registerValidator('ignoredPaths', (value) => pathsValidator(value) ?? '');
+    this.registerValidator('pathEntrySyntaxVersion', (value) => validate(value === PATH_ENTRY_SYNTAX_VERSION, 'Saved path entries are in an unknown syntax.'));
     this.registerValidator('pathCompatibilityExcludePaths', (value) => pathsValidator(value) ?? '');
     this.registerValidator('sharedAttachmentPaths', (value) => pathsValidator(value) ?? '');
     this.registerValidator('folderNoteFileNames', (value) => validate(value.every((name) => name.trim() !== '' && !name.includes('/')), 'Enter one file name per line, such as index.md, with no folder.'));
@@ -63,6 +91,10 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
     this.registerValidator('pathCompatibilityPlatforms', (value) => validate(value.every((platform) => PATH_COMPATIBILITY_PLATFORMS.includes(platform)), 'Choose only the listed platforms.'));
     this.registerValidator('reportPath', (value) => validate(/^[^\\:*?"<>|/][^\\:*?"<>|]*\.md$/u.test(value) && !value.split('/').includes('..'), 'Enter the path of a note in this vault, ending in .md.'));
   }
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
 }
 
 function validate(isValid: boolean, message: string): string {

@@ -29,7 +29,7 @@ describe('Consistent Attachments and Links settings import', () => {
             dataPath,
             JSON.stringify({
               consistencyReportFile: 'Reports/consistency.md',
-              excludePaths: ['Archive', '/^Temp/'],
+              excludePaths: ['Archive', String.raw`/consistency\-report\.md$/`, String.raw`/.+\.tldraw\.md$/`],
               includePaths: ['Notes'],
               proposedRenameDeleteSettings: { shouldUpdateLinks: true },
               shouldEnsurePathCompatibilityOnEveryPlatform: true,
@@ -65,9 +65,9 @@ describe('Consistent Attachments and Links settings import', () => {
     });
     expect(result.offerText).toContain('Consistent Attachments and Links');
     expect(result.offerText).toContain('Include paths');
-    expect(result.offerText).toContain('/^Temp/');
+    expect(result.offerText).not.toContain('Exclude paths');
     expect(result.reportPath).toBe('Reports/consistency.md');
-    expect(result.ignoredPaths).toEqual(['Archive']);
+    expect(result.ignoredPaths).toEqual(['Archive', String.raw`/consistency\-report\.md$/`, String.raw`/.+\.tldraw\.md$/`]);
     expect(result.shouldCheckEveryPlatform).toBe(true);
     expect(result.shouldUseGitHistory).toBe(false);
     expect(result.treatAsAttachmentExtensions).toEqual(['.excalidraw.md', '.canvas.md']);
