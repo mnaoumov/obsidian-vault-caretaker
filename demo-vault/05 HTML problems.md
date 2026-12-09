@@ -20,6 +20,12 @@ Open the [fixture note](<./Materials/05 HTML problems/Note.md>), then open the P
 
 Edit the note, for example delete the `<script>` line, and its row disappears once Obsidian has read the change.
 
+## Images and media pointing at a missing file
+
+An `<img>`, `<audio>`, `<video>` or `<source>` tag whose `src` refers into the vault is resolved the way the reading view resolves it: relative to the note, from the vault root, or by file name, after decoding its percent-encoding once. When no file answers, the tag is reported as an **Error** row of the **html** kind, under its own check, **HTML image or media pointing at a missing file**. A `src` on the web (`https:`, `data:` and so on) is not a vault reference and is never reported.
+
+Open the [missing image fixture](<./Materials/05 HTML problems/Missing image.md>): its first image points at a file the vault does not hold, and the inline data image beside it is not reported. Create a file at that path and the row disappears, without the note being edited.
+
 ## Why there is no quick fix
 
 An HTML tag is found by a lexical scan, so an unusual Markdown construct can make a false candidate. Deleting markup on such a candidate could lose content, so these problems are reported for you to review, and nothing is changed for you.

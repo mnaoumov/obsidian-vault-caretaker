@@ -4,7 +4,7 @@
 The plugin whose shared HTML index answers the `html` problems.
 
 Only the subset this plugin reads is declared here. The authoritative copy is `HtmlRange`, `HtmlDiagnostic` and
-`getHtmlDiagnosticsSafe` in that plugin's own `api.d.ts`, published at contract version `1.15.0` (release 2.5.0).
+`getHtmlDiagnosticsSafe` and `getHtmlRangesSafe` in that plugin's own `api.d.ts`, published at contract version `1.15.0` (release 2.5.0).
 */
 
 import type { Pos } from 'obsidian';
@@ -29,6 +29,12 @@ export interface AdvancedMetadataCacheHtmlApi {
   `[]` means a completed scan found nothing.
   */
   readonly getHtmlDiagnosticsSafe: (pathOrFile: string) => Promise<HtmlDiagnostic[] | null>;
+
+  /**
+  Waits for startup reconciliation, then answers the note's indexed HTML blocks and tags, code excluded. `null` means
+  unavailable, as for `getHtmlDiagnosticsSafe`.
+  */
+  readonly getHtmlRangesSafe: (pathOrFile: string) => Promise<HtmlRange[] | null>;
 }
 
 /**

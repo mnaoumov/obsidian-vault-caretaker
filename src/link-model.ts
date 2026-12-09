@@ -1,7 +1,7 @@
 import type { PathCompatibilityViolation } from '@mnaoumov/obsidian-lib/path-compatibility';
 import type { Pos } from 'obsidian';
 
-import type { HtmlDiagnostic } from './advanced-metadata-cache.ts';
+import type { HtmlFinding } from './html-resources.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
 
@@ -64,7 +64,7 @@ export interface LinkProblem {
   /**
   Present only on an HTML problem, whose row has the html kind and no target.
   */
-  readonly html?: HtmlDiagnostic;
+  readonly html?: HtmlFinding;
   readonly message: string;
   /**
   Present only on a misplaced-attachment problem, whose row is the reference that reaches the attachment.

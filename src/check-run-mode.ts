@@ -65,7 +65,8 @@ export function getCheckGroup(check: ProblemCheck): CheckGroup {
     case 'broken-link': {
       return 'links';
     }
-    case 'html': {
+    case 'html':
+    case 'missing-html-resource': {
       return 'html';
     }
     case 'incompatible-path':
