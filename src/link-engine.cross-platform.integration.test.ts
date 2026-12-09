@@ -45,6 +45,48 @@ describe('Live link diagnostics', () => {
     ]);
   });
 
+  it('resolves a PDF page link and a Bases view embed to their files', async () => {
+    const result = await evalInObsidian({
+      async callback({ app, lib: { waitUntil } }) {
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
+        const engine = plugin.linkEngine;
+        if (!engine) {
+          throw new Error('The link engine did not load.');
+        }
+        const root = 'live-link-non-note-subpaths';
+        const timeoutInMilliseconds = 8000;
+        await app.vault.createFolder(root);
+        try {
+          await app.vault.createBinary(`${root}/Scan.pdf`, new ArrayBuffer(0));
+          await app.vault.create(`${root}/Legal case.base`, 'views:\n  - type: table\n    name: Court\n');
+          const source = await app.vault.create(`${root}/Source.md`, `![[${root}/Legal case.base#Court]]\n\n[page](./Scan.pdf#page=32)\n\n[[${root}/Scan.pdf#height=400]]\n`);
+          await waitUntil({
+            message: 'the three links appear in the live metadata snapshot',
+            predicate: () => engine.getRows(source.path).length === 3,
+            timeoutInMilliseconds
+          });
+          return {
+            problems: engine.getProblems(source.path).map((problem) => problem.message).filter((message) => message.startsWith('Cannot resolve')),
+            targets: engine.getRows(source.path).map((row) => row.target && { kind: row.target.kind, path: row.target.path }).sort((left, right) => (left?.path ?? '').localeCompare(right?.path ?? ''))
+          };
+        } finally {
+          const folder = app.vault.getFolderByPath(root);
+          if (folder) {
+            await app.fileManager.trashFile(folder);
+          }
+        }
+      }
+    });
+    expect(result).toEqual({
+      problems: [],
+      targets: [
+        { kind: 'file', path: 'live-link-non-note-subpaths/Legal case.base' },
+        { kind: 'file', path: 'live-link-non-note-subpaths/Scan.pdf' },
+        { kind: 'file', path: 'live-link-non-note-subpaths/Scan.pdf' }
+      ]
+    });
+  });
+
   it('reports a heading edit and a deleted note as new breaks without a manual scan', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
