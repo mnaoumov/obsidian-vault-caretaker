@@ -538,6 +538,7 @@ export class Plugin extends PluginBase {
     this.addChild(
       new PluginSettingsTabComponent({
         commandHandlerComponent: this.commandHandlerComponent,
+        gitHubRepo: 'mnaoumov/obsidian-vault-caretaker',
         plugin: this,
         pluginSettingsTab: new PluginSettingsTab({ plugin: this, pluginSettingsComponent: settingsComponent })
       })
