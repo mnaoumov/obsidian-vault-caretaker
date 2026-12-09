@@ -130,6 +130,27 @@ describe('LinkEngine', () => {
     expect(engine.getRows(source.path).find((row) => row.kind === 'reference')?.target?.path).toBe(target.path);
   });
 
+  it('resolves a subpath into a non-note file as the file itself', async () => {
+    const { app, caches, engine, source } = await fixture();
+    const pdf = await app.vault.create('Scan.pdf', '');
+    const base = await app.vault.create('Legal case.base', '');
+    vi.spyOn(app.metadataCache, 'getFirstLinkpathDest').mockImplementation((path) => app.vault.getFileByPath(path) ?? app.vault.getFileByPath(`${path}.md`));
+    caches.set(source.path, {
+      embeds: [{ link: 'Legal case.base#Court, judges and parties', original: '', position }],
+      links: [
+        { link: 'Scan.pdf#page=32', original: '', position },
+        { link: 'Scan.pdf#height=400', original: '', position },
+        { link: 'Target#Absent', original: '', position }
+      ]
+    });
+    engine.initialize();
+    const rows = engine.getRows(source.path);
+    expect(rows.find((row) => row.link === 'Scan.pdf#page=32')?.target).toEqual({ kind: 'file', path: pdf.path, subpath: '#page=32' });
+    expect(rows.find((row) => row.link === 'Scan.pdf#height=400')?.target).toMatchObject({ kind: 'file', path: pdf.path });
+    expect(rows.find((row) => row.kind === 'embed')?.target).toMatchObject({ kind: 'file', path: base.path });
+    expect(engine.getProblems(source.path).map((problem) => problem.row.link)).toEqual(['Target#Absent']);
+  });
+
   it('does not scan unrelated notes and retries missing names when the target appears', async () => {
     const { app, caches, engine, source, target } = await fixture();
     const unrelated = await app.vault.create('Unrelated.md', '');

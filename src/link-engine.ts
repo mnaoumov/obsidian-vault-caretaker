@@ -588,7 +588,9 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
       const file = path ? this.app.metadataCache.getFirstLinkpathDest(path, sourcePath) : this.app.vault.getFileByPath(sourcePath);
       let target: LinkTarget | null = null;
       if (file && this.app.vault.getFileByPath(file.path)) {
-        if (subpath) {
+        // Only a note's subpath names a heading or block. Obsidian reads the subpath of any other file as
+        // its own viewer state (a PDF `#page=`, a Bases view name), and opens the file whatever it says.
+        if (subpath && file.extension === 'md') {
           const targetCache = this.app.metadataCache.getFileCache(file);
           const resolved = targetCache && resolveSubpath(targetCache, subpath);
           if (resolved) {
