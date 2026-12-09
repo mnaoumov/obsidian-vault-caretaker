@@ -45,7 +45,7 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<LinkProblem['row']['kind'], st
   'community-plugin': 'Community plugins',
   'embed': 'Embeds',
   'external-url': 'Web addresses',
-  'frontmatter': 'Frontmatter links',
+  'frontmatter': 'Links in properties',
   'html': 'HTML',
   'link': 'Links',
   'misplaced-attachment': 'Misplaced attachments',

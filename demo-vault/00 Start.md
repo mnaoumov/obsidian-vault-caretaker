@@ -2,7 +2,7 @@
 
 This vault demonstrates [Vault Caretaker](https://github.com/mnaoumov/obsidian-vault-caretaker/), live link analysis for [Obsidian](https://obsidian.md/).
 
-The engine records every note's links, embeds, frontmatter links and reference-style links. When a note, heading, block or attachment stops resolving after an edit, it reports the new break immediately.
+The engine records every note's links, embeds, links in properties (the YAML frontmatter at the top of the note) and reference-style links. When a note, heading, block or attachment stops resolving after an edit, it reports the new break immediately.
 
 ## Your first minute
 
