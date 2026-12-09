@@ -88,7 +88,7 @@ beforeAll(async () => {
    * notice a pushed set (bases-auto-row-height, 2026-11-07), while a file the vault itself creates is indexed at once.
    */
   await evalInObsidian({
-    async callback({ app, notes }): Promise<void> {
+    async callback({ app, lib: { useVaultConfig }, notes }): Promise<void> {
       for (const [path, content] of Object.entries(notes)) {
         const existingFile = app.vault.getFileByPath(path);
         if (existingFile) {
@@ -100,7 +100,7 @@ beforeAll(async () => {
       // The default dark theme, as on desktop, so the sets read as one series.
       app.changeTheme('obsidian');
       // The note's own H1 is its title; an inline title above it would show the name twice.
-      app.vault.setConfig('showInlineTitle', false);
+      await useVaultConfig({ values: { showInlineTitle: false } });
       app.workspace.updateOptions();
       app.workspace.leftSplit.collapse();
       app.workspace.rightSplit.collapse();
