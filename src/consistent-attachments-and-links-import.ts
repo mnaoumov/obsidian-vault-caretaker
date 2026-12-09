@@ -1,6 +1,5 @@
 import type { DataAdapter } from 'obsidian';
 
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import {
   getCurrentPathCompatibilityPlatform,
   PATH_COMPATIBILITY_PLATFORMS,
@@ -8,6 +7,8 @@ import {
 } from '@mnaoumov/obsidian-lib/path-compatibility';
 
 import type { PluginSettings } from './plugin-settings.ts';
+
+import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 
 /**
 The id of `Consistent Attachments and Links`, whose settings a user who switches may import.

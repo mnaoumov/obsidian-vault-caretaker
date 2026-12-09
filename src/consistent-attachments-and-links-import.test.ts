@@ -3,7 +3,6 @@ import type { App as ObsidianApp } from 'obsidian';
 import type { MockInstance } from 'vitest';
 
 import { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import { PathCompatibilityPlatform } from '@mnaoumov/obsidian-lib/path-compatibility';
 import { AsyncEvents } from '@mnaoumov/typescript-lib/async-events';
 import {
@@ -24,6 +23,7 @@ import {
   mapConsistentAttachmentsAndLinksSettings,
   readConsistentAttachmentsAndLinksData
 } from './consistent-attachments-and-links-import.ts';
+import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { PluginSettingsComponent } from './plugin-settings-component.ts';
 
 const FULL_DATA = {

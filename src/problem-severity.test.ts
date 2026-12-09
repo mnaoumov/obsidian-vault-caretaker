@@ -5,7 +5,6 @@ import type {
   Reference
 } from 'obsidian';
 
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import { PathCompatibilityViolationType } from '@mnaoumov/obsidian-lib/path-compatibility';
 import { noop } from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
@@ -24,6 +23,7 @@ import type { ProblemSeveritySettings } from './problem-severity.ts';
 import { getUnderlineClass } from './editor-problems.ts';
 import { HtmlCheckComponent } from './html-check-component.ts';
 import { LinkEngine } from './link-engine.ts';
+import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { setCheckSeverity } from './plugin-settings-tab.ts';
 import { Plugin } from './plugin.ts';
 import { groupProblems } from './problem-filter.ts';

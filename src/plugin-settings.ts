@@ -1,4 +1,3 @@
-import { ExternalAttachmentLinkMode } from '@mnaoumov/obsidian-lib/misplaced-attachment';
 import {
   getCurrentPathCompatibilityPlatform,
   PATH_COMPATIBILITY_PLATFORMS,
@@ -13,6 +12,7 @@ import type {
 } from './problem-severity.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
 
+import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { FOLDER_NOTE_FILE_NAMES } from './missing-targets.ts';
 import { DEFAULT_EXTERNAL_URL_SEVERITIES } from './problem-severity.ts';
 

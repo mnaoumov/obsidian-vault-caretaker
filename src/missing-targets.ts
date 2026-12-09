@@ -1,13 +1,8 @@
 import type {
-  BrokenLinkCandidateFinderConstructorParams,
-  GitRename
-} from '@mnaoumov/obsidian-lib/broken-link-candidates';
-import type {
   App,
   FrontMatterCache
 } from 'obsidian';
 
-import { BrokenLinkCandidateFinder } from '@mnaoumov/obsidian-lib/broken-link-candidates';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import {
   normalizePath,
@@ -16,9 +11,15 @@ import {
 } from 'obsidian';
 
 import type {
+  BrokenLinkCandidateFinderConstructorParams,
+  GitRename
+} from './broken-link-candidates.ts';
+import type {
   LinkProblem,
   LinkRow
 } from './link-model.ts';
+
+import { BrokenLinkCandidateFinder } from './broken-link-candidates.ts';
 
 /**
 The file names a folder note is stored under, which say nothing about which note it is.
