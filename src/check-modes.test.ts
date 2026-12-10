@@ -42,7 +42,8 @@ import {
   CheckFolderCommandHandler,
   CheckSelectedFolderCommandHandler,
   CheckVaultCommandHandler,
-  CheckVaultForErrorsCommandHandler
+  CheckVaultForErrorsCommandHandler,
+  StopCheckCommandHandler
 } from './command-handlers/check-command-handlers.ts';
 import { getCommunityPluginsConfigPath } from './community-plugin-component.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
@@ -54,6 +55,7 @@ import {
   ProblemSeverity
 } from './problem-severity.ts';
 import { ProblemsView } from './problems-view.ts';
+import { SyntaxCheckComponent } from './syntax-check-component.ts';
 import {
   UnicodeNameNormalizer,
   UnicodeNormalizationOutcome
@@ -490,6 +492,12 @@ describe('Check commands', () => {
     ]);
   });
 
+  it('offer no stop before the checker exists', () => {
+    const stop = castTo<ProtectedMembers>(new StopCheckCommandHandler(() => null));
+    expect(stop['canExecute']?.()).toBe(false);
+    stop['execute']?.();
+  });
+
   it('appear in the single-item and editor menus, and not for several items at once', () => {
     const runCheck = vi.fn((_scope: CheckScope) => noopAsync());
     const file = castTo<ProtectedMembers>(new CheckFileCommandHandler(runCheck));
@@ -608,6 +616,25 @@ describe('Run mode per check group', { timeout: TIMEOUT_IN_MILLISECONDS }, () =>
     const { plugin } = await fixture({ checkMode: CheckMode.Continuous, checkRunModes: { syntax: 'Sometimes' } });
     expect(plugin.pluginSettings.checkRunModes).toEqual({});
     expect(kinds(plugin, 'Folder/Syntax.md')).toEqual(['syntax']);
+    plugin.unload();
+  });
+});
+
+describe('Stop check', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
+  it('is offered only while a check runs, and stops it', async () => {
+    const { plugin } = await fixture();
+    const stopCommand = PluginHost.fromOriginalType2__(plugin).commands__.get('stop-check');
+    expect(stopCommand?.checkCallback?.(true)).toBe(false);
+    const syntaxCheck = vi.spyOn(SyntaxCheckComponent.prototype, 'check').mockReturnValue(new Promise<void>(noop));
+    const pendingCheck = plugin.runCheck(VAULT_SCOPE);
+    await vi.waitFor(() => {
+      expect(stopCommand?.checkCallback?.(true)).toBe(true);
+    });
+    stopCommand?.checkCallback?.(false);
+    await pendingCheck;
+    expect(stopCommand?.checkCallback?.(true)).toBe(false);
+    expect(plugin.lastCheck).toBeNull();
+    syntaxCheck.mockRestore();
     plugin.unload();
   });
 });

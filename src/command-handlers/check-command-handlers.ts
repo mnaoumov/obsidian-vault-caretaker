@@ -27,6 +27,14 @@ Runs a check and shows its result.
 export type CheckRunner = (scope: CheckScope) => Promise<void>;
 
 /**
+The check {@link StopCheckCommandHandler} stops.
+*/
+export interface StoppableCheck {
+  readonly cancel: () => boolean;
+  readonly isChecking: boolean;
+}
+
+/**
 Checks the active note, or the note whose menu is open.
 */
 export class CheckFileCommandHandler extends FileCommandHandler {
@@ -158,5 +166,22 @@ export class ExportProblemsCommandHandler extends GlobalCommandHandler {
 
   protected override async execute(): Promise<void> {
     await this.exportProblems();
+  }
+}
+
+/**
+Stops the running check, offered only while one runs.
+*/
+export class StopCheckCommandHandler extends GlobalCommandHandler {
+  public constructor(private readonly getChecker: () => null | StoppableCheck) {
+    super({ icon: 'circle-stop', id: 'stop-check', name: 'Stop the running check' });
+  }
+
+  protected override canExecute(): boolean {
+    return this.getChecker()?.isChecking ?? false;
+  }
+
+  protected override execute(): void {
+    this.getChecker()?.cancel();
   }
 }
