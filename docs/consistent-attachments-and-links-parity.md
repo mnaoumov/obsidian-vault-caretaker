@@ -45,7 +45,7 @@ Not imported: **Include paths**, and **Exclude paths** entries that do not compi
 ## Checks only `Vault Caretaker` has
 
 1. Links that break as you work, tied to the change that broke them, with automatic repair of heading and block id edits and of a cut and paste.
-2. Syntax checks: frontmatter that does not parse or parses with a warning, an open quote, a duplicate key, a bare wikilink in frontmatter, an unclosed fence, link destination, code span or `%%` comment, and a duplicate reference definition.
+2. Syntax checks: frontmatter that does not parse or parses with a warning, an open quote, a duplicate key, a bare wikilink in a property, an unclosed fence, link destination, code span or `%%` comment, and a duplicate reference definition.
 3. Enabled community plugins that are not installed.
 4. Web addresses that no longer open, on request.
 5. Editor underlines with the same quick fixes.

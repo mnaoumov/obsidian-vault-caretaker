@@ -5,4 +5,4 @@ tags:
 ---
 # Note
 
-This note supplies the frontmatter used by the [syntax-check walkthrough](<../../04 Syntax checks.md>).
+This note supplies the properties used by the [syntax-check walkthrough](<../../04 Syntax checks.md>).

@@ -8,7 +8,7 @@ Every check of `Vault Caretaker` has its own level in settings, under **Severity
 4. **Suggestion**: an improvement you may take or leave. It is shown faintly, with a dotted underline, as `VS Code` shows a hint.
 5. **Off**: the check reports nothing. The HTML check and the misplaced-attachment check then do not run at all, so they cost nothing.
 
-Each check starts at the level it always had: breaks are errors; misplaced attachments, HTML problems, enabled plugins that are not installed, repeated reference definitions and frontmatter values read other than written are warnings. A link that breaks under a check set to **Off** raises no notice. Web addresses keep one level per answer, described in [08 Web addresses](<./08 Web addresses.md>).
+Each check starts at the level it always had: breaks are errors; misplaced attachments, HTML problems, enabled plugins that are not installed, repeated reference definitions and property values that YAML reads other than written are warnings. A link that breaks under a check set to **Off** raises no notice. Web addresses keep one level per answer, described in [08 Web addresses](<./08 Web addresses.md>).
 
 **Severity overrides** set a different level for some paths, like `ESLint`'s `overrides`. Write one rule per line: a path, folder, glob or `/regular expression/`, written as in **Ignore paths in Problems**, a colon, then `check=level` entries separated by commas:
 
@@ -42,7 +42,7 @@ vault-caretaker-severity:
 
 ## Fix modes
 
-The checks whose problems **Fix all unambiguous** can fix also have a **Fix** setting, shown under their severity. These are links to a missing note, links to a missing heading or block, a frontmatter value that does not parse or that YAML reads differently from how it is written, an unclosed code fence, an unquoted link in frontmatter, and an unterminated quote.
+The checks whose problems **Fix all unambiguous** can fix also have a **Fix** setting, shown under their severity. These are links to a missing note, links to a missing heading or block, frontmatter that does not parse or that YAML reads differently from how it is written, an unclosed code fence, an unquoted link in a property, and an unterminated quote.
 
 1. **Report only** (the default): the problem is listed, and you fix it yourself.
 2. **Fix automatically**: in continuous mode, the one quick fix is applied as soon as the problem is found. A check command applies it at the end of the check. A notice names each change and offers **Undo**.
