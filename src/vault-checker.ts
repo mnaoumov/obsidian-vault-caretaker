@@ -5,6 +5,7 @@ import type {
 } from 'obsidian';
 
 import { loop } from '@mnaoumov/obsidian-lib/loop';
+import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { abortSignalAny } from '@mnaoumov/typescript-lib/abort-controller';
 import { noop } from '@mnaoumov/typescript-lib/function';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
@@ -25,6 +26,7 @@ import {
   isInScope
 } from './check-scope.ts';
 import { ProblemSeverity } from './problem-severity.ts';
+import { STARTUP_SCAN_BATCH_SIZE } from './startup-scan-scheduler.ts';
 
 /**
 How long one note of a check may take before the check gives up on it and moves on: a file-system operation Obsidian times out can leave a read, or another plugin's answer, pending forever.
@@ -218,9 +220,10 @@ export class VaultChecker {
     const notePaths = notes.map((note) => note.path);
     const checkedPaths: string[] = [];
     const stopController = new AbortController();
+    // Links are judged a batch at a time as the walk reaches them, so the main thread is never held for the whole scope.
+    const noteIndexes = new Map(notes.map((note, index) => [note, index]));
     misplacedAttachmentComponent.beginCheck();
     try {
-      engine.checkLinks(notePaths);
       await loop({
         abortSignal: abortSignalAny(abortSignal, stopController.signal),
         buildNoticeMessage: ({ item, iterationString }) => `Checking note ${iterationString} - ${item.path}`,
@@ -228,6 +231,10 @@ export class VaultChecker {
         noticeMinTimeoutInMilliseconds: 0,
         pluginNoticeComponent: this.params.pluginNoticeComponent,
         processItem: async (note) => {
+          const index = ensureNonNullable(noteIndexes.get(note));
+          if (index % STARTUP_SCAN_BATCH_SIZE === 0) {
+            engine.checkLinks(notePaths.slice(index, index + STARTUP_SCAN_BATCH_SIZE));
+          }
           let outcome: StepOutcome;
           try {
             outcome = await this.runStep(async () => {
@@ -269,6 +276,8 @@ export class VaultChecker {
     const { app, communityPluginComponent, engine, pathCompatibilityComponent } = this.params;
     // A check stopped while saving finds its signal aborted in the loop, which then judges nothing.
     await this.saveOpenNotes(scope, abortSignal);
+    // A check started while Obsidian indexes, such as right after a restart, would judge links against a half-built cache.
+    await ensureMetadataCacheReady(app);
     const notes = app.vault.getMarkdownFiles().filter((note) => isInScope(note.path, scope)).sort((left, right) => left.path.localeCompare(right.path));
     this.running = { ...ensureNonNullable(this.running), noteCount: notes.length };
     const failedNotePaths: string[] = [];

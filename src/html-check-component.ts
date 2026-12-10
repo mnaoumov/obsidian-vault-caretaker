@@ -1,7 +1,6 @@
 import type { App } from 'obsidian';
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
-import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { watchPluginApi } from '@mnaoumov/obsidian-lib/plugin/plugin-api';
 import {
   invokeAsyncSafely,
@@ -24,6 +23,7 @@ import {
   findMissingHtmlResources,
   getHtmlResourceRanges
 } from './html-resources.ts';
+import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 
 /**
 How long the first re-query of an edited note waits; each later one waits twice as long.
@@ -59,6 +59,10 @@ export interface HtmlCheckComponentConstructorParams {
   */
   readonly isEnabled?: () => boolean;
   readonly onStatusChanged: () => void;
+  /**
+  Runs the startup scan after Obsidian's indexing and the scans queued before it, in batches; one of its own when absent.
+  */
+  readonly scheduler?: StartupScanScheduler;
 }
 
 /**
@@ -119,6 +123,7 @@ export class HtmlCheckComponent extends ComponentEx {
     true
   );
 
+  private readonly scheduler: StartupScanScheduler;
   private readonly uncheckedPaths = new Set<string>();
 
   public constructor(params: HtmlCheckComponentConstructorParams) {
@@ -127,6 +132,7 @@ export class HtmlCheckComponent extends ComponentEx {
     this.engine = params.engine;
     this.isEnabled = params.isEnabled ?? ((): boolean => true);
     this.onStatusChanged = params.onStatusChanged;
+    this.scheduler = params.scheduler ?? new StartupScanScheduler({ app: params.app });
   }
 
   /**
@@ -296,19 +302,27 @@ export class HtmlCheckComponent extends ComponentEx {
   */
   private async scan(api: AdvancedMetadataCacheHtmlApi, signal: AbortSignal): Promise<void> {
     // The loop reads the signal after each query, so an abort while waiting ends the scan before it publishes.
-    await ensureMetadataCacheReady(this.app);
-    for (const file of this.app.vault.getMarkdownFiles()) {
-      if (this.changedDuringScan.has(file.path)) {
-        continue;
+    const isFinished = await this.scheduler.schedule({
+      isCancelled: () => signal.aborted,
+      items: () => this.app.vault.getMarkdownFiles(),
+      processBatch: async (files) => {
+        for (const file of files) {
+          if (this.changedDuringScan.has(file.path)) {
+            continue;
+          }
+          const answer = await query(api, file.path);
+          if (signal.aborted) {
+            return;
+          }
+          // A change while the query was in flight publishes fresher diagnostics itself.
+          if (!this.changedDuringScan.has(file.path) && this.app.vault.getFileByPath(file.path)) {
+            this.publish(file.path, answer);
+          }
+        }
       }
-      const answer = await query(api, file.path);
-      if (signal.aborted) {
-        return;
-      }
-      // A change while the query was in flight publishes fresher diagnostics itself.
-      if (!this.changedDuringScan.has(file.path) && this.app.vault.getFileByPath(file.path)) {
-        this.publish(file.path, answer);
-      }
+    });
+    if (!isFinished) {
+      return;
     }
     this.isScanning = false;
     this.changedDuringScan.clear();

@@ -10,6 +10,7 @@ import { registerAsyncEvent } from '@mnaoumov/obsidian-lib/components/async-even
 import { BulkOperationCommitComponent } from '@mnaoumov/obsidian-lib/components/bulk-operation-commit-component';
 import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/plugin-settings-tab-component';
 import { PluginDataHandler } from '@mnaoumov/obsidian-lib/data-handler';
+import { LocalDataStore } from '@mnaoumov/obsidian-lib/data-stores/local-data-store';
 import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
 import { confirm } from '@mnaoumov/obsidian-lib/modals/confirm';
 import {
@@ -114,7 +115,12 @@ import {
 } from './problems-view.ts';
 import { RenameHandlerBatchComponent } from './rename-handler-batch-component.ts';
 import { showRepairNotice } from './repair-notice.ts';
+import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import { SyntaxCheckComponent } from './syntax-check-component.ts';
+import {
+  SYNTAX_RESULT_STORE_ID,
+  SyntaxResultCache
+} from './syntax-result-cache.ts';
 import { VaultChecker } from './vault-checker.ts';
 
 const DEFAULT_SETTINGS: ReadonlyPluginSettings<PluginSettings> = new PluginSettings();
@@ -173,6 +179,7 @@ export class Plugin extends PluginBase {
   private incompatiblePathFixer: IncompatiblePathFixer | null = null;
   private readonly pathRuleCache = new PathRuleCache();
   private readonly sharedPathRuleCache = new PathRuleCache();
+  private startupScanScheduler: null | StartupScanScheduler = null;
   private vaultChecker: null | VaultChecker = null;
 
   /**
@@ -348,10 +355,15 @@ export class Plugin extends PluginBase {
         this.pluginNoticeComponent.showNotice(`${String(problems.length)} link(s) just broke: ${problems.map((problem) => problem.row.link).join(', ')}`);
       }
     });
-    this.addChild(new LinkEngineComponent({ app: this.app, engine: this.linkEngine }));
+    // One queue for every whole-vault scan, so they run after Obsidian's indexing and one after another, not side by side.
+    const scheduler = new StartupScanScheduler({ app: this.app });
+    this.startupScanScheduler = scheduler;
+    this.addChild(new LinkEngineComponent({ app: this.app, engine: this.linkEngine, scheduler }));
     this.addChild(new RenameHandlerBatchComponent({ app: this.app, engine: this.linkEngine }));
     this.addChild(new NoteSeverityComponent({ app: this.app, engine: this.linkEngine }));
-    const syntaxCheckComponent = this.addChild(new SyntaxCheckComponent({ app: this.app, engine: this.linkEngine }));
+    const syntaxCheckComponent = this.addChild(
+      new SyntaxCheckComponent({ app: this.app, engine: this.linkEngine, openResultCache: (): Promise<null | SyntaxResultCache> => this.openSyntaxResultCache(), scheduler })
+    );
     const pathCompatibilityComponent = this.addChild(
       new PathCompatibilityComponent({ app: this.app, engine: this.linkEngine, getScope: (): PathRepairScope => this.getPathRepairScope() })
     );
@@ -362,7 +374,8 @@ export class Plugin extends PluginBase {
         engine: this.linkEngine,
         getMode: (): ExternalAttachmentLinkMode => this.getExternalAttachmentLinkMode(),
         getTreatAsAttachmentExtensions: (): readonly string[] => this.pluginSettings.treatAsAttachmentExtensions,
-        isSharedAttachmentPath: (path): boolean => this.sharedPathRuleCache.getExclusion(this.pluginSettings.sharedAttachmentPaths)(path, false)
+        isSharedAttachmentPath: (path): boolean => this.sharedPathRuleCache.getExclusion(this.pluginSettings.sharedAttachmentPaths)(path, false),
+        scheduler
       })
     );
     this.htmlCheckComponent = this.addChild(
@@ -372,7 +385,8 @@ export class Plugin extends PluginBase {
         isEnabled: (): boolean => isCheckEnabled('html', this.pluginSettings) || isCheckEnabled('missing-html-resource', this.pluginSettings),
         onStatusChanged: (): void => {
           this.renderProblemsViews();
-        }
+        },
+        scheduler
       })
     );
     const externalUrlCheckComponent = this.addChild(
@@ -612,6 +626,19 @@ export class Plugin extends PluginBase {
   }
 
   /**
+  Opens the syntax results kept from the previous start, in this vault's own IndexedDB store.
+  */
+  private async openSyntaxResultCache(): Promise<SyntaxResultCache> {
+    const store = await LocalDataStore.open({ pluginId: this.manifest.id, storeId: SYNTAX_RESULT_STORE_ID, vaultId: this.app.appId });
+    try {
+      return await SyntaxResultCache.load(store, this.manifest.version);
+    } catch (error) {
+      store.close();
+      throw error;
+    }
+  }
+
+  /**
   On a Windows device, remembers this vault root's length in the synced settings when it is the longest Windows root seen
   so far, so every other device judges Windows' path budget against a real Windows root.
   */
@@ -654,7 +681,7 @@ export class Plugin extends PluginBase {
     this.vaultChecker?.reset();
     checks.misplacedAttachmentComponent.reset();
     engine.reset();
-    engine.initialize();
+    invokeAsyncSafely(() => engine.initializeInBatches(ensureNonNullable(this.startupScanScheduler)));
     checks.syntaxCheckComponent.refresh();
     checks.pathCompatibilityComponent.refresh();
     checks.communityPluginComponent.refresh();

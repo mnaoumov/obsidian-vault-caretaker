@@ -33,6 +33,7 @@ import type {
   LinkTarget,
   MisplacedAttachment
 } from './link-model.ts';
+import type { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
 
 import { isFollowedBy } from './check-run-mode.ts';
@@ -106,7 +107,12 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   private readonly getSeverityCallback: (problem: LinkProblem) => ProblemSeverity;
   private readonly htmlProblems = new Map<string, readonly LinkProblem[]>();
   private initialized = false;
+  /**
+  Bumped by {@link LinkEngine.reset}, so a batched start that is still walking the vault ends.
+  */
+  private initializeGeneration = 0;
   private readonly isContinuousCallback: (group: CheckGroup) => boolean;
+  private isInitializing = false;
   private readonly misplacedProblems = new Map<string, readonly LinkProblem[]>();
   private readonly names = new Map<string, Set<string>>();
   private readonly notify: (problems: readonly LinkProblem[]) => void;
@@ -247,6 +253,42 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   /**
+  Takes the vault-wide snapshot through the scheduler: after Obsidian's indexing, in batches that give the main thread
+  back. Changes before the first batch are not compared, since the walk then reads every note as it is; a
+  {@link LinkEngine.reset} ends the walk.
+
+  @returns Whether the snapshot was taken to its end.
+  */
+  public async initializeInBatches(scheduler: StartupScanScheduler): Promise<boolean> {
+    if (this.initialized || this.isInitializing) {
+      return false;
+    }
+    if (!this.isContinuous('links')) {
+      this.initialized = true;
+      return true;
+    }
+    this.isInitializing = true;
+    const generation = this.initializeGeneration;
+    const isCancelled = (): boolean => this.initializeGeneration !== generation || !this.isContinuous('links');
+    try {
+      return await scheduler.schedule({
+        isCancelled,
+        items: () => this.app.vault.getMarkdownFiles().map((file) => file.path),
+        processBatch: (paths) => {
+          this.initialized = true;
+          this.recompute(paths, null);
+        }
+      });
+    } finally {
+      // A reset during the walk owns the state from then on.
+      if (this.initializeGeneration === generation) {
+        this.isInitializing = false;
+        this.initialized = true;
+      }
+    }
+  }
+
+  /**
   Whether every change is followed for a group of checks, rather than only the listed paths.
   */
   public isContinuous(group: CheckGroup): boolean {
@@ -294,6 +336,8 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
       store.clear();
     }
     this.initialized = false;
+    this.isInitializing = false;
+    this.initializeGeneration++;
     this.trigger('changed', { newProblems: [], sourcePaths: [...sourcePaths] } satisfies LinkEngineChange);
   }
 

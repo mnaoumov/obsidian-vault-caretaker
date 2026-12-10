@@ -42,6 +42,7 @@ import {
   getProblemSeverity,
   ProblemSeverity
 } from './problem-severity.ts';
+import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import {
   UnicodeNameNormalizer,
   UnicodeNormalizationOutcome
@@ -61,6 +62,14 @@ interface Fixture {
 // `й` composed (U+0439); its decomposed form is U+0438 U+0306.
 const NFC_NAME = 'й.md';
 const WINDOWS: PathRepairScope = { forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 10, platforms: [PathCompatibilityPlatform.Windows], shouldNormalizeUnicodeNames: false };
+
+interface WatchedScheduler {
+  readonly scheduler: StartupScanScheduler;
+  /**
+  Resolves once a scan has started its first batch, which by then awaits its first note's judgement.
+  */
+  readonly whenScanStarted: Promise<void>;
+}
 
 async function fixture(files: Readonly<Record<string, string>> = {}): Promise<Fixture> {
   const app = App.createConfigured__().asOriginalType__();
@@ -124,6 +133,26 @@ function metadata(content: string): CachedMetadata {
 
 function position(start: number, end: number): Pos {
   return { end: { col: end, line: 0, offset: end }, start: { col: start, line: 0, offset: start } };
+}
+
+function watchScheduler(app: AppOriginal, batchSize?: number): WatchedScheduler {
+  const scheduler = new StartupScanScheduler({ app, ...(batchSize !== undefined && { batchSize }) });
+  const startedCallbacks: (() => void)[] = [];
+  const whenScanStarted = new Promise<void>((resolve) => {
+    startedCallbacks.push(resolve);
+  });
+  vi.spyOn(scheduler, 'schedule').mockImplementation((params) =>
+    StartupScanScheduler.prototype.schedule.call(scheduler, {
+      ...params,
+      processBatch: (batch): Promise<void> | void => {
+        for (const callback of startedCallbacks) {
+          callback();
+        }
+        return params.processBatch(batch);
+      }
+    })
+  );
+  return { scheduler, whenScanStarted };
 }
 
 describe('Path problem labels', () => {
@@ -408,10 +437,13 @@ describe('MisplacedAttachmentComponent', () => {
 
   it('skips links to notes, and keeps only the latest judgement when a note changes during a scan', async () => {
     const { app, caches, engine, ready } = await fixture({ 'Elsewhere/image.png': '', 'Note.md': '![[Other]] ![[Elsewhere/image.png]]', 'Other.md': '' });
-    const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
+    // One note per batch, so the scan keeps its file index across batches.
+    const { scheduler, whenScanStarted } = watchScheduler(app, 1);
+    const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report, scheduler });
     component.load();
     const note = ensureNonNullable(app.vault.getFileByPath('Note.md'));
     await ready();
+    await whenScanStarted;
     // The scan is awaiting the first note's placement; two changes start two newer checks of the same note.
     caches.set(note.path, metadata('![[Elsewhere/image.png]]'));
     engine.update({ kind: 'changed', path: note.path });
@@ -440,9 +472,11 @@ describe('MisplacedAttachmentComponent', () => {
 
   it('stops a scan and a judgement that finish after it is unloaded', async () => {
     const { app, engine, ready } = await fixture({ 'Elsewhere/image.png': '', 'Note.md': '![[Elsewhere/image.png]]' });
-    const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
+    const { scheduler, whenScanStarted } = watchScheduler(app);
+    const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report, scheduler });
     component.load();
     await ready();
+    await whenScanStarted;
     engine.update({ kind: 'changed', path: 'Note.md' });
     component.unload();
     await new Promise((resolve) => {
