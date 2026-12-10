@@ -58,3 +58,7 @@ In continuous mode, each group of checks has its own **Run** setting, continuous
 ## Stop at the first error
 
 Run `Vault Caretaker: Check entire vault for errors, stopping at the first`. It checks one note at a time, stops at the first problem whose level is **Error**, and opens it. Warnings and lower levels do not stop it, and web addresses are not checked.
+
+## Stop a check
+
+Run `Vault Caretaker: Stop the running check` while a check runs. It stops at once and keeps the problems already listed. A note that takes longer than a minute, for example when Obsidian times out a file read, is skipped and named in a notice at the end, so a check always ends.

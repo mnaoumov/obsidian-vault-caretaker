@@ -70,7 +70,8 @@ import {
   CheckSelectedFolderCommandHandler,
   CheckVaultCommandHandler,
   CheckVaultForErrorsCommandHandler,
-  ExportProblemsCommandHandler
+  ExportProblemsCommandHandler,
+  StopCheckCommandHandler
 } from './command-handlers/check-command-handlers.ts';
 import { FixIncompatiblePathsCommandHandler } from './command-handlers/fix-incompatible-paths-command-handler.ts';
 import { CommunityPluginComponent } from './community-plugin-component.ts';
@@ -533,6 +534,7 @@ export class Plugin extends PluginBase {
       new CheckVaultForErrorsCommandHandler(() => this.runErrorCheck()),
       new ExportProblemsCommandHandler(() => this.exportProblems()),
       new FixIncompatiblePathsCommandHandler(() => this.fixIncompatiblePaths()),
+      new StopCheckCommandHandler(() => this.vaultChecker),
       new UndoBulkOperationCommandHandler({ bulkOperationCommitComponent, isEnabled: isBulkOperationCommitEnabled })
     ]);
     // After the commands, so the Commands and menus section lists the context-menu ones.
