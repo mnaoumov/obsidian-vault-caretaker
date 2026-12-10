@@ -111,6 +111,8 @@ describe('Live Problems view and quick fixes', () => {
           }
           await remove.run();
           await waitUntil({ predicate: () => plugin.linkEngine?.getProblems(source.path).length === 0, timeoutInMilliseconds: 8000 });
+          // The view renders a change within its throttle window at the end of that window.
+          await waitUntil({ predicate: () => view.contentEl.textContent.includes('0 problem(s)'), timeoutInMilliseconds: 2000 });
           return { after: await app.vault.read(source), filtered, selection, shown, text: view.contentEl.textContent };
         } finally {
           const folder = app.vault.getFolderByPath(root);

@@ -1,0 +1,103 @@
+import type { App } from 'obsidian';
+
+import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
+import { sleep } from '@mnaoumov/typescript-lib/async';
+import {
+  noop,
+  noopAsync
+} from '@mnaoumov/typescript-lib/function';
+
+/**
+How many notes one batch of a whole-vault scan judges before it gives the main thread back.
+*/
+export const STARTUP_SCAN_BATCH_SIZE = 200;
+
+/**
+Dependencies of the scheduler; the defaults wait on the real metadata cache and the real event loop.
+*/
+export interface StartupScanSchedulerConstructorParams {
+  readonly app: App;
+  readonly batchSize?: number;
+  /**
+  Resolves once Obsidian is not indexing; read before every batch, so a scan pauses while Obsidian indexes again.
+  */
+  readonly waitForMetadataCache?: () => Promise<void>;
+  /**
+  Gives the main thread back between batches, so rendering and input run.
+  */
+  readonly yieldToEventLoop?: () => Promise<void>;
+}
+
+/**
+One whole-vault scan, walked in batches.
+*/
+export interface StartupScanSchedulerScheduleParams<T> {
+  /**
+  Read before each batch; a cancelled scan ends without judging its next batch.
+  */
+  readonly isCancelled: () => boolean;
+  /**
+  The items to walk, read once the metadata cache is ready, so a file indexed late is included.
+  */
+  readonly items: () => readonly T[];
+  readonly processBatch: (batch: readonly T[]) => Promise<void> | void;
+}
+
+/**
+Runs the plugin's whole-vault scans one after another, after Obsidian's indexing, in bounded batches.
+
+At start, Obsidian indexes the vault and other plugins build their own indexes. A scan that ran beside them, in one
+synchronous pass over every note, held the main thread and the memory of the whole vault at once.
+*/
+export class StartupScanScheduler {
+  private readonly batchSize: number;
+  private tail: Promise<void> = noopAsync();
+  private readonly waitForMetadataCache: () => Promise<void>;
+  private readonly yieldToEventLoop: () => Promise<void>;
+
+  public constructor(params: StartupScanSchedulerConstructorParams) {
+    const { app } = params;
+    this.batchSize = Math.max(1, params.batchSize ?? STARTUP_SCAN_BATCH_SIZE);
+    this.waitForMetadataCache = params.waitForMetadataCache ?? ((): Promise<void> => ensureMetadataCacheReady(app));
+    this.yieldToEventLoop = params.yieldToEventLoop ?? ((): Promise<void> => sleep({ milliseconds: 0 }));
+  }
+
+  /**
+  Runs a task once every task queued before it has ended, failures included.
+
+  @typeParam T - The task's result.
+  @returns The task's own result.
+  */
+  public enqueue<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.tail.then(task);
+    this.tail = run.then(noop).catch(noop);
+    return run;
+  }
+
+  /**
+  Queues a whole-vault scan behind the ones already queued.
+
+  @typeParam T - The items the scan walks.
+  @returns Whether the scan reached its end; `false` when it was cancelled.
+  */
+  public schedule<T>(params: StartupScanSchedulerScheduleParams<T>): Promise<boolean> {
+    return this.enqueue(async (): Promise<boolean> => {
+      await this.waitForMetadataCache();
+      if (params.isCancelled()) {
+        return false;
+      }
+      const items = params.items();
+      for (let start = 0; start < items.length; start += this.batchSize) {
+        if (start > 0) {
+          await this.yieldToEventLoop();
+          await this.waitForMetadataCache();
+        }
+        if (params.isCancelled()) {
+          return false;
+        }
+        await params.processBatch(items.slice(start, start + this.batchSize));
+      }
+      return !params.isCancelled();
+    });
+  }
+}

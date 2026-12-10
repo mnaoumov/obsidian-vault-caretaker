@@ -26,6 +26,7 @@ import { Plugin } from './plugin.ts';
 import {
   FIX_PREVIEW_LIMIT,
   PROBLEMS_PAGE_SIZE,
+  PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS,
   ProblemsView
 } from './problems-view.ts';
 
@@ -83,7 +84,10 @@ describe('Problems panel', () => {
     expect(view.contentEl.textContent).toContain('Standing problem');
     problems.push({ ...problem, cause: { kind: 'rename', oldPath: 'Old.md', path: 'New.md' }, row: { ...problem.row, key: 'related', kind: 'frontmatter', position: null } }, { ...problem, cause: { kind: 'changed', path: 'Edited.md' }, row: { ...problem.row, key: null, position: null } });
     plugin.linkEngine?.initialize();
-    expect(view.contentEl.textContent).toContain('Property related');
+    // A change right after a render is shown at the end of the throttle window.
+    await vi.waitFor(() => {
+      expect(view.contentEl.textContent).toContain('Property related');
+    });
     expect(view.contentEl.textContent).toContain('Old.md → New.md');
     expect(view.contentEl.textContent).toContain('changed: Edited.md');
     const kind = ensureNonNullable(view.contentEl.querySelector('select'));
@@ -101,6 +105,33 @@ describe('Problems panel', () => {
     plugin.linkEngine?.update({ kind: 'resolved', path: 'Removed.md' });
     expect(render).not.toHaveBeenCalled();
     plugin.unload();
+  });
+
+  it('renders a burst of engine changes once, at the end of the throttle window', async () => {
+    const { plugin, view } = await fixture();
+    vi.useFakeTimers();
+    try {
+      const render = vi.spyOn(view, 'render');
+      const engine = ensureNonNullable(plugin.linkEngine);
+      engine.reset();
+      engine.reset();
+      engine.reset();
+      expect(render).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS);
+      expect(render).toHaveBeenCalledOnce();
+      // Past the window, the next change renders at once.
+      vi.advanceTimersByTime(PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS);
+      engine.reset();
+      expect(render).toHaveBeenCalledTimes(2);
+      // A pending render is dropped when the view closes.
+      engine.reset();
+      view.unload();
+      vi.advanceTimersByTime(PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS);
+      expect(render).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      plugin.unload();
+    }
   });
 
   it('shows an HTML problem as a warning without fixes, and says when HTML is not checked', async () => {

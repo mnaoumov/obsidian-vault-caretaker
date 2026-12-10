@@ -63,6 +63,14 @@ How many fixes the Fix all preview lists by name before counting the rest.
 export const FIX_PREVIEW_LIMIT = 50;
 
 /**
+The shortest time between two renders the engine's changes cause; a change within it renders once at its end.
+
+A whole-vault check publishes note after note, and each render regroups every problem, so rendering per change made the
+check quadratic in the vault's size.
+*/
+export const PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS = 250;
+
+/**
 The problems the current filters show, grouped, and the planned-note links they hid.
 */
 interface ShownGroups {
@@ -103,9 +111,11 @@ export class ProblemsView extends ItemView {
   */
   private hidePlanned = false;
   private kind = '';
+  private lastRenderAt = -Infinity;
   private listEl: HTMLElement | null = null;
   private missingTargetClasses = new Map<LinkProblem, MissingTargetClass>();
   private readonly missingTargetClassifier = new MissingTargetClassifier(this.app, (): readonly string[] => this.owner.pluginSettings.folderNoteFileNames);
+  private pendingRenderTimeoutId: null | number = null;
   private readonly rowLimits = new Map<string, number>();
   private readonly rows = this.addChild(new Component());
   /**
@@ -226,7 +236,10 @@ export class ProblemsView extends ItemView {
     });
     this.listEl = this.contentEl.createDiv({ attr: { 'aria-live': 'polite' } });
     const subscription = this.owner.linkEngine?.onChanged(() => {
-      this.render();
+      this.scheduleRender();
+    });
+    this.register(() => {
+      this.cancelPendingRender();
     });
     if (subscription) {
       this.register(() => this.owner.linkEngine?.offref(subscription));
@@ -240,6 +253,7 @@ export class ProblemsView extends ItemView {
     if (!list) {
       return;
     }
+    this.cancelPendingRender();
     const { groups, plannedProblems } = this.getShownGroups();
     this.rows.unload();
     this.rows.load();
@@ -270,6 +284,25 @@ export class ProblemsView extends ItemView {
     if (groups.size === 0) {
       list.createEl('p', { text: this.isUnchecked() ? 'Nothing has been checked yet.' : 'No problems match these filters.' });
     }
+    this.lastRenderAt = Date.now();
+  }
+
+  /**
+  Renders now when the last render is old enough, otherwise once at the end of the throttle window.
+  */
+  public scheduleRender(): void {
+    if (this.pendingRenderTimeoutId !== null) {
+      return;
+    }
+    const wait = this.lastRenderAt + PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS - Date.now();
+    if (wait <= 0) {
+      this.render();
+      return;
+    }
+    this.pendingRenderTimeoutId = window.setTimeout(() => {
+      this.pendingRenderTimeoutId = null;
+      this.render();
+    }, wait);
   }
 
   /**
@@ -283,6 +316,14 @@ export class ProblemsView extends ItemView {
     }
     this.groupLimit = PROBLEMS_PAGE_SIZE;
     this.render();
+  }
+
+  private cancelPendingRender(): void {
+    if (this.pendingRenderTimeoutId === null) {
+      return;
+    }
+    window.clearTimeout(this.pendingRenderTimeoutId);
+    this.pendingRenderTimeoutId = null;
   }
 
   /**

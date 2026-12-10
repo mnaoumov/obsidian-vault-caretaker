@@ -24,6 +24,7 @@ import {
   getAttachmentPlacement,
   MisplacedAttachmentIndex
 } from './misplaced-attachment.ts';
+import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 
 /**
 The note-shaped files that travel as attachments, as `Consistent Attachments and Links` treats them by default.
@@ -48,6 +49,11 @@ export interface MisplacedAttachmentComponentConstructorParams {
   Whether an attachment sits where any note may keep attachments, so no reference to it is misplaced. None when absent.
   */
   readonly isSharedAttachmentPath?: (path: string) => boolean;
+  /**
+  Starts the startup scan after Obsidian's indexing and the scans queued before it, such as the link snapshot whose rows
+  it judges, and walks it in batches; one of its own when absent.
+  */
+  readonly scheduler?: StartupScanScheduler;
 }
 
 /**
@@ -89,6 +95,8 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   private readonly isSharedAttachmentPath: (path: string) => boolean;
   private readonly judgedRows = new Map<string, readonly LinkRow[]>();
   private releaseFileIndex: () => void = noop;
+  private scanGeneration = 0;
+  private readonly scheduler: StartupScanScheduler;
   private readonly verdicts = new Map<string, readonly Verdict[]>();
 
   public constructor(params: MisplacedAttachmentComponentConstructorParams) {
@@ -98,6 +106,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     this.getMode = params.getMode;
     this.getTreatAsAttachmentExtensions = params.getTreatAsAttachmentExtensions ?? ((): readonly string[] => DEFAULT_TREAT_AS_ATTACHMENT_EXTENSIONS);
     this.isSharedAttachmentPath = params.isSharedAttachmentPath ?? ((): boolean => false);
+    this.scheduler = params.scheduler ?? new StartupScanScheduler({ app: params.app });
   }
 
   /**
@@ -164,7 +173,8 @@ export class MisplacedAttachmentComponent extends ComponentEx {
       this.engine.offref(ref);
     });
     this.app.workspace.onLayoutReady(() => {
-      invokeAsyncSafely(() => this.startWhenMetadataCacheReady());
+      // Queued behind the link snapshot, so the notes are judged once, from its rows, rather than once per batch of it.
+      invokeAsyncSafely(() => this.scheduler.enqueue(() => this.startWhenMetadataCacheReady()));
     });
   }
 
@@ -175,6 +185,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     if (!this.isReady) {
       return;
     }
+    this.scanGeneration++;
     const judgedPaths = [...this.verdicts.keys()];
     this.verdicts.clear();
     this.judgedRows.clear();
@@ -183,7 +194,8 @@ export class MisplacedAttachmentComponent extends ComponentEx {
       return;
     }
     const notePaths = this.engine.isContinuous('misplaced-attachments') ? this.app.vault.getMarkdownFiles().map((note) => note.path) : judgedPaths;
-    invokeAsyncSafely(() => this.scan(notePaths));
+    const generation = this.scanGeneration;
+    invokeAsyncSafely(() => this.scan(notePaths, generation));
   }
 
   /**
@@ -318,28 +330,47 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   /**
   Judges notes one at a time and publishes once, so a large vault asks the attachment-path seam once per reference.
   */
-  private async scan(paths: readonly string[]): Promise<void> {
+  private async scan(paths: readonly string[], generation: number): Promise<void> {
     const isContinuous = this.engine.isContinuous('misplaced-attachments');
+    // A mode change starts a scan of its own.
+    const isCancelled = (): boolean =>
+      !this.active
+      || this.scanGeneration !== generation
+      || this.getMode() === ExternalAttachmentLinkMode.Ignore
+      || this.engine.isContinuous('misplaced-attachments') !== isContinuous;
     const notePaths: string[] = [];
-    const releaseFileIndex = this.installFileIndex();
+    // Installed at the first batch rather than while the scan waits its turn, and kept across batches, since it indexes the whole vault.
+    let releaseFileIndex: () => void = noop;
+    let isFileIndexInstalled = false;
+    let isFinished: boolean;
     try {
-      for (const path of paths) {
-        const verdicts = await this.judge(path);
-        // A mode change starts a scan of its own.
-        if (!this.active || this.getMode() === ExternalAttachmentLinkMode.Ignore || this.engine.isContinuous('misplaced-attachments') !== isContinuous) {
-          return;
+      isFinished = await this.scheduler.schedule({
+        isCancelled,
+        items: () => paths,
+        processBatch: async (batch) => {
+          if (!isFileIndexInstalled) {
+            isFileIndexInstalled = true;
+            releaseFileIndex = this.installFileIndex();
+          }
+          for (const path of batch) {
+            const verdicts = await this.judge(path);
+            if (isCancelled()) {
+              return;
+            }
+            if (verdicts === null) {
+              continue;
+            }
+            this.setVerdicts(path, verdicts);
+            notePaths.push(path);
+          }
         }
-        if (verdicts === null) {
-          continue;
-        }
-
-        this.setVerdicts(path, verdicts);
-        notePaths.push(path);
-      }
+      });
     } finally {
       releaseFileIndex();
     }
-    this.publish(notePaths, []);
+    if (isFinished) {
+      this.publish(notePaths, []);
+    }
   }
 
   private setVerdicts(notePath: string, verdicts: readonly Verdict[]): void {

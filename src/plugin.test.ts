@@ -7,6 +7,7 @@ import type {
 } from 'obsidian';
 
 import { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
+import { LocalDataStore } from '@mnaoumov/obsidian-lib/data-stores/local-data-store';
 import {
   PATH_COMPATIBILITY_PLATFORMS,
   PathCompatibilityPlatform
@@ -27,8 +28,10 @@ import {
 
 import type { IncompatiblePathReviewParams } from './incompatible-path-fixer.ts';
 import type { LinkProblem } from './link-model.ts';
+import type { SyntaxResultCache } from './syntax-result-cache.ts';
 
 import { Plugin } from './plugin.ts';
+import { SYNTAX_RESULT_STORE_ID } from './syntax-result-cache.ts';
 
 const reviewModal = vi.hoisted(() => ({
   answer: (_params: IncompatiblePathReviewParams): Promise<null | ReadonlySet<string>> => Promise.resolve(null)
@@ -38,7 +41,29 @@ vi.mock('./incompatible-path-review-modal.ts', () => ({
   showIncompatiblePathReviewModal: (params: IncompatiblePathReviewParams): Promise<null | ReadonlySet<string>> => reviewModal.answer(params)
 }));
 
+interface SyntaxResultCacheOpener {
+  readonly openSyntaxResultCache: () => Promise<SyntaxResultCache>;
+}
+
 describe('VaultCaretaker', () => {
+  it('keeps the syntax results in this vault\'s own store, and closes the store when it cannot be read', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '1.2.3' };
+    const plugin = new Plugin(app, manifest);
+    const close = vi.fn();
+    const entries = vi.fn<() => Promise<[string, unknown][]>>().mockResolvedValue([]);
+    const open = vi.spyOn(LocalDataStore, 'open').mockResolvedValue(castTo<LocalDataStore>({ close, commit: vi.fn(), entries }));
+    const opener = castTo<SyntaxResultCacheOpener>(plugin);
+    const cache = await opener.openSyntaxResultCache();
+    expect(open).toHaveBeenCalledWith({ pluginId: 'vault-caretaker', storeId: SYNTAX_RESULT_STORE_ID, vaultId: app.appId });
+    cache.close();
+    expect(close).toHaveBeenCalledOnce();
+    entries.mockRejectedValueOnce(new Error('The store is closed'));
+    await expect(opener.openSyntaxResultCache()).rejects.toThrow('The store is closed');
+    expect(close).toHaveBeenCalledTimes(2);
+    open.mockRestore();
+  });
+
   it('loads ignore settings, opens a registered sidebar from command and ribbon, and tolerates no available leaf', async () => {
     const app = App.createConfigured__().asOriginalType__();
     const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };

@@ -6,6 +6,10 @@ import type {
 } from 'obsidian';
 
 import { ResourceLockComponent } from '@mnaoumov/obsidian-lib/resource-lock';
+import {
+  noop,
+  noopAsync
+} from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { App } from 'obsidian-test-mocks/obsidian';
@@ -18,12 +22,15 @@ import {
 
 import type { LinkProblem } from './link-model.ts';
 import type { PathRepairScope } from './problem-fixes.ts';
+import type { SyntaxResultStoreCommitParams } from './syntax-result-cache.ts';
 
 import { AutoRepairComponent } from './auto-repair-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { ProblemFixes } from './problem-fixes.ts';
+import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import { SyntaxCheckComponent } from './syntax-check-component.ts';
 import { findSyntaxIssues } from './syntax-checks.ts';
+import { SyntaxResultCache } from './syntax-result-cache.ts';
 
 interface FixesFixture {
   readonly app: App;
@@ -101,6 +108,86 @@ describe('SyntaxCheckComponent', () => {
     });
     original.metadataCache.trigger('changed', file, '---\ntitle: "Closed"\n---\n', {});
     expect(engine.getProblems(file.path)).toEqual([]);
+    component.unload();
+  });
+
+  it('reads only the notes changed since the kept results, prunes deleted ones, and keeps the new results', async () => {
+    const { app, engine, file } = await fixture();
+    const original = app.asOriginalType__();
+    const clean = await original.vault.create('Clean.md', 'clean');
+    const records = new Map<string, unknown>();
+    const store = {
+      close: vi.fn(),
+      commit: ({ entries, removedKeys }: SyntaxResultStoreCommitParams): Promise<void> => {
+        for (const [key, value] of entries) {
+          records.set(key, value);
+        }
+        for (const key of removedKeys ?? []) {
+          records.delete(key);
+        }
+        return noopAsync();
+      },
+      entries: (): Promise<[string, unknown][]> => Promise.resolve([...records])
+    };
+    async function runScan(): Promise<string[]> {
+      const reads: string[] = [];
+      const read = vi.spyOn(original.vault, 'cachedRead').mockImplementation((note) => {
+        reads.push(note.path);
+        return Promise.resolve(note.path === file.path ? SWALLOWED : 'clean');
+      });
+      let ready: (() => void) | undefined;
+      const layout = vi.spyOn(original.workspace, 'onLayoutReady').mockImplementation((callback) => {
+        ready = callback;
+      });
+      const scheduler = new StartupScanScheduler({ app: original, waitForMetadataCache: (): Promise<void> => noopAsync() });
+      vi.spyOn(scheduler, 'schedule');
+      const component = new SyntaxCheckComponent({ app: original, engine, openResultCache: (): Promise<null | SyntaxResultCache> => SyntaxResultCache.load(store, '1.0.0'), scheduler });
+      component.load();
+      ensureNonNullable(ready)();
+      await vi.waitFor(() => {
+        expect(vi.mocked(scheduler.schedule)).toHaveBeenCalledOnce();
+      });
+      expect(await ensureNonNullable(vi.mocked(scheduler.schedule).mock.results[0]).value).toBe(true);
+      // The prune and the last flush run after the walk.
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 0);
+      });
+      expect(engine.getProblems(file.path)).toHaveLength(1);
+      expect(records.has(clean.path)).toBe(true);
+      expect(records.has('Deleted.md')).toBe(false);
+      component.unload();
+      read.mockRestore();
+      layout.mockRestore();
+      return reads.sort();
+    }
+    expect(await runScan()).toEqual([clean.path, file.path]);
+    records.set('Deleted.md', records.get(clean.path));
+    engine.setSyntaxIssues(file.path, []);
+    // Nothing changed, so the second start reads nothing and still lists the kept problem.
+    expect(await runScan()).toEqual([]);
+    await original.vault.modify(clean, 'still clean');
+    expect(await runScan()).toEqual([clean.path]);
+    // Each unload flushes and closes the store after the scan.
+    await vi.waitFor(() => {
+      expect(store.close).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it('reads every note when the kept results cannot be opened', async () => {
+    const { app, engine, file } = await fixture();
+    const original = app.asOriginalType__();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(noop);
+    let ready: (() => void) | undefined;
+    vi.spyOn(original.workspace, 'onLayoutReady').mockImplementation((callback) => {
+      ready = callback;
+    });
+    const component = new SyntaxCheckComponent({ app: original, engine, openResultCache: (): Promise<null | SyntaxResultCache> => Promise.reject(new Error('No IndexedDB')) });
+    component.load();
+    ensureNonNullable(ready)();
+    await vi.waitFor(() => {
+      expect(engine.getProblems(file.path)).toHaveLength(1);
+    });
+    expect(warn).toHaveBeenCalledOnce();
     component.unload();
   });
 

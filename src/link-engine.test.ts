@@ -7,7 +7,10 @@ import type {
   TFile
 } from 'obsidian';
 
-import { noopAsync } from '@mnaoumov/typescript-lib/function';
+import {
+  noop,
+  noopAsync
+} from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { resolveSubpath } from 'obsidian';
 import { App } from 'obsidian-test-mocks/obsidian';
@@ -20,6 +23,7 @@ import {
 } from 'vitest';
 
 import { LinkEngine } from './link-engine.ts';
+import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 
 vi.mock('obsidian', async (importOriginal) => ({
   ...(await importOriginal<typeof import('obsidian')>()),
@@ -68,6 +72,61 @@ async function fixture(): Promise<Fixture> {
 }
 
 describe('LinkEngine', () => {
+  it('takes the startup snapshot in batches after indexing, ignores changes before it, and stops on a reset', async () => {
+    const { app, caches, engine, source, target } = await fixture();
+    caches.set(source.path, { links: [{ link: 'Missing', original: '[[Missing]]', position }] });
+    caches.set(target.path, { links: [{ link: 'Gone', original: '[[Gone]]', position }] });
+    let openIndexing = noop;
+    const indexing = new Promise<void>((resolve) => {
+      openIndexing = resolve;
+    });
+    const batches: (readonly string[])[] = [];
+    const scheduler = new StartupScanScheduler({ app, batchSize: 1, waitForMetadataCache: (): Promise<void> => indexing, yieldToEventLoop: (): Promise<void> => noopAsync() });
+    const changed = vi.fn();
+    engine.onChanged((change) => {
+      batches.push(change.sourcePaths);
+      changed();
+    });
+    const start = engine.initializeInBatches(scheduler);
+    expect(await engine.initializeInBatches(scheduler)).toBe(false);
+    // Obsidian is still indexing, so a change is not compared and nothing is judged.
+    engine.update({ kind: 'changed', path: source.path });
+    expect(changed).not.toHaveBeenCalled();
+    openIndexing();
+    expect(await start).toBe(true);
+    expect(batches).toEqual([[source.path], [target.path]]);
+    expect(engine.getAllProblems().map((problem) => problem.row.link)).toEqual(['Missing', 'Gone']);
+    expect(await engine.initializeInBatches(scheduler)).toBe(false);
+
+    engine.reset();
+    const firstBatchIndex = batches.length;
+    let isPaused = true;
+    const pausedScheduler = new StartupScanScheduler({
+      app,
+      batchSize: 1,
+      waitForMetadataCache: (): Promise<void> => noopAsync(),
+      yieldToEventLoop: async (): Promise<void> => {
+        if (isPaused) {
+          isPaused = false;
+          engine.reset();
+        }
+        await noopAsync();
+      }
+    });
+    expect(await engine.initializeInBatches(pausedScheduler)).toBe(false);
+    // The reset mid-walk ended it after its first batch; the reset itself announced every path.
+    expect(batches[firstBatchIndex]).toEqual([source.path]);
+    expect(engine.getProblems(target.path)).toEqual([]);
+  });
+
+  it('skips the startup snapshot when links are checked on demand', async () => {
+    const { app } = await fixture();
+    const engine = new LinkEngine({ app, isContinuous: (): boolean => false, notify: vi.fn() });
+    const scheduler = new StartupScanScheduler({ app, waitForMetadataCache: (): Promise<void> => noopAsync() });
+    expect(await engine.initializeInBatches(scheduler)).toBe(true);
+    expect(engine.getAllProblems()).toEqual([]);
+  });
+
   it('reports existing unresolved links silently, then attributes a newly broken heading to its edit', async () => {
     const app = App.createConfigured__().asOriginalType__();
     const source = await app.vault.create('Source.md', '');

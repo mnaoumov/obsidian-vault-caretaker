@@ -4,11 +4,12 @@ import type {
 } from 'obsidian';
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
-import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 
 import type { LinkEngine } from './link-engine.ts';
+import type { SyntaxResultCache } from './syntax-result-cache.ts';
 
+import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import { findSyntaxIssues } from './syntax-checks.ts';
 
 /**
@@ -17,6 +18,14 @@ Lifecycle dependencies for syntax checks.
 export interface SyntaxCheckComponentConstructorParams {
   readonly app: App;
   readonly engine: LinkEngine;
+  /**
+  Opens the results kept from the previous start; nothing is kept when absent or when it resolves to `null`.
+  */
+  readonly openResultCache?: () => Promise<null | SyntaxResultCache>;
+  /**
+  Runs the startup scan after Obsidian's indexing, in batches; one of its own when absent.
+  */
+  readonly scheduler?: StartupScanScheduler;
 }
 
 /**
@@ -29,11 +38,17 @@ export class SyntaxCheckComponent extends ComponentEx {
   private readonly changedDuringScan = new Set<string>();
   private readonly engine: LinkEngine;
   private isScanning = false;
+  private readonly openResultCache: () => Promise<null | SyntaxResultCache>;
+  private resultCachePromise: null | Promise<null | SyntaxResultCache> = null;
+  private scanGeneration = 0;
+  private readonly scheduler: StartupScanScheduler;
 
   public constructor(params: SyntaxCheckComponentConstructorParams) {
     super();
     this.app = params.app;
     this.engine = params.engine;
+    this.openResultCache = params.openResultCache ?? ((): Promise<null> => Promise.resolve(null));
+    this.scheduler = params.scheduler ?? new StartupScanScheduler({ app: params.app });
   }
 
   /**
@@ -50,6 +65,17 @@ export class SyntaxCheckComponent extends ComponentEx {
     this.active = true;
     this.register(() => {
       this.active = false;
+      const resultCachePromise = this.resultCachePromise;
+      this.resultCachePromise = null;
+      invokeAsyncSafely(async () => {
+        const resultCache = await resultCachePromise;
+        if (!resultCache) {
+          return;
+        }
+
+        await resultCache.flush();
+        resultCache.close();
+      });
     });
     // The changed event carries the text it was parsed from, so no read is needed after the initial scan.
     this.registerEvent(this.app.metadataCache.on('changed', (file, data) => {
@@ -67,43 +93,78 @@ export class SyntaxCheckComponent extends ComponentEx {
   }
 
   /**
-  Scans the whole vault in continuous mode, after startup or a mode change.
+  Scans the whole vault in continuous mode, after startup or a mode change; a scan already under way ends.
   */
   public refresh(): void {
-    if (this.engine.isContinuous('syntax')) {
-      invokeAsyncSafely(() => this.scan());
+    this.scanGeneration++;
+    if (!this.engine.isContinuous('syntax')) {
+      return;
     }
+    const generation = this.scanGeneration;
+    invokeAsyncSafely(() => this.scan(generation));
+  }
+
+  private getResultCache(): Promise<null | SyntaxResultCache> {
+    this.resultCachePromise ??= this.openResultCache().catch((error: unknown) => {
+      console.warn('Vault Caretaker: the kept syntax results could not be opened, so every note is read.', error);
+      return null;
+    });
+    return this.resultCachePromise;
   }
 
   /**
-  Reads notes one at a time, so a large vault never holds more than one note's text.
+  Reads notes one at a time, in the scheduler's batches, so a large vault never holds more than one note's text; a note
+  unchanged since the previous start keeps its kept result and is not read.
   */
-  private async scan(): Promise<void> {
+  private async scan(generation: number): Promise<void> {
+    const resultCache = await this.getResultCache();
+    const isCancelled = (): boolean => !this.active || this.scanGeneration !== generation || !this.engine.isContinuous('syntax');
+    const scannedPaths = new Set<string>();
     this.isScanning = true;
     try {
-      await this.scanFiles();
+      const isFinished = await this.scheduler.schedule({
+        isCancelled,
+        items: () => this.app.vault.getMarkdownFiles(),
+        processBatch: async (files) => {
+          for (const file of files) {
+            if (isCancelled()) {
+              return;
+            }
+            scannedPaths.add(file.path);
+            await this.scanFile(file, resultCache, isCancelled);
+          }
+          await resultCache?.flush();
+        }
+      });
+      if (isFinished && resultCache) {
+        resultCache.prune(scannedPaths);
+        await resultCache.flush();
+      }
     } finally {
-      this.isScanning = false;
-      this.changedDuringScan.clear();
+      if (this.scanGeneration === generation) {
+        this.isScanning = false;
+        this.changedDuringScan.clear();
+      }
     }
   }
 
-  private async scanFiles(): Promise<void> {
-    // The loop reads the state after each note, so an unload while waiting ends the scan before it publishes.
-    await ensureMetadataCacheReady(this.app);
-    const files: TFile[] = this.app.vault.getMarkdownFiles();
-    for (const file of files) {
-      if (this.changedDuringScan.has(file.path) || !this.app.vault.getFileByPath(file.path)) {
-        continue;
-      }
-      const content = await this.app.vault.cachedRead(file);
-      if (!this.active || !this.engine.isContinuous('syntax')) {
-        return;
-      }
-      // A change while the read was in flight has already published fresher issues.
-      if (!this.changedDuringScan.has(file.path)) {
-        this.engine.setSyntaxIssues(file.path, findSyntaxIssues(content));
-      }
+  private async scanFile(file: TFile, resultCache: null | SyntaxResultCache, isCancelled: () => boolean): Promise<void> {
+    if (this.changedDuringScan.has(file.path) || !this.app.vault.getFileByPath(file.path)) {
+      return;
     }
+    const keptIssues = resultCache?.get(file) ?? null;
+    if (keptIssues) {
+      this.engine.setSyntaxIssues(file.path, keptIssues);
+      return;
+    }
+    const content = await this.app.vault.cachedRead(file);
+    // The state is read after the read, so an unload while waiting ends the scan before it publishes, and a change while
+    // the read was in flight has already published fresher issues.
+    if (isCancelled() || this.changedDuringScan.has(file.path)) {
+      return;
+    }
+    const issues = findSyntaxIssues(content);
+    resultCache?.set(file, issues);
+    this.engine.setSyntaxIssues(file.path, issues);
   }
 }

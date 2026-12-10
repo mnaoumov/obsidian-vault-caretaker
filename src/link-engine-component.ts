@@ -1,11 +1,13 @@
 import type { App } from 'obsidian';
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
+import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { TFile } from 'obsidian';
 
 import type { LinkChange } from './link-model.ts';
 
 import { LinkEngine } from './link-engine.ts';
+import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 
 /**
 Lifecycle dependencies for metadata observation.
@@ -13,6 +15,10 @@ Lifecycle dependencies for metadata observation.
 export interface LinkEngineComponentConstructorParams {
   readonly app: App;
   readonly engine: LinkEngine;
+  /**
+  Runs the startup snapshot after Obsidian's indexing, in batches; one of its own when absent.
+  */
+  readonly scheduler?: StartupScanScheduler;
 }
 
 /**
@@ -23,11 +29,13 @@ export class LinkEngineComponent extends ComponentEx {
   private readonly app: App;
   private readonly engine: LinkEngine;
   private readonly pending: LinkChange[] = [];
+  private readonly scheduler: StartupScanScheduler;
 
   public constructor(params: LinkEngineComponentConstructorParams) {
     super();
     this.app = params.app;
     this.engine = params.engine;
+    this.scheduler = params.scheduler ?? new StartupScanScheduler({ app: params.app });
   }
 
   public override onload(): void {
@@ -38,7 +46,7 @@ export class LinkEngineComponent extends ComponentEx {
     });
     this.app.workspace.onLayoutReady(() => {
       if (this.active) {
-        this.engine.initialize();
+        invokeAsyncSafely(() => this.engine.initializeInBatches(this.scheduler));
       }
     });
     this.registerEvent(this.app.metadataCache.on('changed', (file) => {
