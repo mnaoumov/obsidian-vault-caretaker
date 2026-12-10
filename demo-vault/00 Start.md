@@ -14,7 +14,7 @@ Then open [02 Automatic repairs](<./02 Automatic repairs.md>) to edit a heading 
 
 Open [03 Problems](<./03 Problems.md>) for the live list, source navigation, quick fixes, filters and ignored paths.
 
-Open [04 Syntax checks](<./04 Syntax checks.md>) for frontmatter and Markdown mistakes that silently change a note's meaning.
+Open [04 Syntax checks](<./04 Syntax checks.md>) for YAML and Markdown mistakes that silently change a note's meaning.
 
 Open [05 HTML problems](<./05 HTML problems.md>) for HTML tags that Obsidian does not know or removes when it renders a note.
 
