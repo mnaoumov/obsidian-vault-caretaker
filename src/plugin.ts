@@ -760,6 +760,6 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
     htmlRules: [isCheckEnabled('html', settings), isCheckEnabled('missing-html-resource', settings)],
     pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms],
     runModes: JSON.stringify([settings.checkMode, settings.checkRunModes]),
-    severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides])
+    severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides, settings.reportPath])
   };
 }

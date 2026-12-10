@@ -158,6 +158,11 @@ export interface ProblemSeveritySettings {
   readonly checkSeverities: Readonly<Partial<Record<ProblemCheck, ProblemSeverity>>>;
   readonly externalUrlSeverities: Readonly<Record<ReportableUrlStatus, ProblemSeverity>>;
   /**
+  The problems report note. It quotes other notes' problems, so its own problems are always {@link ProblemSeverity.Off}:
+  otherwise every check would flag the report for what it quotes.
+  */
+  readonly reportPath?: string;
+  /**
   Per-path levels, one rule per line, `<path or glob>: <check>=<level>, ...`. See {@link parseSeverityOverride}.
   */
   readonly severityOverrides?: readonly string[];
@@ -258,10 +263,13 @@ export function getProblemCheck(problem: LinkProblem): null | ProblemCheck {
 }
 
 /**
-The level a problem is reported at: the level its own note sets through {@link NOTE_SEVERITY_PROPERTY}, else the last
+The level a problem is reported at: {@link ProblemSeverity.Off} in the problems report note, else the level its own note sets through {@link NOTE_SEVERITY_PROPERTY}, else the last
 override line covering its path, else the check's level.
 */
 export function getProblemSeverity(problem: LinkProblem, settings: ProblemSeveritySettings, readNoteLevels?: NoteSeverityReader): ProblemSeverity {
+  if (settings.reportPath !== undefined && problem.row.sourcePath === settings.reportPath) {
+    return ProblemSeverity.Off;
+  }
   const overrides = getParsedSeverityOverrides(settings);
   const noteLevels = readNoteLevels?.(problem.row.sourcePath) ?? null;
   if (overrides.length > 0 || noteLevels) {
