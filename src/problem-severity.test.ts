@@ -18,7 +18,10 @@ import {
 } from 'vitest';
 
 import type { LinkProblem } from './link-model.ts';
-import type { ProblemSeveritySettings } from './problem-severity.ts';
+import type {
+  ProblemSeveritySettings,
+  SeverityLevels
+} from './problem-severity.ts';
 
 import { getUnderlineClass } from './editor-problems.ts';
 import { HtmlCheckComponent } from './html-check-component.ts';
@@ -114,6 +117,17 @@ describe('Problem severity', () => {
     expect(getProblemSeverity(gone, DEFAULT_SEVERITY_SETTINGS)).toBe(ProblemSeverity.Error);
     expect(getProblemSeverity(gone, { checkSeverities: {}, externalUrlSeverities: castTo({ gone: 'Loud' }) })).toBe(ProblemSeverity.Off);
     expect(getProblemSeverity(problem({ html: castTo({}) }), DEFAULT_SEVERITY_SETTINGS)).toBe(DEFAULT_CHECK_SEVERITIES.html);
+  });
+
+  it('turns off every problem of the problems report note, whatever the overrides and its own properties say', () => {
+    const reportSettings = { ...settings({}), reportPath: 'Meta/Report.md', severityOverrides: ['Meta: *=error'] };
+    const report = problem({ row: { ...problem().row, sourcePath: 'Meta/Report.md' } });
+    function read(): SeverityLevels {
+      return new Map([['*', ProblemSeverity.Error]]);
+    }
+    expect(getProblemSeverity(report, reportSettings, read)).toBe(ProblemSeverity.Off);
+    expect(getProblemSeverity(problem(), reportSettings, read)).toBe(ProblemSeverity.Error);
+    expect(getProblemSeverity(report, settings({}))).toBe(DEFAULT_CHECK_SEVERITIES['broken-link']);
   });
 
   it('parses override lines and explains each line it cannot parse', () => {
