@@ -23,6 +23,7 @@ import type { VaultCheckerConstructorParams } from './vault-checker.ts';
 
 import { VAULT_SCOPE } from './check-scope.ts';
 import { ProblemSeverity } from './problem-severity.ts';
+import { STARTUP_SCAN_BATCH_SIZE } from './startup-scan-scheduler.ts';
 import { VaultChecker } from './vault-checker.ts';
 
 const STEP_TIMEOUT_IN_MILLISECONDS = 50;
@@ -64,7 +65,7 @@ async function fixture(syntaxCheck: (path: string) => Promise<void>, overrides: 
     pathCompatibilityComponent: castTo({ checkTree: vi.fn() }),
     pluginNoticeComponent,
     stepTimeoutInMilliseconds: STEP_TIMEOUT_IN_MILLISECONDS,
-    syntaxCheckComponent: castTo({ check: syntaxCheckMock }),
+    syntaxCheckComponent: castTo({ check: syntaxCheckMock, flushResults: vi.fn(() => noopAsync()) }),
     ...overrides
   });
   return { app, checker, notices, syntaxCheck: syntaxCheckMock };
@@ -88,6 +89,20 @@ describe('VaultChecker', () => {
     expect(checker.isChecking).toBe(false);
     expect(checker.lastCheck?.failedNotePaths).toEqual([HUNG_NOTE]);
     expect(notices.some((notice) => notice.includes('1 note(s) could not be checked') && notice.includes(HUNG_NOTE))).toBe(true);
+  });
+
+  it('keeps the syntax results a batch at a time and at the end, and finishes when they cannot be kept', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(noop);
+    const flushResults = vi.fn(() => Promise.reject(new Error('Quota exceeded')));
+    const { app, checker } = await fixture(noopAsync, { syntaxCheckComponent: castTo({ check: vi.fn(() => noopAsync()), flushResults }) });
+    for (let index = 0; index < STARTUP_SCAN_BATCH_SIZE; index++) {
+      await app.vault.create(`Batch ${String(index)}.md`, '');
+    }
+    expect(await checker.check(VAULT_SCOPE)).toBe(true);
+    // One write after the first batch, one at the end.
+    expect(flushResults).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 
   it('gives up on a note that never settles, ends the check, and lets the next call start a fresh one', async () => {

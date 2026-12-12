@@ -173,6 +173,96 @@ describe('SyntaxCheckComponent', () => {
     });
   });
 
+  it('checks on demand from the kept results, reading and keeping only changed notes, until they are forgotten', async () => {
+    const { app, engine, file } = await fixture();
+    const original = app.asOriginalType__();
+    const clean = await original.vault.create('Clean.md', 'clean');
+    const records = new Map<string, unknown>();
+    const commits: SyntaxResultStoreCommitParams[] = [];
+    const store = {
+      close: vi.fn(),
+      commit: (params: SyntaxResultStoreCommitParams): Promise<void> => {
+        commits.push(params);
+        for (const [key, value] of params.entries) {
+          records.set(key, value);
+        }
+        for (const key of params.removedKeys ?? []) {
+          records.delete(key);
+        }
+        return noopAsync();
+      },
+      entries: (): Promise<[string, unknown][]> => Promise.resolve([...records])
+    };
+    vi.spyOn(original.workspace, 'onLayoutReady').mockImplementation(noop);
+    const reads: string[] = [];
+    vi.spyOn(original.vault, 'cachedRead').mockImplementation((note) => {
+      reads.push(note.path);
+      return Promise.resolve(note.path === file.path ? SWALLOWED : 'clean');
+    });
+    const component = new SyntaxCheckComponent({ app: original, engine, openResultCache: (): Promise<null | SyntaxResultCache> => SyntaxResultCache.load(store, '1.0.0') });
+    component.load();
+    async function runChecks(): Promise<string[]> {
+      reads.length = 0;
+      await component.check(file);
+      await component.check(clean);
+      await component.flushResults();
+      return [...reads];
+    }
+    expect(await runChecks()).toEqual([file.path, clean.path]);
+    expect(commits).toHaveLength(1);
+    expect(records.size).toBe(2);
+    engine.setSyntaxIssues(file.path, []);
+    // Nothing changed, so the check reads nothing, writes nothing, and still lists the kept problem.
+    expect(await runChecks()).toEqual([]);
+    expect(commits).toHaveLength(1);
+    expect(engine.getProblems(file.path)).toHaveLength(1);
+    await original.vault.modify(clean, 'still clean');
+    expect(await runChecks()).toEqual([clean.path]);
+    await component.forgetResults();
+    expect(records.size).toBe(0);
+    expect(await runChecks()).toEqual([file.path, clean.path]);
+    component.unload();
+    await vi.waitFor(() => {
+      expect(store.close).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('checks without kept results when none can be kept, and writes nothing before the first check', async () => {
+    const { app, engine, file } = await fixture();
+    const component = new SyntaxCheckComponent({ app: app.asOriginalType__(), engine });
+    await component.flushResults();
+    // A component that never loaded judges nothing.
+    await component.check(file);
+    expect(engine.getProblems(file.path)).toEqual([]);
+    component.load();
+    await component.forgetResults();
+    await component.check(file);
+    expect(engine.getProblems(file.path)).toHaveLength(1);
+    component.unload();
+  });
+
+  it('drops a check whose read finishes after the plugin unloaded', async () => {
+    const { app, engine, file } = await fixture();
+    const original = app.asOriginalType__();
+    let finishRead: (() => void) | undefined;
+    vi.spyOn(original.vault, 'cachedRead').mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        finishRead = resolve;
+      });
+      return SWALLOWED;
+    });
+    const component = new SyntaxCheckComponent({ app: original, engine });
+    component.load();
+    const check = component.check(file);
+    await vi.waitFor(() => {
+      expect(finishRead).toBeDefined();
+    });
+    component.unload();
+    ensureNonNullable(finishRead)();
+    await check;
+    expect(engine.getProblems(file.path)).toEqual([]);
+  });
+
   it('reads every note when the kept results cannot be opened', async () => {
     const { app, engine, file } = await fixture();
     const original = app.asOriginalType__();

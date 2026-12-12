@@ -52,13 +52,51 @@ export class SyntaxCheckComponent extends ComponentEx {
   }
 
   /**
-  Checks one note now, whatever the check mode.
+  Checks one note now, whatever the check mode; a note unchanged since its kept result is not read, as in the startup
+  scan. The results it keeps are written by {@link flushResults}.
   */
   public async check(file: TFile): Promise<void> {
-    const content = await this.app.vault.cachedRead(file);
-    if (this.active) {
-      this.engine.setSyntaxIssues(file.path, findSyntaxIssues(content));
+    // An unloaded component opens no store, since nothing would close it.
+    if (!this.active) {
+      return;
     }
+    const resultCache = await this.getResultCache();
+    // The component may unload while each await is pending.
+    if (this.isInactive()) {
+      return;
+    }
+    const keptIssues = resultCache?.get(file) ?? null;
+    if (keptIssues) {
+      this.engine.setSyntaxIssues(file.path, keptIssues);
+      return;
+    }
+    const content = await this.app.vault.cachedRead(file);
+    if (this.isInactive()) {
+      return;
+    }
+    const issues = findSyntaxIssues(content);
+    resultCache?.set(file, issues);
+    this.engine.setSyntaxIssues(file.path, issues);
+  }
+
+  /**
+  Writes the results {@link check} kept since the last write; a check calls it per batch, not per note.
+  */
+  public async flushResults(): Promise<void> {
+    const resultCache = await this.resultCachePromise;
+    await resultCache?.flush();
+  }
+
+  /**
+  Drops every kept result, so the next scan or check reads every note again.
+  */
+  public async forgetResults(): Promise<void> {
+    const resultCache = await this.getResultCache();
+    if (!resultCache) {
+      return;
+    }
+    resultCache.clear();
+    await resultCache.flush();
   }
 
   public override onload(): void {
@@ -110,6 +148,10 @@ export class SyntaxCheckComponent extends ComponentEx {
       return null;
     });
     return this.resultCachePromise;
+  }
+
+  private isInactive(): boolean {
+    return !this.active;
   }
 
   /**

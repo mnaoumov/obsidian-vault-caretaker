@@ -639,6 +639,28 @@ describe('Stop check', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
   });
 });
 
+describe('Forget kept syntax results', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
+  it.each([
+    { data: ON_DEMAND_DATA, expected: 'the next check reads every note', mode: 'on demand' },
+    { data: { checkMode: CheckMode.Continuous }, expected: 'every note is read again now', mode: 'continuously' }
+  ])('drops the kept results from its command when checking $mode, and says when every note is read again', async ({ data, expected }) => {
+    const notice = vi.spyOn(PluginNoticeComponent.prototype, 'showNotice');
+    const forgetResults = vi.spyOn(SyntaxCheckComponent.prototype, 'forgetResults');
+    const refresh = vi.spyOn(SyntaxCheckComponent.prototype, 'refresh');
+    const { plugin } = await fixture(data);
+    refresh.mockClear();
+    PluginHost.fromOriginalType2__(plugin).commands__.get('forget-kept-syntax-results')?.checkCallback?.(false);
+    await settle();
+    expect(forgetResults).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(notice).toHaveBeenCalledWith(expect.stringContaining(expected));
+    plugin.unload();
+    notice.mockRestore();
+    forgetResults.mockRestore();
+    refresh.mockRestore();
+  });
+});
+
 describe('Error check', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
   const ALL_WARNINGS = Object.fromEntries(PROBLEM_CHECKS.map((check) => [check, ProblemSeverity.Warning]));
 
