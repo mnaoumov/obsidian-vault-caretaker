@@ -1,5 +1,33 @@
 # CHANGELOG
 
+## 2.2.0
+
+This release has 2 new features, 4 fixes, 1 improvement and 5 documentation changes. 9 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **settings:** link the update notice straight to the repository changelog
+- **html:** report HTML images and media pointing at a missing file
+
+### Fixed
+
+- **checks:** end a check whose note step hangs after a file-system timeout
+- **lint:** clear the `obsidian-dev-toolkit` 15 findings
+- **links:** resolve a subpath into a non-note file to the file itself
+- **settings:** read ignore paths and severity rule paths with PathSettings
+
+### Improved
+
+- **checks:** scan the vault after indexing, in batches, and keep syntax results
+
+### Documentation
+
+- say properties in user-facing text, frontmatter only for the raw YAML
+- **readme:** list note linters and formatters in See also
+- **readme:** move to the four-audience shape with the heading-repair film as hero
+- **demo-vault:** hold the reference detail the README carried
+- build the documentation site from the demo vault
+
 ## 2.1.0
 
 This release has 7 new features, 1 fix and 2 documentation changes. 3 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
