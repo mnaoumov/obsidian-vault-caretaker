@@ -10,6 +10,7 @@ import {
   noopAsync
 } from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { MarkdownView } from 'obsidian';
 import { App } from 'obsidian-test-mocks/obsidian';
 import {
@@ -89,6 +90,68 @@ describe('VaultChecker', () => {
     expect(checker.isChecking).toBe(false);
     expect(checker.lastCheck?.failedNotePaths).toEqual([HUNG_NOTE]);
     expect(notices.some((notice) => notice.includes('1 note(s) could not be checked') && notice.includes(HUNG_NOTE))).toBe(true);
+  });
+
+  it('skips a note deleted between listing and reading, counts it as changed during the check, and reports no failure', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(noop);
+    let app: AppOriginal | null = null;
+    const fileNotFound = Object.assign(new Error(`ENOENT: no such file or directory, open '${HUNG_NOTE}'`), { code: 'ENOENT' });
+    const result = await fixture(async (path) => {
+      if (path !== HUNG_NOTE) {
+        return;
+      }
+      // The note leaves the vault while it is read, as a move by another tool does.
+      const file = ensureNonNullable(ensureNonNullable(app).vault.getFileByPath(path));
+      await ensureNonNullable(app).vault.delete(file);
+      throw fileNotFound;
+    });
+    app = result.app;
+    expect(await result.checker.check(VAULT_SCOPE)).toBe(true);
+    expect(result.checker.lastCheck?.changedNotePaths).toEqual([HUNG_NOTE]);
+    expect(result.checker.lastCheck?.failedNotePaths).toEqual([]);
+    expect(result.notices.some((notice) => notice.includes('could not be checked'))).toBe(false);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('skips a note deleted before its turn without reading it', async () => {
+    let app: AppOriginal | null = null;
+    const result = await fixture(async (path) => {
+      if (path !== 'A.md') {
+        return;
+      }
+      const file = ensureNonNullable(ensureNonNullable(app).vault.getFileByPath('C.md'));
+      await ensureNonNullable(app).vault.delete(file);
+    });
+    app = result.app;
+    expect(await result.checker.check(VAULT_SCOPE)).toBe(true);
+    expect(result.checker.lastCheck?.changedNotePaths).toEqual(['C.md']);
+    expect(result.syntaxCheck.mock.calls.map(([file]) => file.path)).toEqual(['A.md', HUNG_NOTE]);
+  });
+
+  it('counts a note that left the vault while its step hung as changed, not as failed', async () => {
+    let app: AppOriginal | null = null;
+    const result = await fixture(async (path) => {
+      if (path !== HUNG_NOTE) {
+        return;
+      }
+      const file = ensureNonNullable(ensureNonNullable(app).vault.getFileByPath(path));
+      await ensureNonNullable(app).vault.delete(file);
+      await never();
+    });
+    app = result.app;
+    expect(await result.checker.check(VAULT_SCOPE)).toBe(true);
+    expect(result.checker.lastCheck?.changedNotePaths).toEqual([HUNG_NOTE]);
+    expect(result.checker.lastCheck?.failedNotePaths).toEqual([]);
+  });
+
+  it('counts a read that fails with ENOENT as changed during the check, even when the vault still lists the note', async () => {
+    const fileNotFound = new Error('Read failed', { cause: Object.assign(new Error('ENOENT'), { code: 'ENOENT' }) });
+    const { checker, notices } = await fixture((path) => path === HUNG_NOTE ? Promise.reject(fileNotFound) : noopAsync());
+    expect(await checker.check(VAULT_SCOPE)).toBe(true);
+    expect(checker.lastCheck?.changedNotePaths).toEqual([HUNG_NOTE]);
+    expect(checker.lastCheck?.failedNotePaths).toEqual([]);
+    expect(notices).toEqual([]);
   });
 
   it('keeps the syntax results a batch at a time and at the end, and finishes when they cannot be kept', async () => {

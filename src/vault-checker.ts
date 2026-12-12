@@ -27,6 +27,10 @@ import {
 } from './check-scope.ts';
 import { ProblemSeverity } from './problem-severity.ts';
 import { STARTUP_SCAN_BATCH_SIZE } from './startup-scan-scheduler.ts';
+import {
+  isNoteGone,
+  isVanishedNoteFailure
+} from './vanished-note.ts';
 
 /**
 How long one note of a check may take before the check gives up on it and moves on: a file-system operation Obsidian times out can leave a read, or another plugin's answer, pending forever.
@@ -62,6 +66,10 @@ export interface RunningVaultCheck {
 The last finished check, as the Problems view names it.
 */
 export interface VaultCheck {
+  /**
+  The notes that left the vault while the check ran, deleted or moved before their turn or while they were read; they are skipped, never counted as failed.
+  */
+  readonly changedNotePaths: readonly string[];
   /**
   The notes the check could not judge: one step failed, or took longer than {@link NOTE_STEP_TIMEOUT_IN_MILLISECONDS}.
   */
@@ -109,10 +117,11 @@ export interface VaultCheckerConstructorParams {
   readonly syntaxCheckComponent: SyntaxCheckComponent;
 }
 
-type StepOutcome = 'aborted' | 'done' | 'failed' | 'timed-out';
+type StepOutcome = 'aborted' | 'changed' | 'done' | 'failed' | 'timed-out';
 
 interface VaultCheckerCheckNotesParams {
   readonly abortSignal: AbortSignal;
+  readonly changedNotePaths: string[];
   readonly failedNotePaths: string[];
   readonly notes: TFile[];
   readonly scope: CheckScope;
@@ -210,13 +219,37 @@ export class VaultChecker {
   }
 
   /**
+  Runs every per-note step on one note. A note deleted or moved since the scope was listed, before its turn or while it was read, is `changed`: there is nothing left to judge at that path, which is not a failure.
+  */
+  private async checkNote(note: TFile, abortSignal: AbortSignal): Promise<StepOutcome> {
+    const { app, htmlCheckComponent, misplacedAttachmentComponent, syntaxCheckComponent } = this.params;
+    if (isNoteGone(app, note)) {
+      return 'changed';
+    }
+    try {
+      const outcome = await this.runStep(async () => {
+        await syntaxCheckComponent.check(note);
+        await htmlCheckComponent.check(note.path);
+        await misplacedAttachmentComponent.check(note.path);
+      }, abortSignal);
+      return outcome === 'timed-out' && isNoteGone(app, note) ? 'changed' : outcome;
+    } catch (error) {
+      if (isVanishedNoteFailure(app, note, error)) {
+        return 'changed';
+      }
+      console.error(`Vault check: ${note.path} could not be checked.`, error);
+      return 'failed';
+    }
+  }
+
+  /**
   Checks the notes one at a time.
 
   @returns The first error, when the check stops at it; otherwise `null`.
   */
   private async checkNotes(params: VaultCheckerCheckNotesParams): Promise<LinkProblem | null> {
-    const { abortSignal, failedNotePaths, notes, scope, shouldStopAtFirstError } = params;
-    const { engine, htmlCheckComponent, misplacedAttachmentComponent, syntaxCheckComponent } = this.params;
+    const { abortSignal, changedNotePaths, failedNotePaths, notes, scope, shouldStopAtFirstError } = params;
+    const { engine, misplacedAttachmentComponent } = this.params;
     const notePaths = notes.map((note) => note.path);
     const checkedPaths: string[] = [];
     const stopController = new AbortController();
@@ -239,21 +272,16 @@ export class VaultChecker {
               await this.flushSyntaxResults();
             }
           }
-          let outcome: StepOutcome;
-          try {
-            outcome = await this.runStep(async () => {
-              await syntaxCheckComponent.check(note);
-              await htmlCheckComponent.check(note.path);
-              await misplacedAttachmentComponent.check(note.path);
-            }, abortSignal);
-          } catch (error) {
-            console.error(`Vault check: ${note.path} could not be checked.`, error);
-            outcome = 'failed';
-          }
+          const outcome = await this.checkNote(note, abortSignal);
           if (outcome === 'aborted') {
             return;
           }
           this.reportProgress();
+          if (outcome === 'changed') {
+            // Not a failure: the vault's own events already tell the engine what became of the note.
+            changedNotePaths.push(note.path);
+            return;
+          }
           if (outcome !== 'done') {
             if (outcome === 'timed-out') {
               console.warn(`Vault check: ${note.path} took longer than ${String(this.stepTimeoutInMilliseconds)} ms, so the check moved on.`);
@@ -286,11 +314,12 @@ export class VaultChecker {
     const notes = app.vault.getMarkdownFiles().filter((note) => isInScope(note.path, scope)).sort((left, right) => left.path.localeCompare(right.path));
     this.running = { ...ensureNonNullable(this.running), noteCount: notes.length };
     const failedNotePaths: string[] = [];
+    const changedNotePaths: string[] = [];
     const recordCheck = (firstError: LinkProblem | null): void => {
-      this._lastCheck = { failedNotePaths, finishedAt: new Date(), firstError, noteCount: notes.length, scope };
+      this._lastCheck = { changedNotePaths, failedNotePaths, finishedAt: new Date(), firstError, noteCount: notes.length, scope };
       this.reportFailedNotes(failedNotePaths);
     };
-    const noteError = await this.checkNotes({ abortSignal, failedNotePaths, notes, scope, shouldStopAtFirstError });
+    const noteError = await this.checkNotes({ abortSignal, changedNotePaths, failedNotePaths, notes, scope, shouldStopAtFirstError });
     if (abortSignal.aborted) {
       return false;
     }
@@ -311,7 +340,7 @@ export class VaultChecker {
       return true;
     }
     // Last, because it waits on the network; the other problems are already listed while it runs.
-    if (!await this.params.externalUrlCheckComponent.checkNotes(notes, abortSignal)) {
+    if (!await this.params.externalUrlCheckComponent.checkNotes(notes.filter((note) => !isNoteGone(app, note)), abortSignal)) {
       return false;
     }
     recordCheck(null);

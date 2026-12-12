@@ -404,7 +404,7 @@ export class ProblemsView extends ItemView {
       const status = list.createEl('p', {
         cls: 'vault-caretaker-status',
         text: lastCheck
-          ? `Checks run on demand. Last check: ${describeScope(lastCheck.scope)}, ${String(lastCheck.noteCount)} note(s), ${lastCheck.finishedAt.toLocaleString()}. `
+          ? `Checks run on demand. Last check: ${describeScope(lastCheck.scope)}, ${String(lastCheck.noteCount)} note(s)${lastCheck.changedNotePaths.length > 0 ? ` (${String(lastCheck.changedNotePaths.length)} changed during the check)` : ''}, ${lastCheck.finishedAt.toLocaleString()}. `
           : 'Checks run on demand, and none has run yet. '
       });
       const check = status.createEl('button', { cls: 'vault-caretaker-check-vault', text: 'Check entire vault' });

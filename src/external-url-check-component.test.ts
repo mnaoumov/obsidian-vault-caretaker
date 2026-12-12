@@ -168,6 +168,17 @@ describe('ExternalUrlCheckComponent', () => {
     expect(engine.getAllProblems()).toEqual([]);
   });
 
+  it('skips a note that left the vault before its read, and still fails on any other read error', async () => {
+    const { abortController, app, component, engine, file, requests } = await fixture();
+    const readError = new Error('Disk on fire');
+    vi.spyOn(app.vault, 'cachedRead').mockRejectedValueOnce(readError);
+    await expect(component.checkNotes([file], abortController.signal)).rejects.toBe(readError);
+    await app.vault.delete(file);
+    expect(await component.checkNotes([file], abortController.signal)).toBe(true);
+    expect(requests).toEqual([]);
+    expect(engine.getAllProblems()).toEqual([]);
+  });
+
   it('lists every address that does not open, with its class and severity, and skips a local one', async () => {
     const { abortController, component, engine, file, noticeContents } = await fixture();
     expect(await component.checkNotes([file], abortController.signal)).toBe(true);

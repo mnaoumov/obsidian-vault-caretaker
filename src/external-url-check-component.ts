@@ -28,6 +28,7 @@ import {
   getSkipReason,
   UrlChecker
 } from './url-checker.ts';
+import { isVanishedNoteFailure } from './vanished-note.ts';
 
 /**
 Collaborators of the web address check.
@@ -96,7 +97,17 @@ export class ExternalUrlCheckComponent extends ComponentEx {
     }
     const urlsByNote = new Map<string, readonly ExternalUrl[]>();
     for (const note of notes) {
-      urlsByNote.set(note.path, findExternalUrls(await this.params.app.vault.cachedRead(note)));
+      let content: string;
+      try {
+        content = await this.params.app.vault.cachedRead(note);
+      } catch (error) {
+        // A note deleted or moved while the check runs has no addresses left to judge at its path.
+        if (isVanishedNoteFailure(this.params.app, note, error)) {
+          continue;
+        }
+        throw error;
+      }
+      urlsByNote.set(note.path, findExternalUrls(content));
     }
     const abortController = new AbortController();
     function onAbort(): void {
