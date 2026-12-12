@@ -234,6 +234,10 @@ export class VaultChecker {
           const index = ensureNonNullable(noteIndexes.get(note));
           if (index % STARTUP_SCAN_BATCH_SIZE === 0) {
             engine.checkLinks(notePaths.slice(index, index + STARTUP_SCAN_BATCH_SIZE));
+            if (index > 0) {
+              // The syntax results read so far are kept a batch at a time, so a check stopped midway keeps them too.
+              await this.flushSyntaxResults();
+            }
           }
           let outcome: StepOutcome;
           try {
@@ -267,6 +271,7 @@ export class VaultChecker {
     } finally {
       // A check that stopped early publishes only the notes it judged, so the others keep what they listed.
       misplacedAttachmentComponent.endCheck(stopController.signal.aborted ? checkedPaths : notePaths);
+      await this.flushSyntaxResults();
     }
     // Misplaced attachments are published at the end of the notes, so their errors are found only here.
     return shouldStopAtFirstError ? this.findFirstError(checkedPaths) : null;
@@ -324,6 +329,17 @@ export class VaultChecker {
       }
     }
     return null;
+  }
+
+  /**
+  Writes the syntax results the check kept; a store that cannot be written costs only a re-read at the next check.
+  */
+  private async flushSyntaxResults(): Promise<void> {
+    try {
+      await this.params.syntaxCheckComponent.flushResults();
+    } catch (error) {
+      console.warn('Vault check: the syntax results could not be kept, so the next check reads those notes again.', error);
+    }
   }
 
   private reportFailedNotes(failedNotePaths: readonly string[]): void {

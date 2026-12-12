@@ -72,6 +72,7 @@ import {
   CheckVaultCommandHandler,
   CheckVaultForErrorsCommandHandler,
   ExportProblemsCommandHandler,
+  ForgetSyntaxResultsCommandHandler,
   StopCheckCommandHandler
 } from './command-handlers/check-command-handlers.ts';
 import { FixIncompatiblePathsCommandHandler } from './command-handlers/fix-incompatible-paths-command-handler.ts';
@@ -548,6 +549,7 @@ export class Plugin extends PluginBase {
       new CheckVaultForErrorsCommandHandler(() => this.runErrorCheck()),
       new ExportProblemsCommandHandler(() => this.exportProblems()),
       new FixIncompatiblePathsCommandHandler(() => this.fixIncompatiblePaths()),
+      new ForgetSyntaxResultsCommandHandler(() => this.forgetSyntaxResults(syntaxCheckComponent)),
       new StopCheckCommandHandler(() => this.vaultChecker),
       new UndoBulkOperationCommandHandler({ bulkOperationCommitComponent, isEnabled: isBulkOperationCommitEnabled })
     ]);
@@ -608,6 +610,17 @@ export class Plugin extends PluginBase {
     };
     registerAsyncEvent(this, settingsComponent.on('saveSettings', apply));
     registerAsyncEvent(this, settingsComponent.on('loadSettings', apply));
+  }
+
+  /**
+  Drops the kept syntax results and, in continuous mode, reads every note again.
+  */
+  private async forgetSyntaxResults(syntaxCheckComponent: SyntaxCheckComponent): Promise<void> {
+    await syntaxCheckComponent.forgetResults();
+    syntaxCheckComponent.refresh();
+    this.pluginNoticeComponent.showNotice(
+      this.linkEngine?.isContinuous('syntax') ? 'The kept syntax results were dropped, so every note is read again now.' : 'The kept syntax results were dropped, so the next check reads every note.'
+    );
   }
 
   private getProblemsView(): null | ProblemsView {

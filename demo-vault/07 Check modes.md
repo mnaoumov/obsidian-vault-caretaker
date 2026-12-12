@@ -62,3 +62,7 @@ Run `Vault Caretaker: Check entire vault for errors, stopping at the first`. It 
 ## Stop a check
 
 Run `Vault Caretaker: Stop the running check` while a check runs. It stops at once and keeps the problems already listed. A note that takes longer than a minute, for example when Obsidian times out a file read, is skipped and named in a notice at the end, so a check always ends.
+
+## Kept syntax results
+
+`Vault Caretaker` keeps each note's syntax result between checks and restarts. A check reads again only the notes changed since their result was kept, so a second check of the entire vault takes a fraction of the first. Run `Vault Caretaker: Forget the kept syntax results` to drop them, and the next check reads every note again.

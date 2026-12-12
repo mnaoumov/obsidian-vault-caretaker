@@ -82,4 +82,18 @@ describe('SyntaxResultCache', () => {
     cache.close();
     expect(store.close).toHaveBeenCalledOnce();
   });
+
+  it('forgets every record on clear, including one not yet written', async () => {
+    const store = createMemoryStore();
+    const cache = await SyntaxResultCache.load(store, '1.0.0');
+    cache.set(note('Written.md', 1, 1), ISSUES);
+    await cache.flush();
+    cache.set(note('Pending.md', 1, 1), []);
+    cache.clear();
+    expect(cache.get(note('Written.md', 1, 1))).toBeNull();
+    expect(cache.get(note('Pending.md', 1, 1))).toBeNull();
+    await cache.flush();
+    expect(store.records.size).toBe(0);
+    expect(store.commits.at(-1)).toEqual({ entries: [], removedKeys: ['Written.md', 'Pending.md'] });
+  });
 });

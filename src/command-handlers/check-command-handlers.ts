@@ -170,6 +170,19 @@ export class ExportProblemsCommandHandler extends GlobalCommandHandler {
 }
 
 /**
+Drops the kept syntax results, so the next scan or check reads every note again.
+*/
+export class ForgetSyntaxResultsCommandHandler extends GlobalCommandHandler {
+  public constructor(private readonly forgetSyntaxResults: () => Promise<void>) {
+    super({ icon: 'database-backup', id: 'forget-kept-syntax-results', name: 'Forget the kept syntax results' });
+  }
+
+  protected override async execute(): Promise<void> {
+    await this.forgetSyntaxResults();
+  }
+}
+
+/**
 Stops the running check, offered only while one runs.
 */
 export class StopCheckCommandHandler extends GlobalCommandHandler {

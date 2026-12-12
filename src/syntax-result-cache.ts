@@ -72,6 +72,17 @@ export class SyntaxResultCache {
     return new SyntaxResultCache(store, version, records, unreadableKeys);
   }
 
+  /**
+  Forgets every kept record, so every note is judged from its text again.
+  */
+  public clear(): void {
+    for (const path of this.records.keys()) {
+      this.pendingRemovals.add(path);
+    }
+    this.records.clear();
+    this.pendingEntries.clear();
+  }
+
   public close(): void {
     this.store.close();
   }
