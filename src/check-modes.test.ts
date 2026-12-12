@@ -409,6 +409,22 @@ describe('Checked scope in the Problems view', { timeout: TIMEOUT_IN_MILLISECOND
     plugin.unload();
   });
 
+  it('counts a note that left the vault during the check in the status', async () => {
+    const { app, plugin } = await fixture();
+    const cachedRead = app.vault.cachedRead.bind(app.vault);
+    vi.spyOn(app.vault, 'cachedRead').mockImplementation(async (file) => {
+      if (file.path !== 'Other.md') {
+        return cachedRead(file);
+      }
+      await app.vault.delete(file);
+      throw Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' });
+    });
+    await plugin.runCheck(VAULT_SCOPE);
+    expect(plugin.lastCheck?.changedNotePaths).toEqual(['Other.md']);
+    expect(getView(app).contentEl.textContent).toContain('Last check: the entire vault, 4 note(s) (1 changed during the check)');
+    plugin.unload();
+  });
+
   it('opens from the vault command', async () => {
     const { app, plugin } = await fixture();
     PluginHost.fromOriginalType2__(plugin).commands__.get('check-vault')?.checkCallback?.(false);
