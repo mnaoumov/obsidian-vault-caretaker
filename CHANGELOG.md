@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 2.2.1
+
+This release has 2 fixes and 1 improvement.
+
+### Fixed
+
+- **checks:** skip a note that leaves the vault during a check instead of failing it
+- never report problems in the problems report note
+
+### Improved
+
+- **syntax:** take the kept syntax results in whole-vault checks
+
 ## 2.2.0
 
 This release has 2 new features, 4 fixes, 1 improvement and 5 documentation changes. 9 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
