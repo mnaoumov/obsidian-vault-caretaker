@@ -172,6 +172,53 @@ describe('findSyntaxIssues', () => {
     expect(codes('a `b\n\nc` d\n')).toEqual(['unclosed-code-span', 'unclosed-code-span']);
   });
 
+  it('reads a fence inside a list item, however deep it is indented', () => {
+    expect(codes('1. Step\n\n    ```js\n    const a = 1;\n\n    const b = 2;\n    ```\n\n    Done `ok`.\n')).toEqual([]);
+    expect(codes('- a\n  - b\n\n        ```\n        x\n\n        y\n        ```\n')).toEqual([]);
+  });
+
+  it('reads a fence inside a blockquote', () => {
+    expect(codes('> ```\n> a\n>\n> b\n> ```\n')).toEqual([]);
+    expect(codes('>> ```\n>> a\n>>\n>> ```\n')).toEqual([]);
+  });
+
+  it('reports a fence its quote ends before it is closed, with no fix, and reads the text after it', () => {
+    const issues = findSyntaxIssues('> ```\n> a\n\nAfter `ok` and `open.\n');
+    expect(issues.map((issue) => [issue.code, issue.position.start.offset, issue.fix])).toEqual([
+      ['unclosed-code-fence', 2, null],
+      ['unclosed-code-span', 26, null]
+    ]);
+    expect(issues[0]?.message).toContain('before its quote ends');
+  });
+
+  it('does not take a quoted fence line inside an unquoted code block for its closer', () => {
+    expect(codes('```markdown\n> ```\n> code\n\nNot `prose\n```\n\nAfter `ok`.\n')).toEqual([]);
+  });
+
+  it('keeps reporting a fence that is never closed inside a list item', () => {
+    expect(codes('- item\n\n    ```\n    code\n')).toEqual(['unclosed-code-fence']);
+  });
+
+  it('treats a backslash inside a code span as literal, so it does not escape the closing backtick', () => {
+    expect(codes('Path `F:\\` and `\\` and ``a\\``.\n')).toEqual([]);
+    expect(codes('Escaped \\`x then `y\\` closed.\n')).toEqual([]);
+    expect(codes('Escaped \\` alone\n')).toEqual([]);
+    expect(codes('\\\\`open\n')).toEqual(['unclosed-code-span']);
+  });
+
+  it('ignores backticks inside an HTML comment, in a paragraph or across blank lines', () => {
+    expect(codes('Text <!-- a ` b --> more.\n')).toEqual([]);
+    expect(codes('<!--\n` one\n\n` two [a](b\n-->\n\nAfter `ok`.\n')).toEqual([]);
+    expect(codes('Text `<!--` then `x\n')).toEqual(['unclosed-code-span']);
+    expect(codes('Text <!-- never closed ` here\n')).toEqual(['unclosed-code-span']);
+  });
+
+  it('ignores an indented code block, but not an indented paragraph continuation', () => {
+    expect(codes('Text\n\n    a ` b\n\n    ```\n    c\n')).toEqual([]);
+    expect(codes('Text\n    still `the paragraph\n')).toEqual(['unclosed-code-span']);
+    expect(codes('Text\n\n\ta ` b\n\n  \tc ` d\n')).toEqual([]);
+  });
+
   it('reports an unclosed link destination', () => {
     const issues = findSyntaxIssues('See [a](b.md and more\n\n[ok](c.md "title") ![i](<d e.png>)\n');
     expect(issues.map((issue) => issue.code)).toEqual(['unclosed-link-destination']);

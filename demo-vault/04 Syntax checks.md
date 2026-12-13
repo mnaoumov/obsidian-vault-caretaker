@@ -35,7 +35,7 @@ await require('/demoSetup.ts').setTitleQuote(app, true);
 7. A reference definition such as `[label]: Note.md` whose label an earlier definition already uses, compared without case, is a warning: Obsidian keeps the first one and ignores the later one.
 8. A property value written as a bare wikilink, such as `related: [[Note]]`, is read by YAML as a list inside a list, so the property links to nothing. Its quick fix wraps the link in double quotes, `related: "[[Note]]"`, with **Undo**.
 
-The checks skip fenced code blocks and code spans, and choose **syntax** in **Problem kind** to list only these problems. They read the note's text, so they work in Reading view, Live Preview and Source mode alike.
+The checks skip fenced code blocks (inside a quote or a list item too), indented code blocks, HTML comments and code spans, and choose **syntax** in **Problem kind** to list only these problems. They read the note's text, so they work in Reading view, Live Preview and Source mode alike.
 
 ## Every syntax check
 
@@ -52,4 +52,4 @@ Some mistakes change what a note means without any visible error, so they are re
 9. A property value or list item written as a bare wikilink, such as `related: [[Note]]`. YAML reads it as a list inside a list, so Obsidian does not take it as a link. Its quick fix wraps the link in double quotes.
 10. A YAML warning in a note's properties, which Obsidian only prints to its developer console. The common one is an unquoted value that opens with `!`, such as `title: !2021-02-05 Note`: YAML reads `!2021-02-05` as a tag and drops it, so the title becomes `Note`. It is reported as a warning, and its quick fix wraps the tag and the value in double quotes.
 
-They appear in the Problems view under the **syntax** kind and as editor underlines. Fenced code blocks and code spans are skipped.
+They appear in the Problems view under the **syntax** kind and as editor underlines. Code blocks, HTML comments and code spans are skipped.

@@ -89,13 +89,20 @@ export interface TextRange {
 }
 
 interface Fence extends Range {
+  readonly isEndedByQuote: boolean;
   readonly marker: string;
+  readonly quoteDepth: number;
 }
 
 interface Line {
   readonly end: number;
   readonly start: number;
   readonly text: string;
+}
+
+interface QuotePrefix {
+  readonly depth: number;
+  readonly rest: string;
 }
 
 interface Range {
@@ -105,18 +112,28 @@ interface Range {
 
 interface Segment extends Range {
   readonly codeSpans: readonly Range[];
+  readonly htmlComments: readonly Range[];
   readonly unclosedCodeSpans: readonly Range[];
 }
 
 interface SegmentsResult {
   readonly segments: readonly Segment[];
-  readonly unclosedFence: Fence | null;
+  readonly unclosedFences: readonly Fence[];
 }
 
 const COMMENT_MARKER = '%%';
 const REFERENCE_DEFINITION_PATTERN = /^ {0,3}\[(?<label>(?:[^\\[\]]|\\.){1,999})\]:/u;
 const ESCAPED_END_PATTERN = /(?:^|[^\\])\\(?:\\\\)*$/u;
-const FENCE_PATTERN = /^ {0,3}(?<marker>`{3,}|~{3,})/u;
+// A fence may follow list markers, since a list item can open with one; the indentation is judged by the caller.
+const FENCE_LINE_PATTERN = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?<marker>`{3,}|~{3,})/u;
+const FENCE_CLOSER_PATTERN = /^[ \t]*(?<marker>`{3,}|~{3,})[ \t]*$/u;
+const HTML_COMMENT_CLOSER = '-->';
+const HTML_COMMENT_OPENER = '<!--';
+const INDENTED_CODE_WIDTH = 4;
+const LIST_CONTINUATION_WIDTH = 2;
+const LIST_MARKER_PATTERN = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/u;
+const QUOTE_MARKER_PATTERN = /^ {0,3}>[ \t]?/u;
+const TAB_WIDTH = 4;
 const KEY_LINE_PATTERN = /^[ \t]*[^\s#"'-][^#]*?:(?:[ \t]|$)/u;
 const LIST_LINE_PATTERN = /^[ \t]*-[ \t]+\S/u;
 const QUOTE_OPENER_PATTERN = /^(?<prefix>[ \t]*(?:-[ \t]+)*(?:[^\s#"'-][^#]*?:[ \t]+)?)(?<quote>["'])/u;
@@ -200,6 +217,16 @@ The idea comes from `VCoder IDE` (https://github.com/weank1984/obsidian-vcoder-i
 report unclosed code fences; no code is copied from it.
 */
 function createUnclosedFenceIssue(content: string, fence: Fence, locate: (offset: number) => Loc): SyntaxIssue {
+  const position = { end: locate(fence.end), start: locate(fence.start) };
+  if (fence.isEndedByQuote) {
+    // Where the closer belongs inside the quote is the writer's call, so there is no fix.
+    return {
+      code: 'unclosed-code-fence',
+      fix: null,
+      message: `The code block opened with ${fence.marker} is not closed before its quote ends. Reading view ends it with the quote, but the editor shows the rest of the note as code.`,
+      position
+    };
+  }
   const newline = content.includes('\r\n') ? '\r\n' : '\n';
   const hasTrailingNewline = content.endsWith('\n');
   return {
@@ -211,12 +238,12 @@ function createUnclosedFenceIssue(content: string, fence: Fence, locate: (offset
       offset: content.length
     },
     message: `The code block opened with ${fence.marker} is never closed, so the rest of the note is code and its links and headings are ignored.`,
-    position: { end: locate(fence.end), start: locate(fence.start) }
+    position
   };
 }
 
 function findBodyIssues(content: string, lines: readonly Line[], locate: (offset: number) => Loc): SyntaxIssue[] {
-  const { segments, unclosedFence } = readSegments(content, lines);
+  const { segments, unclosedFences } = readSegments(content, lines);
   const issues: SyntaxIssue[] = [];
   const comments: Range[] = [];
   let openComment: null | number = null;
@@ -224,7 +251,7 @@ function findBodyIssues(content: string, lines: readonly Line[], locate: (offset
     const text = content.slice(segment.start, segment.end);
     for (const match of text.matchAll(/%%/gu)) {
       const offset = segment.start + match.index;
-      if (isInside(offset, segment.codeSpans)) {
+      if (isInside(offset, segment.codeSpans) || isInside(offset, segment.htmlComments)) {
         continue;
       }
       if (openComment === null) {
@@ -244,8 +271,10 @@ function findBodyIssues(content: string, lines: readonly Line[], locate: (offset
       position: { end: locate(openComment + COMMENT_MARKER.length), start: locate(openComment) }
     });
   }
-  if (unclosedFence && !isInside(unclosedFence.start, comments)) {
-    issues.push(createUnclosedFenceIssue(content, unclosedFence, locate));
+  for (const fence of unclosedFences) {
+    if (!isInside(fence.start, comments)) {
+      issues.push(createUnclosedFenceIssue(content, fence, locate));
+    }
   }
   issues.push(...findDuplicateReferenceDefinitions(content, segments, comments, locate));
   for (const segment of segments) {
@@ -264,7 +293,7 @@ function findBodyIssues(content: string, lines: readonly Line[], locate: (offset
     for (const match of text.matchAll(/\]\(/gu)) {
       const offset = segment.start + match.index;
       if (
-        isInside(offset, segment.codeSpans) || isInside(offset, comments) || !text.slice(0, match.index).includes('[')
+        isInside(offset, segment.codeSpans) || isInside(offset, segment.htmlComments) || isInside(offset, comments) || !text.slice(0, match.index).includes('[')
         || isLinkDestinationClosed(text, match.index + match[0].length)
       ) {
         continue;
@@ -543,11 +572,30 @@ function findUnterminatedQuotes(lines: readonly Line[], locate: (offset: number)
   return issues;
 }
 
+function getIndentWidth(text: string): number {
+  let width = 0;
+  for (const char of text) {
+    if (char === ' ') {
+      width++;
+    } else if (char === '\t') {
+      width += TAB_WIDTH - (width % TAB_WIDTH);
+    } else {
+      break;
+    }
+  }
+  return width;
+}
+
 function getYamlErrorRange(error: YAMLError, yamlText: string, base: number): Range {
   const start = base + Math.min(error.pos[0], yamlText.length);
   // Keep the range at least one character wide where the text allows, so the editor can underline it.
   const end = Math.max(base + Math.min(error.pos[1], yamlText.length), Math.min(start + 1, base + yamlText.length));
   return { end, start };
+}
+
+function isFenceCloser(text: string, marker: string): boolean {
+  const closer = FENCE_CLOSER_PATTERN.exec(text)?.groups?.['marker'];
+  return closer !== undefined && closer.startsWith(marker.charAt(0)) && closer.length >= marker.length;
 }
 
 function isInside(offset: number, ranges: readonly Range[]): boolean {
@@ -596,36 +644,93 @@ function isLinkDestinationClosed(text: string, from: number): boolean {
   return false;
 }
 
-function readCodeSpans(content: string, segment: Range): Pick<Segment, 'codeSpans' | 'unclosedCodeSpans'> {
+/**
+Reads the code spans of one paragraph as CommonMark does, left to right. A backslash escapes a backtick only outside a
+code span, so it can shorten an opening run but never a closing one: `` `F:\` `` is a closed span. An HTML comment
+(`<!-- -->`) that opens before a backtick run hides it, and one that opens inside a code span is code.
+*/
+function readCodeSpans(content: string, segment: Range): Pick<Segment, 'codeSpans' | 'htmlComments' | 'unclosedCodeSpans'> {
   const text = content.slice(segment.start, segment.end);
-  const runs: Range[] = [];
-  for (const match of text.matchAll(/`+/gu)) {
-    // A backtick after an odd run of backslashes is escaped: it is literal and cannot open a code span.
-    const start = match.index + (ESCAPED_END_PATTERN.test(text.slice(0, match.index)) ? 1 : 0);
-    if (start < match.index + match[0].length) {
-      runs.push({ end: segment.start + match.index + match[0].length, start: segment.start + start });
-    }
-  }
   const codeSpans: Range[] = [];
+  const htmlComments: Range[] = [];
   const unclosedCodeSpans: Range[] = [];
-  for (let index = 0; index < runs.length; index++) {
-    const run = ensureNonNullable(runs[index]);
-    const length = run.end - run.start;
-    const closeIndex = runs.findIndex((candidate, candidateIndex) => candidateIndex > index && candidate.end - candidate.start === length);
-    const close = runs[closeIndex];
-    if (close) {
-      codeSpans.push({ end: close.end, start: run.start });
-      index = closeIndex;
-    } else {
-      unclosedCodeSpans.push(run);
+  const pattern = /`+|<!--/gu;
+  // Backslashes before this offset sit inside a span or a comment, where they escape nothing.
+  let boundary = 0;
+  for (let match = pattern.exec(text); match !== null; match = pattern.exec(text)) {
+    const isEscaped = ESCAPED_END_PATTERN.test(text.slice(boundary, match.index));
+    const runEnd = match.index + match[0].length;
+    if (match[0] === HTML_COMMENT_OPENER) {
+      const close = text.indexOf(HTML_COMMENT_CLOSER, runEnd);
+      if (!isEscaped && close !== -1) {
+        boundary = close + HTML_COMMENT_CLOSER.length;
+        htmlComments.push({ end: segment.start + boundary, start: segment.start + match.index });
+        pattern.lastIndex = boundary;
+      }
+      continue;
     }
+    // A backtick after an odd run of backslashes is escaped: it is literal and cannot open a code span.
+    const start = match.index + (isEscaped ? 1 : 0);
+    const length = runEnd - start;
+    if (length === 0) {
+      continue;
+    }
+    const closePattern = /`+/gu;
+    closePattern.lastIndex = runEnd;
+    let close = closePattern.exec(text);
+    while (close !== null && close[0].length !== length) {
+      close = closePattern.exec(text);
+    }
+    if (close === null) {
+      unclosedCodeSpans.push({ end: segment.start + runEnd, start: segment.start + start });
+      continue;
+    }
+    boundary = close.index + length;
+    codeSpans.push({ end: segment.start + boundary, start: segment.start + start });
+    pattern.lastIndex = boundary;
   }
-  return { codeSpans, unclosedCodeSpans };
+  return { codeSpans, htmlComments, unclosedCodeSpans };
 }
 
+/**
+Reads the fence marker a line opens with, after any list markers, or `null`. A backtick fence opener cannot
+contain a backtick in its info string.
+*/
+function readFenceOpener(rest: string): null | string {
+  const marker = FENCE_LINE_PATTERN.exec(rest)?.groups?.['marker'];
+  return marker === undefined || (marker.startsWith('`') && rest.slice(rest.indexOf(marker) + marker.length).includes('`')) ? null : marker;
+}
+
+/**
+Reads the blockquote markers a line opens with, at most `maxDepth` of them.
+*/
+function readQuotePrefix(text: string, maxDepth = Infinity): QuotePrefix {
+  let depth = 0;
+  let length = 0;
+  while (depth < maxDepth) {
+    const match = QUOTE_MARKER_PATTERN.exec(text.slice(length));
+    if (!match) {
+      break;
+    }
+    depth++;
+    length += match[0].length;
+  }
+  return { depth, rest: text.slice(length) };
+}
+
+/**
+Splits a note into paragraphs, leaving out what Obsidian shows as code or hides: fenced code blocks (also inside a
+blockquote or a list item, at any indentation), indented code blocks and HTML comment blocks. Containers are tracked
+only as far as these need: the blockquote depth of each line, and whether a list is open, so an indented line inside a
+list item is read as its content rather than as indented code.
+*/
 function readSegments(content: string, lines: readonly Line[]): SegmentsResult {
   const ranges: Range[] = [];
+  const unclosedFences: Fence[] = [];
   let fence: Fence | null = null;
+  let isInHtmlComment = false;
+  let isInList = false;
+  let isAfterBlank = true;
   let start = -1;
   let end = -1;
   function flush(): void {
@@ -635,21 +740,46 @@ function readSegments(content: string, lines: readonly Line[]): SegmentsResult {
     start = -1;
   }
   for (const line of lines) {
-    const marker = FENCE_PATTERN.exec(line.text)?.groups?.['marker'];
     if (fence !== null) {
-      if (marker?.startsWith(fence.marker.charAt(0)) && marker.length >= fence.marker.length && !line.text.slice(line.text.indexOf(marker) + marker.length).trim()) {
-        fence = null;
+      const inner = readQuotePrefix(line.text, fence.quoteDepth);
+      if (inner.depth === fence.quoteDepth) {
+        if (isFenceCloser(inner.rest, fence.marker)) {
+          fence = null;
+        }
+        continue;
       }
+      // The blockquote holding the fence has ended. Reading view ends the fence with it, but the editor keeps it open.
+      unclosedFences.push({ ...fence, isEndedByQuote: true });
+      fence = null;
+    }
+    if (isInHtmlComment) {
+      isInHtmlComment = !line.text.includes(HTML_COMMENT_CLOSER);
       continue;
     }
-    // A backtick fence opener cannot contain a backtick in its info string.
-    if (marker && !(marker.startsWith('`') && line.text.slice(line.text.indexOf(marker) + marker.length).includes('`'))) {
+    const { depth, rest } = readQuotePrefix(line.text);
+    if (!rest.trim()) {
       flush();
-      fence = { end: line.end, marker, start: line.start + line.text.indexOf(marker) };
+      isAfterBlank = true;
       continue;
     }
-    if (!line.text.trim()) {
+    const indent = getIndentWidth(rest);
+    const isListItem = indent < INDENTED_CODE_WIDTH && LIST_MARKER_PATTERN.test(rest);
+    isInList = isListItem || (isInList && !(isAfterBlank && indent < LIST_CONTINUATION_WIDTH));
+    isAfterBlank = false;
+    const isIndented = indent >= INDENTED_CODE_WIDTH && !isInList;
+    // An indented line cannot interrupt a paragraph, so only one after a break starts indented code.
+    if (isIndented && start === -1) {
+      continue;
+    }
+    const marker = isIndented ? null : readFenceOpener(rest);
+    if (marker) {
       flush();
+      fence = { end: line.end, isEndedByQuote: false, marker, quoteDepth: depth, start: line.end - rest.length + rest.indexOf(marker) };
+      continue;
+    }
+    if (!isIndented && rest.trimStart().startsWith(HTML_COMMENT_OPENER)) {
+      flush();
+      isInHtmlComment = !rest.slice(rest.indexOf(HTML_COMMENT_OPENER) + HTML_COMMENT_OPENER.length).includes(HTML_COMMENT_CLOSER);
       continue;
     }
     if (start === -1) {
@@ -658,7 +788,10 @@ function readSegments(content: string, lines: readonly Line[]): SegmentsResult {
     end = line.end;
   }
   flush();
-  return { segments: ranges.map((range) => ({ ...range, ...readCodeSpans(content, range) })), unclosedFence: fence };
+  if (fence !== null) {
+    unclosedFences.push(fence);
+  }
+  return { segments: ranges.map((range) => ({ ...range, ...readCodeSpans(content, range) })), unclosedFences };
 }
 
 function splitLines(content: string): Line[] {
