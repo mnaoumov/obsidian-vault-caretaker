@@ -69,6 +69,13 @@
       "manualCheck": "The check reads the eslint-plugin-n version @microsoft/eslint-plugin-sdl pins. When it is 17.22.0 or later the override and this entry can go.",
       "section": "overrides",
       "why": "Clears minimatch GHSA-c859-jr93-m5j4 (and GHSA-g3hv-75wg-m249): @microsoft/eslint-plugin-sdl 1.1.0, its newest release, exact-pins eslint-plugin-n 17.10.3, which depends on minimatch 9, and minimatch has no 9.x fix. eslint-plugin-n 17.24.0 is the same major and depends on no minimatch at all."
+    },
+    "@mnaoumov/typescript-dev-toolkit": {
+      "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/@mnaoumov/obsidian-dev-toolkit/package.json','utf8')).peerDependencies['@mnaoumov/typescript-dev-toolkit'])\"",
+      "expect": "^14.1.0",
+      "manualCheck": "The check reads the typescript-dev-toolkit peer range of the installed obsidian-dev-toolkit. When an obsidian-dev-toolkit release peers ^15 or later, float it, return this entry to a caret range and delete this entry, in one sitting.",
+      "section": "devDependencies",
+      "why": "typescript-dev-toolkit 15.0.0 shipped on 2026-12-14 while obsidian-dev-toolkit 15.4.0, the newest release, still peers ^14.1.0, so a caret range floats to 15 and npm ci refuses the tree (ERESOLVE). The two move together, so this stays on the newest 14.x until obsidian-dev-toolkit peers 15."
     }
   }
 }
