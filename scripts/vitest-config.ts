@@ -13,6 +13,16 @@ import { fileURLToPath } from 'node:url';
 const DEMO_VAULT_TEST_FILES = 'src/**/*.demo-vault.integration.test.ts';
 
 /**
+ * The harness entry of the toolkit's `integration-tests:desktop-performance` global setup, which opens an empty vault.
+ */
+const DEFAULT_PERFORMANCE_GLOBAL_SETUP = 'obsidian-integration-testing/vitest-global-setup-plugin';
+
+/**
+ * The speed benchmark's global setup: the same harness, opening an owner-sized generated vault.
+ */
+const SPEED_BUDGET_GLOBAL_SETUP_PATH = './scripts/speed-budget-global-setup.ts';
+
+/**
  * The screenshot-capture suite that writes `images/screenshots/screenshot-desktop-*.png`. Named
  * `*.desktop-capture.` rather than `*.desktop.` so it matches none of the standard project globs: capturing is an
  * explicit operation (`npm run capture:screenshots`), and folding it into `test:integration` would rewrite the PNGs
@@ -172,5 +182,9 @@ export const config = defineObsidianPluginVitestConfig({
       { find: /^data-url:.+$/u, replacement: WASM_MODULE_STUB_PATH }
     ];
     context.unitTests.setupFiles = [...toArray(context.unitTests.setupFiles), METADATA_CACHE_MOCK_SETUP_PATH];
+    // The speed benchmark measures one owner-sized vault, generated before Obsidian opens it; its suites share that one
+    // Obsidian, so they run one at a time. The toolkit's stale-build check stays; only the harness entry is replaced.
+    context.desktopPerformance.globalSetup = toArray(context.desktopPerformance.globalSetup).map((entry) => entry === DEFAULT_PERFORMANCE_GLOBAL_SETUP ? SPEED_BUDGET_GLOBAL_SETUP_PATH : entry);
+    context.desktopPerformance.maxWorkers = 1;
   }
 });

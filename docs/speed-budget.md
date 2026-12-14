@@ -1,0 +1,40 @@
+# Speed budget
+
+`Vault Caretaker` must stay fast in a vault the size of its owner's. This page states the budget, why each line is where it is, and how it is kept. The numbers are the constants of `scripts/helpers/speed-budget.ts`, which the benchmark fails on; change one there and here together.
+
+## The vault
+
+The owner vault on 2026-12-12, read from its `git` index: 37,753 notes holding 108.7 MB of text, about 39,600 attachments, all under `!!files` folders, and about 3.6 Markdown links per note.
+
+The benchmark generates a vault of that size and shape (`scripts/speed-budget-global-setup.ts`, `scripts/helpers/speed-budget-vault.ts`): 37,750 notes holding 108.65 MB, one `!!files` image per prose note and a PDF for every tenth, two Markdown links per prose note, and `attachmentFolderPath: ./!!files`, so no attachment is misplaced. `Consistent Attachments and Links` 5.6.0 and `Advanced Rename and Delete Handler` 3.5.1 (its handlers off) are seeded, and enabled only to time the reference check.
+
+## Budget
+
+| Line | Budget | Why |
+| --- | --- | --- |
+| When the startup scans start | After Obsidian has indexed the vault | `StartupScanScheduler` waits for the metadata cache before every scan, and again between batches. |
+| `onload` | 1 s | Enabling the plugin queues its scans and returns; it never scans in `onload`. |
+| Startup scans, first start (every note read once) | 60 s | 1.5 times the 38.6 s measured on 2026-12-14. |
+| Startup scans, later start with no change | 50 s, and **no note read** | 1.5 times the 31.6 s measured on 2026-12-14. The kept syntax results mean a start with unchanged notes reads none of them. |
+| "Check the entire vault" | 1.2 times `Consistent Attachments and Links`' consistency check of the same vault, in the same run | The item that set the budget asked for "no longer than"; 1.2 is the margin for run-to-run noise. Measured on 2026-12-14: 25.1 s against 40.5 s. |
+| Heap peak in any measured phase | 600 MB | 1.5 times the 375 MB measured on 2026-12-14, Obsidian's own index of the vault included. |
+| Longest main-thread task | 200 ms | Past it a typed key visibly lags. 100 ms (the RAIL bound) or 50 ms (the long-task threshold) would measure Obsidian's own metadata and layout work, which makes tasks over 100 ms on a vault this size. |
+
+The longest-task line leaves out the tasks that start inside the `enablePlugin` call: loading the plugin has its own line, `onload`.
+
+## How it is kept
+
+1. `src/speed-budget.desktop-performance.integration.test.ts` measures every line in a real desktop Obsidian and fails on any line over budget. It runs in the toolkit's `integration-tests:desktop-performance` project: `npm run test:integration:desktop:performance`, about 7 minutes. CI has no desktop Obsidian, so it runs on a developer machine, and in the weekly sweep of that project.
+2. Measure on a quiet machine only. Every line is wall time or main-thread time: with an Android emulator and another run beside it, the first-start scans took 430 s and Obsidian's file-system queue timed out.
+3. A probe on `window` samples what one evaluation cannot see: long tasks through a `longtask` observer, the heap every 50 ms, the notes read through `vault.cachedRead`, and when `Plugin.pendingScanCount` was last nonzero.
+4. To find a task over budget, record a CPU profile of the phase over CDP while the benchmark runs and split it into tasks. Whole-vault walks size their batches by time (`src/adaptive-batch-size.ts`, 50 ms a batch), and the check's link slices each run in a task of their own.
+
+## Measurements
+
+| Date | Machine | First start | Later start | Check (`Consistent Attachments and Links`) | Heap peak | Longest task |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-13 | busy | 35.6-53.1 s | 37.2-43.7 s | 33.9-42.1 s (not run) | 371-397 MB | 452-716 ms, fixed batches of 200 notes |
+| 2026-12-14 | quiet | 38.6 s, 37,750 read | 31.6 s, 0 read | 25.1 s (40.5 s) | 375 MB | 246 ms in the check (over budget), 165 ms in the scans |
+| 2026-12-14 | quiet | 22.1 s, 37,750 read | 22.3 s, 0 read | 16.7 s (51.7 s) | 365 MB | 170 ms in the check, 142 ms in the scans, each link slice in a task of its own |
+
+Two runs on the same quiet machine, minutes apart, differ by up to 40% in wall time, which is why the time lines carry a 1.5 margin and the check is compared with a reference timed in the same run.
