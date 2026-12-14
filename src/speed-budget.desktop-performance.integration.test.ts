@@ -1,0 +1,445 @@
+/**
+ * @file
+ *
+ * The speed budget of `docs/speed-budget.md`, measured on a generated vault of the owner vault's size and shape
+ * (`scripts/speed-budget-global-setup.ts`), and failed when a line is exceeded.
+ *
+ * Every wait is a `pollInObsidian` from Node, never a wait inside one evaluation: the work being timed runs for
+ * minutes on this vault. A probe installed once per phase on `window` samples what a single evaluation cannot see: the
+ * longest main-thread task (a `longtask` observer), the heap peak (sampled every 50 ms), the notes read through
+ * `vault.cachedRead`, and when the plugin last had a whole-vault scan pending (`Plugin.pendingScanCount`).
+ *
+ * The startup scans are timed by disabling and enabling the plugin, which runs them again exactly as an Obsidian start
+ * does once indexing has ended: first with the kept syntax results deleted (the first start in a vault), then again
+ * with them kept (any later start with no change).
+ */
+
+import type { TFile } from 'obsidian';
+
+import { pollInObsidian } from 'obsidian-integration-testing';
+import {
+  afterAll,
+  describe,
+  expect,
+  it
+} from 'vitest';
+
+import type { Plugin } from './plugin.ts';
+
+import {
+  CONSISTENT_ATTACHMENTS_AND_LINKS_PLUGIN_ID,
+  SPEED_BUDGET_NOTE_COUNT
+} from '../scripts/helpers/speed-budget-vault.ts';
+import {
+  SPEED_BUDGET_CHECK_TO_CONSISTENT_ATTACHMENTS_AND_LINKS_RATIO,
+  SPEED_BUDGET_COLD_SCAN_IN_MILLISECONDS,
+  SPEED_BUDGET_HEAP_PEAK_IN_BYTES,
+  SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS,
+  SPEED_BUDGET_ONLOAD_IN_MILLISECONDS,
+  SPEED_BUDGET_WARM_SCAN_IN_MILLISECONDS
+} from '../scripts/helpers/speed-budget.ts';
+import { SYNTAX_RESULT_STORE_ID } from './syntax-result-cache.ts';
+
+const PLUGIN_ID = 'vault-caretaker';
+const PROBE_KEY = '__vaultCaretakerSpeedBudgetProbe';
+const SAMPLE_INTERVAL_IN_MILLISECONDS = 50;
+const POLL_INTERVAL_IN_MILLISECONDS = 1000;
+const STABLE_POLLS_REQUIRED = 3;
+const PHASE_TIMEOUT_IN_MILLISECONDS = 540_000;
+const TEST_TIMEOUT_IN_MILLISECONDS = 600_000;
+
+type PhaseKind =
+  | 'check-reference'
+  | 'check'
+  | 'disable-reference'
+  | 'disable'
+  | 'enable-reference'
+  | 'enable'
+  | 'first-start'
+  | 'settle';
+
+interface PhaseMeasurement {
+  readonly durationInMilliseconds: number;
+  readonly heapPeakInBytes: number;
+  readonly longestTaskInMilliseconds: number;
+  readonly onloadInMilliseconds: number;
+  readonly readCount: number;
+}
+
+interface ProbeStatus extends PhaseMeasurement {
+  readonly error: null | string;
+  readonly isDone: boolean;
+  readonly pendingScanCount: number;
+}
+
+interface SpeedBudgetProbe {
+  readonly done: boolean;
+  readonly error: null | string;
+  readonly heapPeakInBytes: number;
+  readonly lastPendingAt: number;
+  readonly longestTaskInMilliseconds: number;
+  readonly onloadInMilliseconds: number;
+  readonly readCount: number;
+  readonly startedAt: number;
+  readonly stop: () => void;
+}
+
+const measurements = new Map<string, number>();
+
+/**
+ * Installs a fresh probe, starts one phase inside Obsidian, then polls until the probe says the phase's work ended and
+ * no scan is pending, for {@link STABLE_POLLS_REQUIRED} polls in a row.
+ *
+ * @param phaseKind - What the phase starts.
+ * @returns The phase's measurement; its duration runs to the end of the work or to the last sample with a scan pending.
+ */
+async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
+  // A marker line in the log, so a profiler attached from outside can start at a phase.
+  console.warn(`Speed budget phase: ${phaseKind}`);
+  let stablePolls = 0;
+  const status = await pollInObsidian({
+    input: {
+      phaseKind,
+      pluginId: PLUGIN_ID,
+      probeKey: PROBE_KEY,
+      referencePluginId: CONSISTENT_ATTACHMENTS_AND_LINKS_PLUGIN_ID,
+      sampleIntervalInMilliseconds: SAMPLE_INTERVAL_IN_MILLISECONDS,
+      syntaxResultStoreId: SYNTAX_RESULT_STORE_ID
+    },
+    intervalInMilliseconds: POLL_INTERVAL_IN_MILLISECONDS,
+    poll({ app, pluginId, probeKey }): ProbeStatus {
+      const probe = Reflect.get(window, probeKey) as SpeedBudgetProbe | undefined;
+      if (!probe) {
+        throw new Error('The speed budget probe is missing');
+      }
+      const plugin = app.plugins.getPlugin(pluginId) as null | Plugin;
+      const end = probe.done ? Math.max(probe.lastPendingAt, probe.startedAt) : performance.now();
+      return {
+        durationInMilliseconds: end - probe.startedAt,
+        error: probe.error,
+        heapPeakInBytes: probe.heapPeakInBytes,
+        isDone: probe.done,
+        longestTaskInMilliseconds: probe.longestTaskInMilliseconds,
+        onloadInMilliseconds: probe.onloadInMilliseconds,
+        pendingScanCount: plugin?.pendingScanCount ?? 0,
+        readCount: probe.readCount
+      };
+    },
+    async start({ app, phaseKind: kind, pluginId, probeKey, referencePluginId, sampleIntervalInMilliseconds, syntaxResultStoreId }): Promise<void> {
+      interface ComponentTree {
+        readonly _children?: readonly ComponentTree[];
+      }
+      interface ConsistencyChecker {
+        readonly checkConsistency: () => Promise<void>;
+      }
+      interface HeapMemory {
+        readonly usedJSHeapSize: number;
+      }
+      interface HeapPerformance {
+        readonly memory?: HeapMemory;
+      }
+      const MAX_DELETE_ATTEMPTS = 50;
+      const DELETE_RETRY_IN_MILLISECONDS = 100;
+      const MAX_CHECKER_ATTEMPTS = 600;
+
+      (Reflect.get(window, probeKey) as SpeedBudgetProbe | undefined)?.stop();
+
+      function readHeap(): number {
+        return (performance as HeapPerformance).memory?.usedJSHeapSize ?? 0;
+      }
+
+      const vault = app.vault;
+      const ownCachedRead = Object.getOwnPropertyDescriptor(vault, 'cachedRead');
+      const originalCachedRead = vault.cachedRead.bind(vault);
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          probe.addTask(entry.startTime, entry.duration);
+        }
+      });
+      const sampler = window.setInterval(() => {
+        probe.heapPeakInBytes = Math.max(probe.heapPeakInBytes, readHeap());
+        const plugin = app.plugins.getPlugin(pluginId) as null | Plugin;
+        if ((plugin?.pendingScanCount ?? 0) > 0) {
+          probe.lastPendingAt = performance.now();
+        }
+      }, sampleIntervalInMilliseconds);
+      // The poll reads the probe through the readonly interface; only this phase writes it.
+      class MutableProbe implements SpeedBudgetProbe {
+        public done = false;
+        public error: null | string = null;
+        public heapPeakInBytes = readHeap();
+        public lastPendingAt = 0;
+        public onloadInMilliseconds = 0;
+        public readCount = 0;
+        public startedAt = performance.now();
+        // A task that starts while Obsidian loads the plugin is the load itself, which the onload line budgets.
+        public get longestTaskInMilliseconds(): number {
+          let longest = 0;
+          for (const [startTime, duration] of this.tasks) {
+            if (startTime >= this.loadStartedAt && startTime <= this.loadEndedAt) {
+              continue;
+            }
+            longest = Math.max(longest, duration);
+          }
+          return longest;
+        }
+
+        private loadEndedAt = -1;
+        private loadStartedAt = -1;
+
+        private readonly tasks: [startTime: number, duration: number][] = [];
+
+        public addTask(startTime: number, duration: number): void {
+          this.tasks.push([startTime, duration]);
+        }
+
+        public markLoad(startedAt: number, endedAt: number): void {
+          this.loadStartedAt = startedAt;
+          this.loadEndedAt = endedAt;
+        }
+
+        public restartClock(): void {
+          this.startedAt = performance.now();
+        }
+
+        public stop(): void {
+          observer.disconnect();
+          window.clearInterval(sampler);
+          if (ownCachedRead) {
+            Object.defineProperty(vault, 'cachedRead', ownCachedRead);
+          } else {
+            Reflect.deleteProperty(vault, 'cachedRead');
+          }
+        }
+      }
+      const probe = new MutableProbe();
+      observer.observe({ type: 'longtask' });
+      Object.defineProperty(vault, 'cachedRead', {
+        configurable: true,
+        async value(file: TFile): Promise<string> {
+          probe.readCount++;
+          return originalCachedRead(file);
+        },
+        writable: true
+      });
+      Reflect.set(window, probeKey, probe);
+
+      function finish(): void {
+        probe.lastPendingAt = performance.now();
+        probe.done = true;
+      }
+
+      function fail(error: unknown): void {
+        probe.error = String(error);
+        probe.done = true;
+      }
+
+      async function enable(id: string): Promise<void> {
+        const enabledAt = performance.now();
+        if (!await app.plugins.enablePlugin(id)) {
+          throw new Error(`Obsidian did not enable ${id}`);
+        }
+        const enabledEndAt = performance.now();
+        probe.onloadInMilliseconds = enabledEndAt - enabledAt;
+        probe.markLoad(enabledAt, enabledEndAt);
+        finish();
+      }
+
+      async function deleteKeptSyntaxResults(): Promise<void> {
+        // The store closes asynchronously when the plugin unloads; a deletion it blocks is retried.
+        const name = `obsidian-lib:${JSON.stringify([app.appId, pluginId, syntaxResultStoreId])}`;
+        for (let attempt = 0; attempt <= MAX_DELETE_ATTEMPTS; attempt++) {
+          const isDeleted = await new Promise<boolean>((resolve, reject) => {
+            const request = indexedDB.deleteDatabase(name);
+            request.addEventListener('success', () => {
+              resolve(true);
+            });
+            request.addEventListener('error', () => {
+              reject(request.error ?? new Error('deleteDatabase failed'));
+            });
+            request.addEventListener('blocked', () => {
+              resolve(false);
+            });
+          });
+          if (isDeleted) {
+            return;
+          }
+          await new Promise((resolve) => {
+            window.setTimeout(resolve, DELETE_RETRY_IN_MILLISECONDS);
+          });
+        }
+        throw new Error('The kept syntax results stayed open');
+      }
+
+      function searchConsistencyChecker(): ConsistencyChecker | null {
+        const root = app.plugins.getPlugin(referencePluginId) as ComponentTree | null;
+        const queue = [...(root?._children ?? [])];
+        let component = queue.shift();
+        while (component) {
+          if (typeof (component as Partial<ConsistencyChecker>).checkConsistency === 'function') {
+            return component as ComponentTree & ConsistencyChecker;
+          }
+          queue.push(...(component._children ?? []));
+          component = queue.shift();
+        }
+        return null;
+      }
+
+      async function findConsistencyChecker(): Promise<ConsistencyChecker> {
+        // Its checker is built when its feature surface loads, after `enablePlugin` returns.
+        for (let attempt = 0; attempt <= MAX_CHECKER_ATTEMPTS; attempt++) {
+          const checker = searchConsistencyChecker();
+          if (checker) {
+            return checker;
+          }
+          await new Promise((resolve) => {
+            window.setTimeout(resolve, DELETE_RETRY_IN_MILLISECONDS);
+          });
+        }
+        const root = app.plugins.getPlugin(referencePluginId) as ComponentTree | null;
+        throw new Error(`${referencePluginId} has no consistency checker (loaded: ${String(Boolean(root))}, enabled: ${String(app.plugins.enabledPlugins.has(referencePluginId))}, children: ${String(root?._children?.length ?? 0)})`);
+      }
+
+      try {
+        switch (kind) {
+          case 'check': {
+            (app.plugins.getPlugin(pluginId) as Plugin).runCheck({ kind: 'vault', path: '' }).then(finish).catch(fail);
+            break;
+          }
+          case 'check-reference': {
+            const checker = await findConsistencyChecker();
+            probe.restartClock();
+            checker.checkConsistency().then(finish).catch(fail);
+            break;
+          }
+          case 'disable': {
+            await app.plugins.disablePlugin(pluginId);
+            finish();
+            break;
+          }
+          case 'disable-reference': {
+            await app.plugins.disablePlugin(referencePluginId);
+            finish();
+            break;
+          }
+          case 'enable': {
+            await enable(pluginId);
+            break;
+          }
+          case 'enable-reference': {
+            await enable(referencePluginId);
+            break;
+          }
+          case 'first-start': {
+            await app.plugins.disablePlugin(pluginId);
+            await deleteKeptSyntaxResults();
+            probe.restartClock();
+            await enable(pluginId);
+            break;
+          }
+          case 'settle': {
+            finish();
+            break;
+          }
+          default: {
+            throw new Error(`Unknown phase ${String(kind)}`);
+          }
+        }
+      } catch (error) {
+        fail(error);
+      }
+    },
+    timeoutInMilliseconds: PHASE_TIMEOUT_IN_MILLISECONDS,
+    timeoutMessage: `the ${phaseKind} phase to end`,
+    until(result) {
+      if (result.error) {
+        return true;
+      }
+      stablePolls = result.isDone && result.pendingScanCount === 0 ? stablePolls + 1 : 0;
+      return stablePolls >= STABLE_POLLS_REQUIRED;
+    }
+  });
+  if (status.error) {
+    throw new Error(status.error);
+  }
+  return status;
+}
+
+function record(name: string, value: number): void {
+  measurements.set(name, Math.round(value));
+}
+
+function recordPhase(name: string, phase: PhaseMeasurement): void {
+  record(`${name}: time (ms)`, phase.durationInMilliseconds);
+  record(`${name}: notes read`, phase.readCount);
+  record(`${name}: heap peak (MB)`, phase.heapPeakInBytes / 1024 / 1024);
+  record(`${name}: longest task (ms)`, phase.longestTaskInMilliseconds);
+}
+
+async function waitForIndexing(): Promise<void> {
+  let stablePolls = 0;
+  await pollInObsidian({
+    input: { noteCount: SPEED_BUDGET_NOTE_COUNT },
+    intervalInMilliseconds: POLL_INTERVAL_IN_MILLISECONDS,
+    poll({ app, noteCount }) {
+      return app.vault.getMarkdownFiles().length >= noteCount && app.metadataCache.inProgressTaskCount === 0;
+    },
+    timeoutInMilliseconds: PHASE_TIMEOUT_IN_MILLISECONDS,
+    timeoutMessage: 'Obsidian to index the generated vault',
+    until(isSettled) {
+      stablePolls = isSettled ? stablePolls + 1 : 0;
+      return stablePolls >= STABLE_POLLS_REQUIRED;
+    }
+  });
+}
+
+describe('Speed budget on an owner-sized vault', () => {
+  afterAll(() => {
+    const lines = [...measurements].map(([name, value]) => `${name}: ${String(value)}`);
+    // A warning, the one console level the suite may print, so the measurements show in every reporter.
+    console.warn(['Speed budget measurements:', ...lines].join('\n'));
+  });
+
+  it('waits for Obsidian to index the vault and for the startup scans of the app start to end', async () => {
+    await waitForIndexing();
+    await measurePhase('settle');
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('runs the startup scans of a first start within budget, reading every note once', async () => {
+    const phase = await measurePhase('first-start');
+    recordPhase('First start scans', phase);
+    record('First start: onload (ms)', phase.onloadInMilliseconds);
+    expect(phase.readCount).toBeGreaterThanOrEqual(SPEED_BUDGET_NOTE_COUNT);
+    expect(phase.onloadInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_ONLOAD_IN_MILLISECONDS);
+    expect(phase.durationInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_COLD_SCAN_IN_MILLISECONDS);
+    expect(phase.heapPeakInBytes).toBeLessThanOrEqual(SPEED_BUDGET_HEAP_PEAK_IN_BYTES);
+    expect(phase.longestTaskInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('runs the startup scans of a later start with no change within budget, reading no note', async () => {
+    await measurePhase('disable');
+    const phase = await measurePhase('enable');
+    recordPhase('Later start scans', phase);
+    record('Later start: onload (ms)', phase.onloadInMilliseconds);
+    expect(phase.readCount).toBe(0);
+    expect(phase.onloadInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_ONLOAD_IN_MILLISECONDS);
+    expect(phase.durationInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_WARM_SCAN_IN_MILLISECONDS);
+    expect(phase.heapPeakInBytes).toBeLessThanOrEqual(SPEED_BUDGET_HEAP_PEAK_IN_BYTES);
+    expect(phase.longestTaskInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('checks the entire vault no slower than Consistent Attachments and Links checks it', async () => {
+    const check = await measurePhase('check');
+    recordPhase('Check the entire vault', check);
+
+    await measurePhase('enable-reference');
+    await waitForIndexing();
+    const reference = await measurePhase('check-reference');
+    recordPhase('Consistent Attachments and Links check', reference);
+    await measurePhase('disable-reference');
+
+    expect(check.durationInMilliseconds).toBeLessThanOrEqual(reference.durationInMilliseconds * SPEED_BUDGET_CHECK_TO_CONSISTENT_ATTACHMENTS_AND_LINKS_RATIO);
+    expect(check.heapPeakInBytes).toBeLessThanOrEqual(SPEED_BUDGET_HEAP_PEAK_IN_BYTES);
+    expect(check.longestTaskInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+});

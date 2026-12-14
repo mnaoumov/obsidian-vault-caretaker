@@ -7,6 +7,7 @@ import type {
 import { loop } from '@mnaoumov/obsidian-lib/loop';
 import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { abortSignalAny } from '@mnaoumov/typescript-lib/abort-controller';
+import { sleep } from '@mnaoumov/typescript-lib/async';
 import { noop } from '@mnaoumov/typescript-lib/function';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { MarkdownView } from 'obsidian';
@@ -21,6 +22,7 @@ import type { MisplacedAttachmentComponent } from './misplaced-attachment-compon
 import type { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import type { SyntaxCheckComponent } from './syntax-check-component.ts';
 
+import { AdaptiveBatchSize } from './adaptive-batch-size.ts';
 import {
   describeScope,
   isInScope
@@ -115,6 +117,12 @@ export interface VaultCheckerConstructorParams {
   */
   readonly stepTimeoutInMilliseconds?: number;
   readonly syntaxCheckComponent: SyntaxCheckComponent;
+}
+
+interface JudgeLinksInSlicesParams {
+  readonly batchSize: AdaptiveBatchSize;
+  readonly engine: LinkEngine;
+  readonly paths: readonly string[];
 }
 
 type StepOutcome = 'aborted' | 'changed' | 'done' | 'failed' | 'timed-out';
@@ -255,6 +263,7 @@ export class VaultChecker {
     const stopController = new AbortController();
     // Links are judged a batch at a time as the walk reaches them, so the main thread is never held for the whole scope.
     const noteIndexes = new Map(notes.map((note, index) => [note, index]));
+    const linkBatchSize = new AdaptiveBatchSize({ maxSize: STARTUP_SCAN_BATCH_SIZE });
     misplacedAttachmentComponent.beginCheck();
     try {
       await loop({
@@ -266,7 +275,7 @@ export class VaultChecker {
         processItem: async (note) => {
           const index = ensureNonNullable(noteIndexes.get(note));
           if (index % STARTUP_SCAN_BATCH_SIZE === 0) {
-            engine.checkLinks(notePaths.slice(index, index + STARTUP_SCAN_BATCH_SIZE));
+            await judgeLinksInSlices({ batchSize: linkBatchSize, engine, paths: notePaths.slice(index, index + STARTUP_SCAN_BATCH_SIZE) });
             if (index > 0) {
               // The syntax results read so far are kept a batch at a time, so a check stopped midway keeps them too.
               await this.flushSyntaxResults();
@@ -391,6 +400,10 @@ export class VaultChecker {
   Runs one step of a check, giving up on it after the time limit or when the check is stopped; the step itself may go on in the background, since nothing can stop a pending read.
   */
   private async runStep(step: () => Promise<void>, abortSignal: AbortSignal): Promise<StepOutcome> {
+    // An `abort` listener added after the abort never fires, so a step that would start after it hung until its timeout.
+    if (abortSignal.aborted) {
+      return 'aborted';
+    }
     let endLimit: (outcome: StepOutcome) => void = noop;
     const limit = new Promise<StepOutcome>((resolve) => {
       endLimit = resolve;
@@ -428,4 +441,24 @@ export class VaultChecker {
       }
     }
   }
+}
+
+/**
+Judges the links of a batch of notes in slices sized by time, giving the main thread back between them: resolving the
+links of 200 notes held it for 450 ms on an owner-sized vault.
+
+Every slice runs in a task of its own, the first and the last included: the walk reaches a batch after up to 100 ms of
+other per-note work in the same task, and a slice added to it made one task of 246 ms.
+*/
+async function judgeLinksInSlices(params: JudgeLinksInSlicesParams): Promise<void> {
+  const { batchSize, engine, paths } = params;
+  for (let start = 0; start < paths.length;) {
+    await sleep({ milliseconds: 0 });
+    const slice = paths.slice(start, start + batchSize.size);
+    start += slice.length;
+    await batchSize.measure(() => {
+      engine.checkLinks(slice);
+    });
+  }
+  await sleep({ milliseconds: 0 });
 }

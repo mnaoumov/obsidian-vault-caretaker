@@ -169,6 +169,13 @@ export class Plugin extends PluginBase {
   }
 
   /**
+  How many whole-vault scans are queued or running; `0` once the startup scans have ended. The speed benchmark waits on it.
+  */
+  public get pendingScanCount(): number {
+    return this.startupScanScheduler?.pendingTaskCount ?? 0;
+  }
+
+  /**
   The current settings; the defaults until the plugin has loaded.
   */
   public get pluginSettings(): ReadonlyPluginSettings<PluginSettings> {

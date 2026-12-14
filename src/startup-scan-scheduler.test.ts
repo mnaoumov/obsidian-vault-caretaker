@@ -137,6 +137,23 @@ describe('StartupScanScheduler', () => {
     expect(await scheduler.schedule({ isCancelled: () => isCancelled, items: () => ['D'], processBatch: () => undefined })).toBe(false);
   });
 
+  it('counts the tasks that have not ended, failed ones included', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    const gate = createGate();
+    const scheduler = new StartupScanScheduler({ app, waitForMetadataCache: (): Promise<void> => noopAsync(), yieldToEventLoop: (): Promise<void> => noopAsync() });
+    expect(scheduler.pendingTaskCount).toBe(0);
+    const first = scheduler.enqueue(async () => {
+      await gate.promise;
+      throw new Error('failed');
+    });
+    const second = scheduler.schedule({ isCancelled: () => false, items: () => ['A'], processBatch: () => undefined });
+    expect(scheduler.pendingTaskCount).toBe(2);
+    gate.open();
+    await expect(first).rejects.toThrow('failed');
+    expect(await second).toBe(true);
+    expect(scheduler.pendingTaskCount).toBe(0);
+  });
+
   it('yields to the event loop by default', async () => {
     const app = App.createConfigured__().asOriginalType__();
     const batches: string[] = [];
@@ -151,5 +168,30 @@ describe('StartupScanScheduler', () => {
       })
     ).toBe(true);
     expect(batches).toEqual(['A', 'B']);
+  });
+
+  it('makes the next batch smaller when one holds the main thread past the time slice', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    let time = 0;
+    const batchSizes: number[] = [];
+    const scheduler = new StartupScanScheduler({
+      app,
+      batchSize: 8,
+      now: (): number => time,
+      waitForMetadataCache: (): Promise<void> => noopAsync(),
+      yieldToEventLoop: (): Promise<void> => noopAsync()
+    });
+    expect(
+      await scheduler.schedule({
+        isCancelled: () => false,
+        items: () => Array.from({ length: 20 }, (_, index) => String(index)),
+        processBatch: (batch) => {
+          batchSizes.push(batch.length);
+          // Each item holds the main thread for 25 ms, so a time slice of 50 ms fits two.
+          time += batch.length * 25;
+        }
+      })
+    ).toBe(true);
+    expect(batchSizes).toEqual([8, 2, 2, 2, 2, 2, 2]);
   });
 });
