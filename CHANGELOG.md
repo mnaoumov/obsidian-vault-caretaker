@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 2.3.0
+
+This release has 1 fix, 1 improvement and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Fixed
+
+- **syntax:** stop reporting closed code as unclosed code spans
+
+### Improved
+
+- keep `Vault Caretaker` within a speed budget on an owner-sized vault
+
+### Documentation
+
+- **agents:** record whole-vault check timings on a fresh renderer
+
 ## 2.2.1
 
 This release has 2 fixes and 1 improvement.
