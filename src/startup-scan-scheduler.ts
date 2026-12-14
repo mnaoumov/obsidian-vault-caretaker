@@ -7,8 +7,11 @@ import {
   noopAsync
 } from '@mnaoumov/typescript-lib/function';
 
+import { AdaptiveBatchSize } from './adaptive-batch-size.ts';
+
 /**
-How many notes one batch of a whole-vault scan judges before it gives the main thread back.
+The most notes one batch of a whole-vault scan judges before it gives the main thread back; a batch that holds the
+main thread longer than its time slice (`BATCH_TIME_SLICE_IN_MILLISECONDS`) makes the next one smaller.
 */
 export const STARTUP_SCAN_BATCH_SIZE = 200;
 
@@ -18,6 +21,10 @@ Dependencies of the scheduler; the defaults wait on the real metadata cache and 
 export interface StartupScanSchedulerConstructorParams {
   readonly app: App;
   readonly batchSize?: number;
+  /**
+  The clock that sizes the batches; `performance.now` by default.
+  */
+  readonly now?: () => number;
   /**
   Resolves once Obsidian is not indexing; read before every batch, so a scan pauses while Obsidian indexes again.
   */
@@ -59,6 +66,7 @@ export class StartupScanScheduler {
 
   private _pendingTaskCount = 0;
   private readonly batchSize: number;
+  private readonly now: (() => number) | undefined;
   private tail: Promise<void> = noopAsync();
   private readonly waitForMetadataCache: () => Promise<void>;
   private readonly yieldToEventLoop: () => Promise<void>;
@@ -66,6 +74,7 @@ export class StartupScanScheduler {
   public constructor(params: StartupScanSchedulerConstructorParams) {
     const { app } = params;
     this.batchSize = Math.max(1, params.batchSize ?? STARTUP_SCAN_BATCH_SIZE);
+    this.now = params.now;
     this.waitForMetadataCache = params.waitForMetadataCache ?? ((): Promise<void> => ensureMetadataCacheReady(app));
     this.yieldToEventLoop = params.yieldToEventLoop ?? ((): Promise<void> => sleep({ milliseconds: 0 }));
   }
@@ -98,7 +107,8 @@ export class StartupScanScheduler {
         return false;
       }
       const items = params.items();
-      for (let start = 0; start < items.length; start += this.batchSize) {
+      const batchSize = new AdaptiveBatchSize({ maxSize: this.batchSize, ...(this.now && { now: this.now }) });
+      for (let start = 0; start < items.length;) {
         if (start > 0) {
           await this.yieldToEventLoop();
           await this.waitForMetadataCache();
@@ -106,7 +116,9 @@ export class StartupScanScheduler {
         if (params.isCancelled()) {
           return false;
         }
-        await params.processBatch(items.slice(start, start + this.batchSize));
+        const batch = items.slice(start, start + batchSize.size);
+        start += batch.length;
+        await batchSize.measure(() => params.processBatch(batch));
       }
       return !params.isCancelled();
     });
