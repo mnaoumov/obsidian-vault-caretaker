@@ -213,6 +213,20 @@ describe('findSyntaxIssues', () => {
     expect(codes('Text <!-- never closed ` here\n')).toEqual(['unclosed-code-span']);
   });
 
+  it('ignores a backtick inside a link destination, in angle brackets or bare', () => {
+    expect(codes('[0432 All O\\`one](<./Problems/0432 All O`one Data Structure.md>)\n')).toEqual([]);
+    expect(codes('[O\\`one](<./a b`c.md> "Title") and more.\n')).toEqual([]);
+    expect(codes('[Bare](./a`b.md) text.\n')).toEqual([]);
+    expect(codes('[Bare](./a(1)`b.md) text.\n')).toEqual([]);
+  });
+
+  it('still reports a backtick after a link, or in a destination that never closes', () => {
+    expect(codes('[a](<b.md>) then `open\n')).toEqual(['unclosed-code-span']);
+    expect(codes('[a](<b`c.md\n')).toEqual(['unclosed-link-destination', 'unclosed-code-span']);
+    expect(codes('[a](b c`d)\n')).toEqual(['unclosed-code-span']);
+    expect(codes('Not a link ](x`y)\n')).toEqual(['unclosed-code-span']);
+  });
+
   it('ignores an indented code block, but not an indented paragraph continuation', () => {
     expect(codes('Text\n\n    a ` b\n\n    ```\n    c\n')).toEqual([]);
     expect(codes('Text\n    still `the paragraph\n')).toEqual(['unclosed-code-span']);
