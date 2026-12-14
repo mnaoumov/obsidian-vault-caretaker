@@ -69,9 +69,11 @@ describe('VaultCaretaker', () => {
     const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };
     const plugin = new Plugin(app, manifest);
     expect(plugin.getProblems()).toEqual([]);
+    expect(plugin.pendingScanCount).toBe(0);
     vi.spyOn(plugin, 'loadData').mockResolvedValue({ ignoredPaths: ['Folder/**'] });
     const ribbon = vi.spyOn(plugin, 'addRibbonIcon');
     await plugin.onload();
+    expect(plugin.pendingScanCount).toBeGreaterThanOrEqual(0);
     expect(plugin.pluginSettings.ignoredPaths).toEqual(['Folder/**']);
     expect(plugin.getProblems()).toEqual([]);
     const command = ensureNonNullable(PluginHost.fromOriginalType2__(plugin).commands__.get('open-problems'));

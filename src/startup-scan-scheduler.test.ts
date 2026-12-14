@@ -137,6 +137,23 @@ describe('StartupScanScheduler', () => {
     expect(await scheduler.schedule({ isCancelled: () => isCancelled, items: () => ['D'], processBatch: () => undefined })).toBe(false);
   });
 
+  it('counts the tasks that have not ended, failed ones included', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    const gate = createGate();
+    const scheduler = new StartupScanScheduler({ app, waitForMetadataCache: (): Promise<void> => noopAsync(), yieldToEventLoop: (): Promise<void> => noopAsync() });
+    expect(scheduler.pendingTaskCount).toBe(0);
+    const first = scheduler.enqueue(async () => {
+      await gate.promise;
+      throw new Error('failed');
+    });
+    const second = scheduler.schedule({ isCancelled: () => false, items: () => ['A'], processBatch: () => undefined });
+    expect(scheduler.pendingTaskCount).toBe(2);
+    gate.open();
+    await expect(first).rejects.toThrow('failed');
+    expect(await second).toBe(true);
+    expect(scheduler.pendingTaskCount).toBe(0);
+  });
+
   it('yields to the event loop by default', async () => {
     const app = App.createConfigured__().asOriginalType__();
     const batches: string[] = [];

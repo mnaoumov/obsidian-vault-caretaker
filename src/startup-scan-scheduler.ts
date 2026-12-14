@@ -50,6 +50,14 @@ At start, Obsidian indexes the vault and other plugins build their own indexes. 
 synchronous pass over every note, held the main thread and the memory of the whole vault at once.
 */
 export class StartupScanScheduler {
+  /**
+  How many queued tasks have not ended yet, the running one included; `0` once every queued scan has ended.
+  */
+  public get pendingTaskCount(): number {
+    return this._pendingTaskCount;
+  }
+
+  private _pendingTaskCount = 0;
   private readonly batchSize: number;
   private tail: Promise<void> = noopAsync();
   private readonly waitForMetadataCache: () => Promise<void>;
@@ -69,7 +77,10 @@ export class StartupScanScheduler {
   @returns The task's own result.
   */
   public enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.tail.then(task);
+    this._pendingTaskCount++;
+    const run = this.tail.then(task).finally(() => {
+      this._pendingTaskCount--;
+    });
     this.tail = run.then(noop).catch(noop);
     return run;
   }
