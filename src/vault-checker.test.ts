@@ -255,6 +255,16 @@ describe('VaultChecker', () => {
     expect(syntaxCheck).not.toHaveBeenCalled();
   });
 
+  it('starts no step once its signal is already aborted, rather than waiting for the step timeout', async () => {
+    const abortController = new AbortController();
+    abortController.abort();
+    const { app, checker } = await fixture(never, { abortSignal: abortController.signal, stepTimeoutInMilliseconds: 60_000 });
+    const save = vi.fn(never);
+    openNoteWithSave(app, 'A.md', save);
+    expect(await checker.check(VAULT_SCOPE)).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('skips an open note outside the scope', async () => {
     const { app, checker } = await fixture(noopAsync);
     const save = vi.fn(noopAsync);

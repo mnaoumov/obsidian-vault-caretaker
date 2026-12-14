@@ -391,6 +391,10 @@ export class VaultChecker {
   Runs one step of a check, giving up on it after the time limit or when the check is stopped; the step itself may go on in the background, since nothing can stop a pending read.
   */
   private async runStep(step: () => Promise<void>, abortSignal: AbortSignal): Promise<StepOutcome> {
+    // An `abort` listener added after the abort never fires, so a step that would start after it hung until its timeout.
+    if (abortSignal.aborted) {
+      return 'aborted';
+    }
     let endLimit: (outcome: StepOutcome) => void = noop;
     const limit = new Promise<StepOutcome>((resolve) => {
       endLimit = resolve;
