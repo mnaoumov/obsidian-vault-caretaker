@@ -1,16 +1,12 @@
 name: Release
 
-# Publishes a release in one of two ways. A tag pushed by a local `npm run release` takes the tag path:
-# it checks the tag is the manifest version, builds, archives `demo-vault/`, publishes the release and
-# attests its assets. Or cut it on CI from the Actions tab or with
+# Cuts a release on CI. A local `npm run release` publishes the release itself, and
+# `attest-release-assets.yml` attests its assets. Cut it on CI instead from the Actions tab or with
 # `gh workflow run release.yml -f bump=patch`: the reusable workflow runs the gate on the head of the
 # default branch, prepares the release commit and tag, pushes the tag, builds, attests and publishes the
 # release, and only then fast-forwards the default branch.
 
 on:
-  push:
-    tags:
-      - '*'
   workflow_dispatch:
     inputs:
       bump:
