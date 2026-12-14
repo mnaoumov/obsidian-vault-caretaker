@@ -130,6 +130,7 @@ const FENCE_CLOSER_PATTERN = /^[ \t]*(?<marker>`{3,}|~{3,})[ \t]*$/u;
 const HTML_COMMENT_CLOSER = '-->';
 const HTML_COMMENT_OPENER = '<!--';
 const INDENTED_CODE_WIDTH = 4;
+const LINK_DESTINATION_OPENER = '](';
 const LIST_CONTINUATION_WIDTH = 2;
 const LIST_MARKER_PATTERN = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/u;
 const QUOTE_MARKER_PATTERN = /^ {0,3}>[ \t]?/u;
@@ -602,6 +603,28 @@ function isInside(offset: number, ranges: readonly Range[]): boolean {
   return ranges.some((range) => range.start <= offset && offset < range.end);
 }
 
+/**
+Tells whether `offset` sits inside the destination of an inline link, in either form: `](<a`b>)` or `](a`b)`. The
+link's `](` is searched only after `from`, since text before it lies inside a code span or a comment. The destination
+must close after `offset`, or no link forms and the backtick is prose.
+*/
+function isInsideLinkDestination(text: string, offset: number, from: number): boolean {
+  const opener = text.lastIndexOf(LINK_DESTINATION_OPENER, offset);
+  if (opener < from || !text.slice(from, opener).includes('[')) {
+    return false;
+  }
+  const destinationStart = opener + LINK_DESTINATION_OPENER.length;
+  if (text[destinationStart] === '<') {
+    if (/[<>\n]/u.test(text.slice(destinationStart + 1, offset))) {
+      return false;
+    }
+    const close = text.indexOf('>', offset);
+    const lineEnd = text.indexOf('\n', offset);
+    return close !== -1 && (lineEnd === -1 || close < lineEnd) && isLinkDestinationClosed(text, destinationStart);
+  }
+  return !/\s/u.test(text.slice(destinationStart, offset)) && isLinkDestinationClosed(text, destinationStart);
+}
+
 function isLinkDestinationClosed(text: string, from: number): boolean {
   let index = from;
   while (text[index] === ' ' || text[index] === '\t') {
@@ -682,7 +705,10 @@ function readCodeSpans(content: string, segment: Range): Pick<Segment, 'codeSpan
       close = closePattern.exec(text);
     }
     if (close === null) {
-      unclosedCodeSpans.push({ end: segment.start + runEnd, start: segment.start + start });
+      // A run with no closer is literal. Inside a link destination it is part of the path, so nothing is wrong.
+      if (!isInsideLinkDestination(text, start, boundary)) {
+        unclosedCodeSpans.push({ end: segment.start + runEnd, start: segment.start + start });
+      }
       continue;
     }
     boundary = close.index + length;
