@@ -614,15 +614,10 @@ function isInsideLinkDestination(text: string, offset: number, from: number): bo
     return false;
   }
   const destinationStart = opener + LINK_DESTINATION_OPENER.length;
-  if (text[destinationStart] === '<') {
-    if (/[<>\n]/u.test(text.slice(destinationStart + 1, offset))) {
-      return false;
-    }
-    const close = text.indexOf('>', offset);
-    const lineEnd = text.indexOf('\n', offset);
-    return close !== -1 && (lineEnd === -1 || close < lineEnd) && isLinkDestinationClosed(text, destinationStart);
-  }
-  return !/\s/u.test(text.slice(destinationStart, offset)) && isLinkDestinationClosed(text, destinationStart);
+  // With no `<`, `>` or line break before `offset`, the `>` that closes the destination comes after `offset`.
+  const pathBeforeOffset = text[destinationStart] === '<' ? /[<>\n]/u : /\s/u;
+  const before = text.slice(text[destinationStart] === '<' ? destinationStart + 1 : destinationStart, offset);
+  return !pathBeforeOffset.test(before) && isLinkDestinationClosed(text, destinationStart);
 }
 
 function isLinkDestinationClosed(text: string, from: number): boolean {

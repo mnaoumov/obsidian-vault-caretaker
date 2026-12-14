@@ -225,6 +225,8 @@ describe('findSyntaxIssues', () => {
     expect(codes('[a](<b`c.md\n')).toEqual(['unclosed-link-destination', 'unclosed-code-span']);
     expect(codes('[a](b c`d)\n')).toEqual(['unclosed-code-span']);
     expect(codes('Not a link ](x`y)\n')).toEqual(['unclosed-code-span']);
+    expect(codes('[a](<b`c.md> no parenthesis\n')).toEqual(['unclosed-link-destination', 'unclosed-code-span']);
+    expect(codes('[a](<b>c`d.md>)\n')).toEqual(['unclosed-code-span']);
   });
 
   it('ignores an indented code block, but not an indented paragraph continuation', () => {
