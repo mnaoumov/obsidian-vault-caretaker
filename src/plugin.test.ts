@@ -179,7 +179,7 @@ describe('VaultCaretaker', () => {
     await plugin.fixIncompatiblePaths();
     expect(notice).toHaveBeenCalledWith('Error: Review failed');
 
-    await plugin.problemFixes?.applyPlan({ edits: [{ after: 'b', before: 'a', path: 'N.md' }], fixes: [{ label: 'Fix', problem: castTo({}) }], moves: [], normalizations: [] });
+    await plugin.problemFixes?.applyPlan({ edits: [{ after: 'b', before: 'a', path: 'N.md' }], fixes: [{ label: 'Fix', problem: castTo({}) }], moves: [], normalizations: [], pluginRemovals: [], renames: [] });
     expect(await app.vault.read(ensureNonNullable(app.vault.getFileByPath('N.md')))).toBe('b');
     plugin.unload();
   });

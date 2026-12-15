@@ -38,16 +38,19 @@ export const FIX_MODE_LABELS: Readonly<Record<CheckFixMode, string>> = {
 /**
 The checks whose problem `Fix all unambiguous` can repair with no choice to make: a link to a missing note with one
 candidate, a link to a missing heading or block with one close match, the syntax issues that carry their fix, a
-misplaced attachment with one destination (a move), all with an Undo, and a name not stored in Unicode NFC (the same
-name stored again, with no Undo). Renames, plugin list changes and web addresses are never fixed in a batch, so they
-take no fix mode.
+misplaced attachment with one destination (a move), a name a checked platform refuses (a rename to its repaired name),
+an enabled community plugin id with no plugin (removed from the list), all with an Undo, and a name not stored in
+Unicode NFC (the same name stored again, with no Undo). A web address always offers several fixes, so it takes no fix
+mode; `src/batch-coverage.test.ts` fails when a check whose one quick fix needs no choice is missing here.
 */
 export const FIXABLE_CHECKS: readonly ProblemCheck[] = [
   'broken-link',
   'broken-fragment',
   'frontmatter-parse-error',
   'frontmatter-parse-warning',
+  'incompatible-path',
   'misplaced-attachment',
+  'missing-community-plugin',
   'unclosed-code-fence',
   'unicode-not-normalized',
   'unquoted-frontmatter-link',

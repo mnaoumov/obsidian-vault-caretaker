@@ -189,3 +189,40 @@ describe('ProblemFixes community-plugin fix', () => {
     expect(app.plugins.disablePluginAndSave).not.toHaveBeenCalled();
   });
 });
+
+describe('ProblemFixes batched community-plugin fixes', () => {
+  it('plans each id still missing once, removes them with one save, and undoes them', async () => {
+    const { app, engine, fixes, install, notify, saved } = fixture(['kept', 'gone', 'later', 'twice'], ['kept']);
+    engine.setMissingCommunityPlugins(getCommunityPluginsConfigPath(app), ['gone', 'later', 'twice', 'kept']);
+    const problems = engine.getAllProblems();
+    const plan = await fixes.planUnambiguousFixes([...problems, ...problems.filter((problem) => problem.missingCommunityPluginId === 'twice')]);
+    expect(plan.pluginRemovals).toEqual(['gone', 'later', 'twice']);
+    expect(plan.fixes.map((fix) => fix.label)).toEqual([
+      'Remove gone from the enabled community plugins',
+      'Remove later from the enabled community plugins',
+      'Remove twice from the enabled community plugins',
+      'Remove twice from the enabled community plugins'
+    ]);
+    install('later');
+    await fixes.applyPlan(plan);
+    expect(app.plugins.disablePluginAndSave).toHaveBeenCalledTimes(2);
+    expect(saved).toEqual([['kept', 'later']]);
+    const [message, undo] = ensureNonNullable(notify.mock.calls[0]);
+    expect(message).toBe('Applied 4 quick fix(es) by removing 3 id(s) from the enabled community plugins. 1 plugin id(s) changed since the plan and were left in the list.');
+    install('twice');
+    await expect(undo()).rejects.toThrow('Cannot undo the removal of twice: each has been enabled or installed since.');
+    expect(saved.at(-1)).toEqual(['kept', 'later', 'gone']);
+  });
+
+  it('writes nothing when every planned id was installed since', async () => {
+    const { app, engine, fixes, install, notify, saved } = fixture(['gone'], []);
+    engine.setMissingCommunityPlugins(getCommunityPluginsConfigPath(app), ['gone']);
+    const plan = await fixes.planUnambiguousFixes(engine.getAllProblems());
+    install('gone');
+    await fixes.applyPlan(plan);
+    expect(saved).toEqual([]);
+    const [, undo] = ensureNonNullable(notify.mock.calls[0]);
+    await undo();
+    expect(saved).toEqual([]);
+  });
+});

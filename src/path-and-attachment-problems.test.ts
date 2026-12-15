@@ -585,7 +585,7 @@ describe('ProblemFixes batched misplaced-attachment moves', () => {
     ];
     await app.vault.delete(ensureNonNullable(app.vault.getFileByPath('Gone/x.png')));
     const plan = await fixes.planUnambiguousFixes(problems);
-    expect(plan).toEqual({ edits: [], fixes: [], moves: [], normalizations: [] });
+    expect(plan).toEqual({ edits: [], fixes: [], moves: [], normalizations: [], pluginRemovals: [], renames: [] });
   });
 
   it('skips a move whose attachment changed after the plan, says so, and refuses to undo over a taken path', async () => {
@@ -611,11 +611,12 @@ describe('ProblemFixes batched misplaced-attachment moves', () => {
   it('names notes and moves in its extent', () => {
     const edit = { after: 'b', before: 'a', path: 'N.md' };
     const move = { newPath: 'a.png', oldPath: 'A/a.png' };
-    expect(describePlanExtent({ edits: [], moves: [], normalizations: [] })).toBe('in 0 note(s)');
-    expect(describePlanExtent({ edits: [edit], moves: [], normalizations: [] })).toBe('in 1 note(s)');
-    expect(describePlanExtent({ edits: [edit], moves: [move], normalizations: [] })).toBe('in 1 note(s) and by moving 1 attachment(s)');
-    expect(describePlanExtent({ edits: [], moves: [], normalizations: ['a.md'] })).toBe('by storing 1 name(s) in Unicode NFC');
-    expect(describePlanExtent({ edits: [edit], moves: [move], normalizations: ['a.md'] })).toBe('in 1 note(s) and by moving 1 attachment(s) and by storing 1 name(s) in Unicode NFC');
+    expect(describePlanExtent({ edits: [], moves: [], normalizations: [], pluginRemovals: [], renames: [] })).toBe('in 0 note(s)');
+    expect(describePlanExtent({ edits: [edit], moves: [], normalizations: [], pluginRemovals: [], renames: [] })).toBe('in 1 note(s)');
+    expect(describePlanExtent({ edits: [edit], moves: [move], normalizations: [], pluginRemovals: [], renames: [] })).toBe('in 1 note(s) and by moving 1 attachment(s)');
+    expect(describePlanExtent({ edits: [], moves: [], normalizations: ['a.md'], pluginRemovals: [], renames: [] })).toBe('by storing 1 name(s) in Unicode NFC');
+    expect(describePlanExtent({ edits: [edit], moves: [move], normalizations: ['a.md'], pluginRemovals: [], renames: [] })).toBe('in 1 note(s) and by moving 1 attachment(s) and by storing 1 name(s) in Unicode NFC');
+    expect(describePlanExtent({ edits: [], moves: [], normalizations: [], pluginRemovals: ['gone'], renames: [move] })).toBe('by renaming 1 item(s) and by removing 1 id(s) from the enabled community plugins');
   });
 });
 
@@ -659,5 +660,43 @@ describe('ProblemFixes batched Unicode form fixes', () => {
     const [message, undo] = ensureNonNullable(notify.mock.calls[0]);
     expect(message).toBe('Applied 3 quick fix(es) by storing 3 name(s) in Unicode NFC. 2 name(s) were left as they are: each changed since the plan, or its folder on disk already holds the NFC spelling. Undo does not revert the 1 name(s) stored in Unicode NFC.');
     await expect(undo()).resolves.toBeUndefined();
+  });
+});
+
+describe('ProblemFixes batched renames', () => {
+  function forbidden(engine: LinkEngine, path: string): void {
+    engine.setPathViolations(path, [{ characters: [':'], platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.ForbiddenCharacter }]);
+  }
+
+  it('plans one rename per item, deepest first, and leaves out a taken name, a shared name, an accepted name, a gone item and a collision', async () => {
+    const { app, engine, fixes } = await fixture({ 'A:b/c:d.md': '', 'Gone:x.md': '', 'Ok.md': '', 'Shared-x.md': '', 'Shared:x.md': '', 'Two:y.md': '', 'Two?y.md': '' });
+    for (const path of ['A:b', 'A:b/c:d.md', 'Gone:x.md', 'Ok.md', 'Shared:x.md', 'Two:y.md', 'Two?y.md']) {
+      forbidden(engine, path);
+    }
+    engine.setPathViolations('Ok.md', [
+      { characters: [':'], platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.ForbiddenCharacter },
+      { collidingNames: ['Ok.md', 'ok.md'], platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.NameCollision }
+    ]);
+    await app.vault.delete(ensureNonNullable(app.vault.getFileByPath('Gone:x.md')));
+    const plan = await fixes.planUnambiguousFixes(kindProblems(engine, 'path'));
+    expect(plan.renames).toEqual([{ newPath: 'A:b/c-d.md', oldPath: 'A:b/c:d.md' }, { newPath: 'A-b', oldPath: 'A:b' }]);
+    expect(plan.fixes.map((fix) => [fix.problem.row.sourcePath, fix.label])).toEqual([['A:b/c:d.md', 'Rename to c-d.md'], ['A:b', 'Rename to A-b']]);
+  });
+
+  it('renames as one step, counts an item changed since the plan, and undoes the renames', async () => {
+    const { app, engine, fixes, notify } = await fixture({ 'A:b/c:d.md': '', 'E:f.md': '' });
+    for (const path of ['A:b', 'A:b/c:d.md', 'E:f.md']) {
+      forbidden(engine, path);
+    }
+    const plan = await fixes.planUnambiguousFixes(kindProblems(engine, 'path'));
+    await app.vault.create('E-f.md', '');
+    await fixes.applyPlan(plan);
+    expect(app.vault.getFileByPath('A-b/c-d.md')).not.toBeNull();
+    expect(app.vault.getFileByPath('E:f.md')).not.toBeNull();
+    const [message, undo] = ensureNonNullable(notify.mock.calls[0]);
+    expect(message).toBe('Applied 3 quick fix(es) by renaming 3 item(s). 1 item(s) changed since the plan, or their new name got taken, and kept their names.');
+    await undo();
+    expect(app.vault.getFileByPath('A:b/c:d.md')).not.toBeNull();
+    expect(app.vault.getFolderByPath('A-b')).toBeNull();
   });
 });
