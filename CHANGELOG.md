@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2.4.0
+
+This release has 1 new feature, 2 fixes and 2 documentation changes. 2 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- Don't forget to write a meaningful title ([#1](https://github.com/mnaoumov/obsidian-vault-caretaker/issues/1))
+
+### Fixed
+
+- **syntax:** restore full branch coverage of the link destination check
+- **syntax:** ignore an unpaired backtick inside a link destination
+
+### Documentation
+
+- **speed-budget:** record the real-vault measurement of 2.3.0
+- **agents:** record how a release is cut and attested
+
 ## 2.3.0
 
 This release has 1 fix, 1 improvement and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
