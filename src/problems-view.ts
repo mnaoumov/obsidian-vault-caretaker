@@ -32,6 +32,7 @@ import {
   groupProblems,
   PROBLEM_KIND_LABELS
 } from './problem-filter.ts';
+import { describePlanExtent } from './problem-fixes.ts';
 import {
   isProblemSeverity,
   PROBLEM_SEVERITY_LABELS,
@@ -524,7 +525,7 @@ export function renderFixPreview(plan: UnambiguousFixPlan, shownCount: number): 
   const fragment = createFragment();
   const left = shownCount - plan.fixes.length;
   fragment.createEl('p', {
-    text: `${String(plan.fixes.length)} fix(es) in ${String(plan.edits.length)} note(s). ${String(left)} shown problem(s) need a choice and are left as they are. One Undo reverts every note.`
+    text: `${String(plan.fixes.length)} fix(es) ${describePlanExtent(plan)}. ${String(left)} shown problem(s) need a choice and are left as they are. One Undo reverts ${plan.moves.length > 0 ? 'every note and move' : 'every note'}.`
   });
   const list = fragment.createEl('ol', { cls: 'vault-caretaker-fix-all-list' });
   for (const fix of plan.fixes.slice(0, FIX_PREVIEW_LIMIT)) {

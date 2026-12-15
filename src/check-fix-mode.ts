@@ -36,16 +36,17 @@ export const FIX_MODE_LABELS: Readonly<Record<CheckFixMode, string>> = {
 };
 
 /**
-The checks whose problem `Fix all unambiguous` can repair with no choice to make, as a content edit with an Undo: a
-link to a missing note with one candidate, a link to a missing heading or block with one close match, and the syntax
-issues that carry their fix. Renames, attachment moves, plugin list changes and web addresses are never fixed in a
-batch, so they take no fix mode.
+The checks whose problem `Fix all unambiguous` can repair with no choice to make, with an Undo: a link to a missing
+note with one candidate, a link to a missing heading or block with one close match, the syntax issues that carry their
+fix, and a misplaced attachment with one destination (a move). Renames, plugin list changes and web addresses are never
+fixed in a batch, so they take no fix mode.
 */
 export const FIXABLE_CHECKS: readonly ProblemCheck[] = [
   'broken-link',
   'broken-fragment',
   'frontmatter-parse-error',
   'frontmatter-parse-warning',
+  'misplaced-attachment',
   'unclosed-code-fence',
   'unquoted-frontmatter-link',
   'unterminated-quote'

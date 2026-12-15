@@ -100,6 +100,14 @@ export interface PlannedFix {
 }
 
 /**
+An attachment move a batch fix makes, through the file manager, so Obsidian updates every link to it.
+*/
+export interface PlannedMove {
+  readonly newPath: string;
+  readonly oldPath: string;
+}
+
+/**
 An explicit, user-selected repair.
 */
 export interface ProblemFix {
@@ -160,9 +168,13 @@ export interface UnambiguousFixPlan {
   */
   readonly edits: readonly RepairFileEdit[];
   /**
-  The fixes those edits carry, in note order.
+  The fixes those edits and moves carry: the edits' in note order, then the moves'.
   */
   readonly fixes: readonly PlannedFix[];
+  /**
+  One move per misplaced attachment, written after the edits.
+  */
+  readonly moves: readonly PlannedMove[];
 }
 
 type FixIntent = RetargetIntent | SyntaxIntent;
@@ -170,6 +182,12 @@ type FixIntent = RetargetIntent | SyntaxIntent;
 interface FixTarget {
   readonly path: string;
   readonly subpath: string;
+}
+
+interface MoveCandidate {
+  readonly label: string;
+  readonly move: PlannedMove;
+  readonly problems: readonly LinkProblem[];
 }
 
 interface RetargetIntent {
@@ -214,12 +232,26 @@ export class ProblemFixes {
   @param options - How it is written.
   */
   public async applyPlan(plan: UnambiguousFixPlan, options: ProblemFixesApplyPlanOptions = {}): Promise<void> {
-    if (plan.edits.length === 0) {
+    if (plan.edits.length === 0 && plan.moves.length === 0) {
       return;
     }
-    const apply = (): Promise<void> => this.params.repairs.applyEdits(plan.edits);
-    await (this.params.runBulkOperation ? this.params.runBulkOperation(`Fix ${String(plan.fixes.length)} unambiguous problem(s) in ${String(plan.edits.length)} note(s)`, apply) : apply());
-    this.params.notify(options.message ?? `Applied ${String(plan.fixes.length)} quick fix(es) in ${String(plan.edits.length)} note(s)`, () => this.params.repairs.undo(plan.edits));
+    const moved: PlannedMove[] = [];
+    const apply = async (): Promise<void> => {
+      if (plan.edits.length > 0) {
+        await this.params.repairs.applyEdits(plan.edits);
+      }
+      moved.push(...(await this.applyMoves(plan.moves)));
+    };
+    const extent = describePlanExtent(plan);
+    await (this.params.runBulkOperation ? this.params.runBulkOperation(`Fix ${String(plan.fixes.length)} unambiguous problem(s) ${extent}`, apply) : apply());
+    const skipped = plan.moves.length - moved.length;
+    const skippedText = skipped > 0 ? ` ${String(skipped)} attachment(s) changed since the plan and were left where they are.` : '';
+    this.params.notify(options.message ?? `Applied ${String(plan.fixes.length)} quick fix(es) ${extent}.${skippedText}`, async () => {
+      await this.undoMoves(moved);
+      if (plan.edits.length > 0) {
+        await this.params.repairs.undo(plan.edits);
+      }
+    });
   }
 
   public async getFixes(problem: LinkProblem): Promise<ProblemFix[]> {
@@ -262,8 +294,9 @@ export class ProblemFixes {
   A problem qualifies when its repair is a content edit with no choice to make: a link to a missing file with exactly
   one candidate whose evidence is stronger than a near-miss name, a link to a missing heading or block with exactly one
   close match of its kind in the target note ({@link findUnambiguousFragment}), or a syntax issue that carries its fix.
-  File renames, attachment moves and plugin list changes are never batched, and neither is anything with several
-  candidates; those stay in the Problems view for an explicit choice.
+  A misplaced attachment qualifies when every given problem about it names the same proper folder and nothing holds
+  its path there; its repair is a move. File renames and plugin list changes are never batched, and neither is
+  anything with several candidates; those stay in the Problems view for an explicit choice.
 
   @param problems - The problems to consider, such as those the Problems view shows.
   @returns One edit per note, and the fixes they carry.
@@ -272,14 +305,19 @@ export class ProblemFixes {
     const { app } = this.params;
     const intents: FixIntent[] = [];
     const fileProblems: LinkProblem[] = [];
+    const attachmentProblems: LinkProblem[] = [];
     for (const problem of problems) {
+      if (problem.misplacedAttachment) {
+        attachmentProblems.push(problem);
+        continue;
+      }
       if (problem.syntax) {
         if (problem.syntax.fix) {
           intents.push({ fix: problem.syntax.fix, issue: problem.syntax, kind: 'syntax', label: problem.syntax.fix.label, problem });
         }
         continue;
       }
-      if (!LINK_ROW_KINDS.has(problem.row.kind) || problem.html || problem.misplacedAttachment || problem.pathViolation) {
+      if (!LINK_ROW_KINDS.has(problem.row.kind) || problem.html || problem.pathViolation) {
         continue;
       }
       const { row } = problem;
@@ -297,7 +335,33 @@ export class ProblemFixes {
       }
     }
     intents.push(...(await this.planMissingFileFixes(fileProblems)));
-    return this.buildPlan(intents);
+    const contentPlan = await this.buildPlan(intents);
+    const movePlan = await this.planAttachmentMoves(attachmentProblems);
+    return { edits: contentPlan.edits, fixes: [...contentPlan.fixes, ...movePlan.fixes], moves: movePlan.moves };
+  }
+
+  /**
+  Moves each planned attachment that is still where the plan found it, into a destination still free.
+
+  @returns The moves made, in order.
+  */
+  private async applyMoves(moves: readonly PlannedMove[]): Promise<PlannedMove[]> {
+    const { app } = this.params;
+    const moved: PlannedMove[] = [];
+    for (const move of moves) {
+      const file = app.vault.getFileByPath(move.oldPath);
+      // An attachment moved, deleted or replaced since the plan is left to an explicit choice.
+      if (!file || app.vault.getAbstractFileByPath(move.newPath)) {
+        continue;
+      }
+      const parentPath = getParentPath(move.newPath);
+      if (parentPath) {
+        await createFolderSafe(app, parentPath);
+      }
+      await app.fileManager.renameFile(file, move.newPath);
+      moved.push(move);
+    }
+    return moved;
   }
 
   private async buildPlan(intents: readonly FixIntent[]): Promise<UnambiguousFixPlan> {
@@ -337,7 +401,7 @@ export class ProblemFixes {
         }
       }
     }
-    return { edits, fixes };
+    return { edits, fixes, moves: [] };
   }
 
   private async commit(edits: readonly RepairFileEdit[]): Promise<void> {
@@ -585,6 +649,54 @@ export class ProblemFixes {
   }
 
   /**
+  The move of every misplaced attachment whose problems all name one destination, free now and taken by no other move.
+  */
+  private async planAttachmentMoves(problems: readonly LinkProblem[]): Promise<Pick<UnambiguousFixPlan, 'fixes' | 'moves'>> {
+    const { app } = this.params;
+    const problemsByAttachment = new Map<string, LinkProblem[]>();
+    for (const problem of problems) {
+      const attachmentPath = ensureNonNullable(problem.misplacedAttachment).attachmentPath;
+      const group = problemsByAttachment.get(attachmentPath) ?? [];
+      group.push(problem);
+      problemsByAttachment.set(attachmentPath, group);
+    }
+    const candidates: MoveCandidate[] = [];
+    for (const [attachmentPath, group] of problemsByAttachment) {
+      const attachmentFile = app.vault.getFileByPath(attachmentPath);
+      if (!attachmentFile) {
+        continue;
+      }
+      const folders = new Set<string>();
+      let isPlaced = false;
+      for (const notePath of new Set(group.map((problem) => problem.row.sourcePath))) {
+        // The proper folder is asked again now, so a setting changed since the check is honoured.
+        const placement = await getAttachmentPlacement({ app, attachmentFile, notePath });
+        isPlaced ||= placement.isInProperFolder;
+        folders.add(placement.properAttachmentFolderPath);
+      }
+      const [folder] = folders;
+      if (isPlaced || folders.size !== 1 || folder === undefined) {
+        continue;
+      }
+      const newPath = folder === '/' ? attachmentFile.name : `${folder}/${attachmentFile.name}`;
+      if (app.vault.getAbstractFileByPath(newPath)) {
+        continue;
+      }
+      candidates.push({ label: `Move ${attachmentFile.name} to ${folder}`, move: { newPath, oldPath: attachmentPath }, problems: group });
+    }
+    const destinationCounts = new Map<string, number>();
+    for (const candidate of candidates) {
+      destinationCounts.set(candidate.move.newPath, (destinationCounts.get(candidate.move.newPath) ?? 0) + 1);
+    }
+    // Two attachments of one name bound for one folder: which keeps the name is the user's choice.
+    const chosen = candidates.filter((candidate) => destinationCounts.get(candidate.move.newPath) === 1);
+    return {
+      fixes: chosen.flatMap((candidate) => candidate.problems.map((problem) => ({ label: candidate.label, problem }))),
+      moves: chosen.map((candidate) => candidate.move)
+    };
+  }
+
+  /**
   The links to missing files that have exactly one candidate, found in one pass over the vault.
   */
   private async planMissingFileFixes(problems: readonly LinkProblem[]): Promise<FixIntent[]> {
@@ -715,6 +827,39 @@ export class ProblemFixes {
     }
     return after;
   }
+
+  /**
+  Renames the moved attachments back, last first, skipping any that moved again or whose old path is taken.
+  */
+  private async undoMoves(moved: readonly PlannedMove[]): Promise<void> {
+    const { app } = this.params;
+    const refused: string[] = [];
+    for (const move of [...moved].reverse()) {
+      const file = app.vault.getFileByPath(move.newPath);
+      if (!file || app.vault.getAbstractFileByPath(move.oldPath)) {
+        refused.push(move.newPath);
+        continue;
+      }
+      await app.fileManager.renameFile(file, move.oldPath);
+    }
+    if (refused.length > 0) {
+      throw new Error(`Cannot undo the move of ${refused.join(', ')}: each has moved again, or its old path is taken.`);
+    }
+  }
+}
+
+/**
+Where a plan writes, for its notices: `in 2 note(s)`, `by moving 3 attachment(s)`, or both joined by `and`.
+*/
+export function describePlanExtent(plan: Pick<UnambiguousFixPlan, 'edits' | 'moves'>): string {
+  const parts: string[] = [];
+  if (plan.edits.length > 0 || plan.moves.length === 0) {
+    parts.push(`in ${String(plan.edits.length)} note(s)`);
+  }
+  if (plan.moves.length > 0) {
+    parts.push(`by moving ${String(plan.moves.length)} attachment(s)`);
+  }
+  return parts.join(' and ');
 }
 
 /**

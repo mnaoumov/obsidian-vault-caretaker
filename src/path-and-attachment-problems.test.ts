@@ -36,7 +36,10 @@ import { MisplacedAttachmentComponent } from './misplaced-attachment-component.t
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import { PROBLEM_KIND_LABELS } from './problem-filter.ts';
-import { ProblemFixes } from './problem-fixes.ts';
+import {
+  describePlanExtent,
+  ProblemFixes
+} from './problem-fixes.ts';
 import {
   DEFAULT_SEVERITY_SETTINGS,
   getProblemSeverity,
@@ -526,5 +529,90 @@ describe('ProblemFixes misplaced-attachment fix', () => {
     await expect(ensureNonNullable(fix).run()).rejects.toThrow('changed since');
     expect(await fixes.getFixes(problem)).toEqual([]);
     component.unload();
+  });
+});
+
+describe('ProblemFixes batched misplaced-attachment moves', () => {
+  function misplaced(notePath: string, attachmentPath: string): LinkProblem {
+    return castTo<LinkProblem>({ misplacedAttachment: { attachmentPath, properAttachmentFolderPath: '/' }, row: { kind: 'embed', link: attachmentPath, sourcePath: notePath } });
+  }
+
+  it('plans one move per attachment found by the check, applies them as one step and undoes them', async () => {
+    const { app, engine, fixes, notify, ready } = await fixture({ 'A/one.png': '', 'B/two.png': '', 'Note.md': '![[A/one.png]] ![[B/two.png]] ![[A/one.png]]' });
+    const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
+    component.load();
+    await ready();
+    await vi.waitFor(() => {
+      expect(kindProblems(engine, 'misplaced-attachment')).toHaveLength(3);
+    });
+    const plan = await fixes.planUnambiguousFixes(kindProblems(engine, 'misplaced-attachment'));
+    expect(plan.edits).toEqual([]);
+    expect(plan.moves).toEqual([{ newPath: 'one.png', oldPath: 'A/one.png' }, { newPath: 'two.png', oldPath: 'B/two.png' }]);
+    expect(plan.fixes.map((fix) => fix.label)).toEqual(['Move one.png to /', 'Move one.png to /', 'Move two.png to /']);
+    await fixes.applyPlan(plan);
+    expect(app.vault.getFileByPath('one.png')).not.toBeNull();
+    expect(app.vault.getFileByPath('two.png')).not.toBeNull();
+    const [message, undo] = ensureNonNullable(notify.mock.calls[0]);
+    expect(message).toBe('Applied 3 quick fix(es) by moving 2 attachment(s).');
+    await undo();
+    expect(app.vault.getFileByPath('A/one.png')).not.toBeNull();
+    expect(app.vault.getFileByPath('B/two.png')).not.toBeNull();
+    component.unload();
+  });
+
+  it('leaves out an attachment with two destinations, a taken destination, a shared name, a placed or a gone attachment', async () => {
+    const { app, fixes } = await fixture({
+      'A/Note.md': '',
+      'B/Note.md': '',
+      'Gone/x.png': '',
+      'Here/placed.png': '',
+      'Note.md': '',
+      'P/dup.png': '',
+      'Q/dup.png': '',
+      'S/split.png': '',
+      'T/taken.png': '',
+      'taken.png': ''
+    });
+    app.vault.setConfig('attachmentFolderPath', './');
+    const problems = [
+      misplaced('A/Note.md', 'S/split.png'),
+      misplaced('B/Note.md', 'S/split.png'),
+      misplaced('Note.md', 'T/taken.png'),
+      misplaced('Note.md', 'P/dup.png'),
+      misplaced('Note.md', 'Q/dup.png'),
+      misplaced('Here/Note.md', 'Here/placed.png'),
+      misplaced('Note.md', 'Gone/x.png')
+    ];
+    await app.vault.delete(ensureNonNullable(app.vault.getFileByPath('Gone/x.png')));
+    const plan = await fixes.planUnambiguousFixes(problems);
+    expect(plan).toEqual({ edits: [], fixes: [], moves: [] });
+  });
+
+  it('skips a move whose attachment changed after the plan, says so, and refuses to undo over a taken path', async () => {
+    const { app, fixes, notify } = await fixture({ 'A/one.png': '', 'B/two.png': '', 'Note.md': '' });
+    const plan = await fixes.planUnambiguousFixes([misplaced('Note.md', 'A/one.png'), misplaced('Note.md', 'B/two.png')]);
+    expect(plan.moves).toHaveLength(2);
+    await app.vault.delete(ensureNonNullable(app.vault.getFileByPath('B/two.png')));
+    await fixes.applyPlan(plan);
+    const [message, undo] = ensureNonNullable(notify.mock.calls[0]);
+    expect(message).toBe('Applied 2 quick fix(es) by moving 2 attachment(s). 1 attachment(s) changed since the plan and were left where they are.');
+    await app.vault.create('A/one.png', '');
+    await expect(undo()).rejects.toThrow('Cannot undo the move of one.png');
+  });
+
+  it('moves into a folder it creates', async () => {
+    const { app, fixes } = await fixture({ 'A/one.png': '', 'Note.md': '' });
+    app.vault.setConfig('attachmentFolderPath', 'Files');
+    const plan = await fixes.planUnambiguousFixes([misplaced('Note.md', 'A/one.png')]);
+    await fixes.applyPlan(plan);
+    expect(app.vault.getFileByPath('Files/one.png')).not.toBeNull();
+  });
+
+  it('names notes and moves in its extent', () => {
+    const edit = { after: 'b', before: 'a', path: 'N.md' };
+    const move = { newPath: 'a.png', oldPath: 'A/a.png' };
+    expect(describePlanExtent({ edits: [], moves: [] })).toBe('in 0 note(s)');
+    expect(describePlanExtent({ edits: [edit], moves: [] })).toBe('in 1 note(s)');
+    expect(describePlanExtent({ edits: [edit], moves: [move] })).toBe('in 1 note(s) and by moving 1 attachment(s)');
   });
 });

@@ -10,6 +10,7 @@ import type {
 } from './problem-fixes.ts';
 
 import { CheckFixMode } from './check-fix-mode.ts';
+import { describePlanExtent } from './problem-fixes.ts';
 
 /**
 How many fixes an automatic fix notice names before it only counts the rest.
@@ -82,5 +83,5 @@ The notice of an automatic fix: what it changed, note by note, the first few nam
 export function describeAutomaticFixes(plan: UnambiguousFixPlan): string {
   const named = plan.fixes.slice(0, AUTO_FIX_NOTICE_LIMIT).map((fix) => `${fix.problem.row.sourcePath}: ${fix.label}`);
   const rest = plan.fixes.length - named.length;
-  return `Fixed ${String(plan.fixes.length)} problem(s) automatically in ${String(plan.edits.length)} note(s): ${named.join('; ')}${rest > 0 ? `; and ${String(rest)} more` : ''}.`;
+  return `Fixed ${String(plan.fixes.length)} problem(s) automatically ${describePlanExtent(plan)}: ${named.join('; ')}${rest > 0 ? `; and ${String(rest)} more` : ''}.`;
 }
