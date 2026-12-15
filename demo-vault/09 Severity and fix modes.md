@@ -42,7 +42,7 @@ vault-caretaker-severity:
 
 ## Fix modes
 
-The checks whose problems **Fix all unambiguous** can fix also have a **Fix** setting, shown under their severity. These are links to a missing note, links to a missing heading or block, frontmatter that does not parse or that YAML reads differently from how it is written, an unclosed code fence, an unquoted link in a property, an unterminated quote, and a misplaced attachment.
+The checks whose problems **Fix all unambiguous** can fix also have a **Fix** setting, shown under their severity. These are links to a missing note, links to a missing heading or block, frontmatter that does not parse or that YAML reads differently from how it is written, an unclosed code fence, an unquoted link in a property, an unterminated quote, a misplaced attachment, and a name not stored in Unicode NFC.
 
 1. **Report only** (the default): the problem is listed, and you fix it yourself.
 2. **Fix automatically**: in continuous mode, the one quick fix is applied as soon as the problem is found. A check command applies it at the end of the check. A notice names each change and offers **Undo**.

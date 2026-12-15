@@ -27,7 +27,8 @@ import {
   FIX_PREVIEW_LIMIT,
   PROBLEMS_PAGE_SIZE,
   PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS,
-  ProblemsView
+  ProblemsView,
+  renderFixPreview
 } from './problems-view.ts';
 
 interface ConfirmCall {
@@ -360,7 +361,7 @@ describe('Fix all unambiguous', () => {
     const hidden: LinkProblem = { ...problem, row: { ...problem.row, id: '2', sourcePath: 'Elsewhere/Other.md' } };
     problems.push(hidden);
     const fixes = ensureNonNullable(plugin.problemFixes);
-    const plan: UnambiguousFixPlan = { edits: [{ after: '[[Found|Caption]]', before: '[[Missing|Caption]]', path: problem.row.sourcePath }], fixes: [{ label: 'Use Found.md', problem }], moves: [] };
+    const plan: UnambiguousFixPlan = { edits: [{ after: '[[Found|Caption]]', before: '[[Missing|Caption]]', path: problem.row.sourcePath }], fixes: [{ label: 'Use Found.md', problem }], moves: [], normalizations: [] };
     const planFixes = vi.spyOn(fixes, 'planUnambiguousFixes').mockResolvedValue(plan);
     const apply = vi.spyOn(fixes, 'applyPlan').mockResolvedValue();
     const folder = ensureNonNullable(view.contentEl.querySelector('input'));
@@ -389,13 +390,13 @@ describe('Fix all unambiguous', () => {
     const fixes = ensureNonNullable(plugin.problemFixes);
     const message = vi.spyOn(plugin, 'showMessage');
     const error = vi.spyOn(plugin, 'showProblemError');
-    const planFixes = vi.spyOn(fixes, 'planUnambiguousFixes').mockResolvedValue({ edits: [], fixes: [], moves: [] });
+    const planFixes = vi.spyOn(fixes, 'planUnambiguousFixes').mockResolvedValue({ edits: [], fixes: [], moves: [], normalizations: [] });
     checkConfirmed.mockClear();
     clickFixAll(view);
     await settle();
     expect(message).toHaveBeenCalledWith('No shown problem has exactly one quick fix: choose each fix by hand.');
     expect(checkConfirmed).not.toHaveBeenCalled();
-    planFixes.mockResolvedValue({ edits: [], fixes: Array.from({ length: FIX_PREVIEW_LIMIT + 2 }, (_value, index) => ({ label: `Fix ${String(index)}`, problem })), moves: [{ newPath: 'a.png', oldPath: 'A/a.png' }] });
+    planFixes.mockResolvedValue({ edits: [], fixes: Array.from({ length: FIX_PREVIEW_LIMIT + 2 }, (_value, index) => ({ label: `Fix ${String(index)}`, problem })), moves: [{ newPath: 'a.png', oldPath: 'A/a.png' }], normalizations: [] });
     checkConfirmed.mockResolvedValueOnce(false);
     clickFixAll(view);
     await settle();
@@ -415,5 +416,20 @@ describe('Fix all unambiguous', () => {
     await settle();
     expect(planFixes).toHaveBeenCalledTimes(3);
     plugin.unload();
+  });
+});
+
+describe('renderFixPreview', () => {
+  function previewText(plan: Omit<UnambiguousFixPlan, 'fixes'>): string {
+    const preview = document.createElement('div');
+    preview.append(renderFixPreview({ ...plan, fixes: [] }, 0));
+    return preview.textContent;
+  }
+
+  it('says what Undo reverts, and that a name stored in Unicode NFC is not among it', () => {
+    const edit = { after: 'b', before: 'a', path: 'N.md' };
+    expect(previewText({ edits: [edit], moves: [], normalizations: [] })).toContain('One Undo reverts every note.');
+    expect(previewText({ edits: [edit], moves: [], normalizations: ['й.md'] })).toContain('One Undo reverts every note, but not the names stored in Unicode NFC.');
+    expect(previewText({ edits: [], moves: [], normalizations: ['й.md'] })).toContain('by storing 1 name(s) in Unicode NFC. 0 shown problem(s) need a choice and are left as they are. Storing a name in Unicode NFC has no Undo.');
   });
 });
