@@ -330,7 +330,7 @@ describe('Fix all unambiguous', () => {
     caches.set(alternative.path, { frontmatter: { title: 'Missing' } });
     await app.vault.create('Project.md', '');
     const plan = await service.planUnambiguousFixes(engine.getAllProblems());
-    expect(plan).toEqual({ edits: [], fixes: [], moves: [], normalizations: [] });
+    expect(plan).toEqual({ edits: [], fixes: [], moves: [], normalizations: [], pluginRemovals: [], renames: [] });
     await service.applyPlan(plan);
     expect(notify).not.toHaveBeenCalled();
     expect(await app.vault.read(source)).toBe('[[Missing|A]] [[Planned]] [[Projet]]');

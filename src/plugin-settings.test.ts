@@ -279,7 +279,7 @@ describe('Settings tab', () => {
   });
 
   it('reads a saved fix mode for a check that takes none, or that is not a mode, as unset', async () => {
-    const component = await load({ checkFixModes: { 'incompatible-path': CheckFixMode.AutoFix } });
+    const component = await load({ checkFixModes: { 'name-collision': CheckFixMode.AutoFix } });
     expect(component.settings.checkFixModes).toEqual({});
     const other = await load({ checkFixModes: { 'broken-link': 'Sometimes' } });
     expect(other.settings.checkFixModes).toEqual({});

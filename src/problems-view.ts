@@ -538,9 +538,22 @@ export function renderFixPreview(plan: UnambiguousFixPlan, shownCount: number): 
 }
 
 function describeUndoReach(plan: UnambiguousFixPlan): string {
-  if (plan.edits.length === 0 && plan.moves.length === 0) {
+  const reverted: string[] = [];
+  if (plan.edits.length > 0) {
+    reverted.push('note');
+  }
+  if (plan.moves.length > 0) {
+    reverted.push('move');
+  }
+  if (plan.renames.length > 0) {
+    reverted.push('rename');
+  }
+  if (plan.pluginRemovals.length > 0) {
+    reverted.push('removed plugin id');
+  }
+  if (reverted.length === 0) {
     return 'Storing a name in Unicode NFC has no Undo.';
   }
-  const reach = `One Undo reverts ${plan.moves.length > 0 ? 'every note and move' : 'every note'}`;
+  const reach = `One Undo reverts every ${reverted.join(' and ')}`;
   return plan.normalizations.length > 0 ? `${reach}, but not the names stored in Unicode NFC.` : `${reach}.`;
 }

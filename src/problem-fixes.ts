@@ -168,7 +168,8 @@ export interface UnambiguousFixPlan {
   */
   readonly edits: readonly RepairFileEdit[];
   /**
-  The fixes those edits, moves and names carry: the edits' in note order, then the moves', then the names'.
+  The fixes those edits, moves, renames, names and plugin ids carry: the edits' in note order, then the moves', the
+  renames', the names' and the plugin ids'.
   */
   readonly fixes: readonly PlannedFix[];
   /**
@@ -176,10 +177,19 @@ export interface UnambiguousFixPlan {
   */
   readonly moves: readonly PlannedMove[];
   /**
-  The paths of the items whose name is stored in Unicode NFC, outermost first, after the moves. The vault path does not
-  change, and Undo does not revert it.
+  The paths of the items whose name is stored in Unicode NFC, outermost first, after the renames. The vault path does
+  not change, and Undo does not revert it.
   */
   readonly normalizations: readonly string[];
+  /**
+  The enabled community plugin ids with no installed plugin, removed from the list last.
+  */
+  readonly pluginRemovals: readonly string[];
+  /**
+  One rename per item whose name a checked platform refuses, to the name every checked platform accepts, deepest first
+  so a folder is renamed after what it holds, written after the moves.
+  */
+  readonly renames: readonly PlannedMove[];
 }
 
 type FixIntent = RetargetIntent | SyntaxIntent;
@@ -237,26 +247,37 @@ export class ProblemFixes {
   @param options - How it is written.
   */
   public async applyPlan(plan: UnambiguousFixPlan, options: ProblemFixesApplyPlanOptions = {}): Promise<void> {
-    if (plan.edits.length === 0 && plan.moves.length === 0 && plan.normalizations.length === 0) {
+    if (isEmptyPlan(plan)) {
       return;
     }
     const moved: PlannedMove[] = [];
+    const renamed: PlannedMove[] = [];
+    const removedIds: string[] = [];
     let normalizedCount = 0;
     const apply = async (): Promise<void> => {
       if (plan.edits.length > 0) {
         await this.params.repairs.applyEdits(plan.edits);
       }
       moved.push(...(await this.applyMoves(plan.moves)));
+      renamed.push(...(await this.applyMoves(plan.renames)));
       normalizedCount = await this.applyNormalizations(plan.normalizations);
+      removedIds.push(...(await this.applyPluginRemovals(plan.pluginRemovals)));
     };
     const extent = describePlanExtent(plan);
     await (this.params.runBulkOperation ? this.params.runBulkOperation(`Fix ${String(plan.fixes.length)} unambiguous problem(s) ${extent}`, apply) : apply());
     const skipped = plan.moves.length - moved.length;
     const skippedText = skipped > 0 ? ` ${String(skipped)} attachment(s) changed since the plan and were left where they are.` : '';
+    const skippedRenames = plan.renames.length - renamed.length;
+    const skippedRenamesText = skippedRenames > 0 ? ` ${String(skippedRenames)} item(s) changed since the plan, or their new name got taken, and kept their names.` : '';
     const skippedNames = plan.normalizations.length - normalizedCount;
     const skippedNamesText = skippedNames > 0 ? ` ${String(skippedNames)} name(s) were left as they are: each changed since the plan, or its folder on disk already holds the NFC spelling.` : '';
+    const skippedIds = plan.pluginRemovals.length - removedIds.length;
+    const skippedIdsText = skippedIds > 0 ? ` ${String(skippedIds)} plugin id(s) changed since the plan and were left in the list.` : '';
     const noUndoText = normalizedCount > 0 ? ` Undo does not revert the ${String(normalizedCount)} name(s) stored in Unicode NFC.` : '';
-    this.params.notify(options.message ?? `Applied ${String(plan.fixes.length)} quick fix(es) ${extent}.${skippedText}${skippedNamesText}${noUndoText}`, async () => {
+    this.params.notify(options.message ?? `Applied ${String(plan.fixes.length)} quick fix(es) ${extent}.${skippedText}${skippedRenamesText}${skippedNamesText}${skippedIdsText}${noUndoText}`, async () => {
+      // Last written, first undone: a rename may have taken a folder a move went into.
+      await this.undoPluginRemovals(removedIds);
+      await this.undoMoves(renamed);
       await this.undoMoves(moved);
       if (plan.edits.length > 0) {
         await this.params.repairs.undo(plan.edits);
@@ -306,8 +327,10 @@ export class ProblemFixes {
   close match of its kind in the target note ({@link findUnambiguousFragment}), or a syntax issue that carries its fix.
   A misplaced attachment qualifies when every given problem about it names the same proper folder and nothing holds
   its path there; its repair is a move. A name not stored in Unicode NFC qualifies too; its repair stores the same name
-  in NFC on disk, so the vault path does not change. File renames and plugin list changes are never batched, and
-  neither is anything with several candidates; those stay in the Problems view for an explicit choice.
+  in NFC on disk, so the vault path does not change. A name a checked platform refuses qualifies when its repaired name
+  is free and no other rename takes it; its repair is a rename. An enabled community plugin id with no installed plugin
+  qualifies; its repair removes the id from the list. Nothing with several candidates is batched (a name collision, a
+  web address, a link with two candidates); those stay in the Problems view for an explicit choice.
 
   @param problems - The problems to consider, such as those the Problems view shows.
   @returns One edit per note, and the fixes they carry.
@@ -318,13 +341,32 @@ export class ProblemFixes {
     const fileProblems: LinkProblem[] = [];
     const attachmentProblems: LinkProblem[] = [];
     const unicodeProblems: LinkProblem[] = [];
+    const renameProblems: LinkProblem[] = [];
+    const pluginProblems: LinkProblem[] = [];
     for (const problem of problems) {
       if (problem.misplacedAttachment) {
         attachmentProblems.push(problem);
         continue;
       }
-      if (problem.pathViolation?.type === PathCompatibilityViolationType.UnicodeNotNormalized) {
-        unicodeProblems.push(problem);
+      if (problem.missingCommunityPluginId !== undefined) {
+        pluginProblems.push(problem);
+        continue;
+      }
+      if (problem.pathViolation) {
+        switch (problem.pathViolation.type) {
+          case PathCompatibilityViolationType.NameCollision: {
+            // Which of the colliding names to keep is the user's choice.
+            break;
+          }
+          case PathCompatibilityViolationType.UnicodeNotNormalized: {
+            unicodeProblems.push(problem);
+            break;
+          }
+          default: {
+            renameProblems.push(problem);
+            break;
+          }
+        }
         continue;
       }
       if (problem.syntax) {
@@ -333,7 +375,7 @@ export class ProblemFixes {
         }
         continue;
       }
-      if (!LINK_ROW_KINDS.has(problem.row.kind) || problem.html || problem.pathViolation) {
+      if (!LINK_ROW_KINDS.has(problem.row.kind) || problem.html) {
         continue;
       }
       const { row } = problem;
@@ -353,12 +395,16 @@ export class ProblemFixes {
     intents.push(...(await this.planMissingFileFixes(fileProblems)));
     const contentPlan = await this.buildPlan(intents);
     const movePlan = await this.planAttachmentMoves(attachmentProblems);
+    const renamePlan = this.planRenames(renameProblems);
     const normalizationPlan = this.planNormalizations(unicodeProblems);
+    const pluginPlan = this.planPluginRemovals(pluginProblems);
     return {
       edits: contentPlan.edits,
-      fixes: [...contentPlan.fixes, ...movePlan.fixes, ...normalizationPlan.fixes],
+      fixes: [...contentPlan.fixes, ...movePlan.fixes, ...renamePlan.fixes, ...normalizationPlan.fixes, ...pluginPlan.fixes],
       moves: movePlan.moves,
-      normalizations: normalizationPlan.normalizations
+      normalizations: normalizationPlan.normalizations,
+      pluginRemovals: pluginPlan.pluginRemovals,
+      renames: renamePlan.renames
     };
   }
 
@@ -371,8 +417,8 @@ export class ProblemFixes {
     const { app } = this.params;
     const moved: PlannedMove[] = [];
     for (const move of moves) {
-      const file = app.vault.getFileByPath(move.oldPath);
-      // An attachment moved, deleted or replaced since the plan is left to an explicit choice.
+      const file = app.vault.getAbstractFileByPath(move.oldPath);
+      // An item moved, deleted or replaced since the plan is left to an explicit choice.
       if (!file || app.vault.getAbstractFileByPath(move.newPath)) {
         continue;
       }
@@ -402,7 +448,29 @@ export class ProblemFixes {
     return count;
   }
 
-  private async buildPlan(intents: readonly FixIntent[]): Promise<UnambiguousFixPlan> {
+  /**
+  Removes each planned id still enabled with no installed plugin, through the registry, and writes the list once.
+
+  @returns The ids removed.
+  */
+  private async applyPluginRemovals(ids: readonly string[]): Promise<string[]> {
+    const { app } = this.params;
+    const removed: string[] = [];
+    for (const id of ids) {
+      if (!isMissingCommunityPlugin(app, id)) {
+        continue;
+      }
+      await app.plugins.disablePluginAndSave(id);
+      removed.push(id);
+    }
+    if (removed.length > 0) {
+      // `disablePluginAndSave` saves on a debounce; write the list now, so the fix is on disk when it reports done.
+      await app.plugins.saveConfig();
+    }
+    return removed;
+  }
+
+  private async buildPlan(intents: readonly FixIntent[]): Promise<Pick<UnambiguousFixPlan, 'edits' | 'fixes'>> {
     const { app } = this.params;
     const edits: RepairFileEdit[] = [];
     const fixes: PlannedFix[] = [];
@@ -439,7 +507,7 @@ export class ProblemFixes {
         }
       }
     }
-    return { edits, fixes, moves: [], normalizations: [] };
+    return { edits, fixes };
   }
 
   private async commit(edits: readonly RepairFileEdit[]): Promise<void> {
@@ -787,6 +855,69 @@ export class ProblemFixes {
   }
 
   /**
+  The enabled community plugin ids still missing their plugin, one per id.
+  */
+  private planPluginRemovals(problems: readonly LinkProblem[]): Pick<UnambiguousFixPlan, 'fixes' | 'pluginRemovals'> {
+    const problemsById = new Map<string, LinkProblem[]>();
+    for (const problem of problems) {
+      const id = ensureNonNullable(problem.missingCommunityPluginId);
+      if (!isMissingCommunityPlugin(this.params.app, id)) {
+        continue;
+      }
+      const group = problemsById.get(id) ?? [];
+      group.push(problem);
+      problemsById.set(id, group);
+    }
+    const pluginRemovals = [...problemsById.keys()];
+    return {
+      fixes: pluginRemovals.flatMap((id) => ensureNonNullable(problemsById.get(id)).map((problem) => ({ label: `Remove ${id} from the enabled community plugins`, problem }))),
+      pluginRemovals
+    };
+  }
+
+  /**
+  The rename of every item whose repaired name differs, is free now and is taken by no other rename, deepest first.
+  */
+  private planRenames(problems: readonly LinkProblem[]): Pick<UnambiguousFixPlan, 'fixes' | 'renames'> {
+    const { app } = this.params;
+    const problemsByPath = new Map<string, LinkProblem[]>();
+    for (const problem of problems) {
+      const path = problem.row.sourcePath;
+      const group = problemsByPath.get(path) ?? [];
+      group.push(problem);
+      problemsByPath.set(path, group);
+    }
+    const scope = this.params.getPathRepairScope();
+    const candidates: MoveCandidate[] = [];
+    for (const [path, group] of problemsByPath) {
+      const file = app.vault.getAbstractFileByPath(path);
+      // The rules are asked again now, so a platform turned off since the check is honoured.
+      const newName = file && repairItemName(file, scope);
+      if (!file || newName === null || newName === file.name) {
+        continue;
+      }
+      const parentPath = getParentPath(path);
+      const newPath = parentPath ? `${parentPath}/${newName}` : newName;
+      if (app.vault.getAbstractFileByPath(newPath)) {
+        continue;
+      }
+      candidates.push({ label: `Rename to ${newName}`, move: { newPath, oldPath: path }, problems: group });
+    }
+    const destinationCounts = new Map<string, number>();
+    for (const candidate of candidates) {
+      destinationCounts.set(candidate.move.newPath, (destinationCounts.get(candidate.move.newPath) ?? 0) + 1);
+    }
+    // Two names repaired to one: which keeps it is the user's choice.
+    const chosen = candidates
+      .filter((candidate) => destinationCounts.get(candidate.move.newPath) === 1)
+      .sort((left, right) => getPathDepth(right.move.oldPath) - getPathDepth(left.move.oldPath) || left.move.oldPath.localeCompare(right.move.oldPath));
+    return {
+      fixes: chosen.flatMap((candidate) => candidate.problems.map((problem) => ({ label: candidate.label, problem }))),
+      renames: chosen.map((candidate) => candidate.move)
+    };
+  }
+
+  /**
   Replaces one written address, only if the note still holds it where the check found it.
   */
   private async replaceUrl(row: LinkRow, url: string, replacement: string): Promise<void> {
@@ -895,7 +1026,7 @@ export class ProblemFixes {
     const { app } = this.params;
     const refused: string[] = [];
     for (const move of [...moved].reverse()) {
-      const file = app.vault.getFileByPath(move.newPath);
+      const file = app.vault.getAbstractFileByPath(move.newPath);
       if (!file || app.vault.getAbstractFileByPath(move.oldPath)) {
         refused.push(move.newPath);
         continue;
@@ -906,24 +1037,56 @@ export class ProblemFixes {
       throw new Error(`Cannot undo the move of ${refused.join(', ')}: each has moved again, or its old path is taken.`);
     }
   }
+
+  /**
+  Adds the removed ids back to the enabled list, skipping any enabled or installed since.
+  */
+  private async undoPluginRemovals(ids: readonly string[]): Promise<void> {
+    const { plugins } = this.params.app;
+    const refused = ids.filter((id) => plugins.enabledPlugins.has(id) || Object.hasOwn(plugins.manifests, id));
+    const restored = ids.filter((id) => !refused.includes(id));
+    if (restored.length > 0) {
+      for (const id of restored) {
+        plugins.enabledPlugins.add(id);
+      }
+      await plugins.saveConfig();
+      plugins.trigger('changed');
+    }
+    if (refused.length > 0) {
+      throw new Error(`Cannot undo the removal of ${refused.join(', ')}: each has been enabled or installed since.`);
+    }
+  }
 }
 
 /**
-Where a plan writes, for its notices: `in 2 note(s)`, `by moving 3 attachment(s)`, `by storing 4 name(s) in Unicode
-NFC`, or several of them joined by `and`.
+Where a plan writes, for its notices: `in 2 note(s)`, `by moving 3 attachment(s)`, `by renaming 1 item(s)`, `by storing
+4 name(s) in Unicode NFC`, `by removing 2 id(s) from the enabled community plugins`, or several of them joined by `and`.
 */
-export function describePlanExtent(plan: Pick<UnambiguousFixPlan, 'edits' | 'moves' | 'normalizations'>): string {
+export function describePlanExtent(plan: Omit<UnambiguousFixPlan, 'fixes'>): string {
   const parts: string[] = [];
-  if (plan.edits.length > 0 || (plan.moves.length === 0 && plan.normalizations.length === 0)) {
+  if (plan.edits.length > 0 || isEmptyPlan(plan)) {
     parts.push(`in ${String(plan.edits.length)} note(s)`);
   }
   if (plan.moves.length > 0) {
     parts.push(`by moving ${String(plan.moves.length)} attachment(s)`);
   }
+  if (plan.renames.length > 0) {
+    parts.push(`by renaming ${String(plan.renames.length)} item(s)`);
+  }
   if (plan.normalizations.length > 0) {
     parts.push(`by storing ${String(plan.normalizations.length)} name(s) in Unicode NFC`);
   }
+  if (plan.pluginRemovals.length > 0) {
+    parts.push(`by removing ${String(plan.pluginRemovals.length)} id(s) from the enabled community plugins`);
+  }
   return parts.join(' and ');
+}
+
+/**
+Whether a plan writes nothing.
+*/
+export function isEmptyPlan(plan: Omit<UnambiguousFixPlan, 'fixes'>): boolean {
+  return plan.edits.length === 0 && plan.moves.length === 0 && plan.renames.length === 0 && plan.normalizations.length === 0 && plan.pluginRemovals.length === 0;
 }
 
 /**
@@ -987,6 +1150,10 @@ function getHostName(url: string): null | string {
 
 function getParentPath(path: string): string {
   return path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+}
+
+function getPathDepth(path: string): number {
+  return path.split('/').length;
 }
 
 /**

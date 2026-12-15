@@ -361,7 +361,7 @@ describe('Fix all unambiguous', () => {
     const hidden: LinkProblem = { ...problem, row: { ...problem.row, id: '2', sourcePath: 'Elsewhere/Other.md' } };
     problems.push(hidden);
     const fixes = ensureNonNullable(plugin.problemFixes);
-    const plan: UnambiguousFixPlan = { edits: [{ after: '[[Found|Caption]]', before: '[[Missing|Caption]]', path: problem.row.sourcePath }], fixes: [{ label: 'Use Found.md', problem }], moves: [], normalizations: [] };
+    const plan: UnambiguousFixPlan = { edits: [{ after: '[[Found|Caption]]', before: '[[Missing|Caption]]', path: problem.row.sourcePath }], fixes: [{ label: 'Use Found.md', problem }], moves: [], normalizations: [], pluginRemovals: [], renames: [] };
     const planFixes = vi.spyOn(fixes, 'planUnambiguousFixes').mockResolvedValue(plan);
     const apply = vi.spyOn(fixes, 'applyPlan').mockResolvedValue();
     const folder = ensureNonNullable(view.contentEl.querySelector('input'));
@@ -390,13 +390,13 @@ describe('Fix all unambiguous', () => {
     const fixes = ensureNonNullable(plugin.problemFixes);
     const message = vi.spyOn(plugin, 'showMessage');
     const error = vi.spyOn(plugin, 'showProblemError');
-    const planFixes = vi.spyOn(fixes, 'planUnambiguousFixes').mockResolvedValue({ edits: [], fixes: [], moves: [], normalizations: [] });
+    const planFixes = vi.spyOn(fixes, 'planUnambiguousFixes').mockResolvedValue({ edits: [], fixes: [], moves: [], normalizations: [], pluginRemovals: [], renames: [] });
     checkConfirmed.mockClear();
     clickFixAll(view);
     await settle();
     expect(message).toHaveBeenCalledWith('No shown problem has exactly one quick fix: choose each fix by hand.');
     expect(checkConfirmed).not.toHaveBeenCalled();
-    planFixes.mockResolvedValue({ edits: [], fixes: Array.from({ length: FIX_PREVIEW_LIMIT + 2 }, (_value, index) => ({ label: `Fix ${String(index)}`, problem })), moves: [{ newPath: 'a.png', oldPath: 'A/a.png' }], normalizations: [] });
+    planFixes.mockResolvedValue({ edits: [], fixes: Array.from({ length: FIX_PREVIEW_LIMIT + 2 }, (_value, index) => ({ label: `Fix ${String(index)}`, problem })), moves: [{ newPath: 'a.png', oldPath: 'A/a.png' }], normalizations: [], pluginRemovals: [], renames: [] });
     checkConfirmed.mockResolvedValueOnce(false);
     clickFixAll(view);
     await settle();
@@ -405,7 +405,7 @@ describe('Fix all unambiguous', () => {
     expect(preview.querySelectorAll('li')).toHaveLength(FIX_PREVIEW_LIMIT);
     expect(preview.textContent).toContain('And 2 more.');
     expect(preview.textContent).toContain('by moving 1 attachment(s).');
-    expect(preview.textContent).toContain('One Undo reverts every note and move.');
+    expect(preview.textContent).toContain('One Undo reverts every move.');
     planFixes.mockRejectedValue(new Error('Cannot plan'));
     clickFixAll(view);
     await settle();
@@ -428,8 +428,9 @@ describe('renderFixPreview', () => {
 
   it('says what Undo reverts, and that a name stored in Unicode NFC is not among it', () => {
     const edit = { after: 'b', before: 'a', path: 'N.md' };
-    expect(previewText({ edits: [edit], moves: [], normalizations: [] })).toContain('One Undo reverts every note.');
-    expect(previewText({ edits: [edit], moves: [], normalizations: ['й.md'] })).toContain('One Undo reverts every note, but not the names stored in Unicode NFC.');
-    expect(previewText({ edits: [], moves: [], normalizations: ['й.md'] })).toContain('by storing 1 name(s) in Unicode NFC. 0 shown problem(s) need a choice and are left as they are. Storing a name in Unicode NFC has no Undo.');
+    expect(previewText({ edits: [edit], moves: [], normalizations: [], pluginRemovals: [], renames: [] })).toContain('One Undo reverts every note.');
+    expect(previewText({ edits: [edit], moves: [], normalizations: ['й.md'], pluginRemovals: [], renames: [] })).toContain('One Undo reverts every note, but not the names stored in Unicode NFC.');
+    expect(previewText({ edits: [], moves: [], normalizations: ['й.md'], pluginRemovals: [], renames: [] })).toContain('by storing 1 name(s) in Unicode NFC. 0 shown problem(s) need a choice and are left as they are. Storing a name in Unicode NFC has no Undo.');
+    expect(previewText({ edits: [], moves: [], normalizations: ['й.md'], pluginRemovals: ['gone'], renames: [{ newPath: 'a-b.md', oldPath: 'a:b.md' }] })).toContain('One Undo reverts every rename and removed plugin id, but not the names stored in Unicode NFC.');
   });
 });

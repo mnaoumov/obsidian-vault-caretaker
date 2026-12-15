@@ -36,7 +36,9 @@ function plan(count: number): UnambiguousFixPlan {
     edits: [{ after: 'b', before: 'a', path: 'Note.md' }],
     fixes: Array.from({ length: count }, (_, index) => ({ label: `Fix ${String(index)}`, problem: problem(String(index)) })),
     moves: [],
-    normalizations: []
+    normalizations: [],
+    pluginRemovals: [],
+    renames: []
   };
 }
 
@@ -55,7 +57,7 @@ describe('Check fix modes', () => {
     expect(Object.keys(FIX_MODE_LABELS).sort()).toEqual([...FIX_MODES].sort());
     expect(FIXABLE_CHECKS.every((check) => PROBLEM_CHECKS.includes(check))).toBe(true);
     expect(isFixableCheck('broken-link')).toBe(true);
-    expect(isFixableCheck('incompatible-path')).toBe(false);
+    expect(isFixableCheck('name-collision')).toBe(false);
     expect(isCheckFixMode(CheckFixMode.AutoFix)).toBe(true);
     expect(isCheckFixMode('Sometimes')).toBe(false);
     expect(parseCheckFixMode(CheckFixMode.FixOnConfirm)).toBe(CheckFixMode.FixOnConfirm);
@@ -63,9 +65,9 @@ describe('Check fix modes', () => {
   });
 
   it('reads a mode only where the check takes one and the saved value is a mode', () => {
-    const settings = { checkFixModes: { 'broken-link': CheckFixMode.AutoFix, 'incompatible-path': CheckFixMode.AutoFix, 'unterminated-quote': castTo<CheckFixMode>('Sometimes') } };
+    const settings = { checkFixModes: { 'broken-link': CheckFixMode.AutoFix, 'name-collision': CheckFixMode.AutoFix, 'unterminated-quote': castTo<CheckFixMode>('Sometimes') } };
     expect(getCheckFixMode('broken-link', settings)).toBe(CheckFixMode.AutoFix);
-    expect(getCheckFixMode('incompatible-path', settings)).toBe(CheckFixMode.ReportOnly);
+    expect(getCheckFixMode('name-collision', settings)).toBe(CheckFixMode.ReportOnly);
     expect(getCheckFixMode('unterminated-quote', settings)).toBe(CheckFixMode.ReportOnly);
     expect(getCheckFixMode('broken-fragment', settings)).toBe(CheckFixMode.ReportOnly);
     expect(getProblemFixMode(problem('missing'), settings)).toBe(CheckFixMode.AutoFix);
