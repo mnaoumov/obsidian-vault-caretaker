@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2.5.0
+
+This release has 1 new feature and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### New
+
+- Don't forget to write a meaningful title ([#1](https://github.com/mnaoumov/obsidian-vault-caretaker/issues/1))
+
+### Documentation
+
+- **agents:** record how to resume a release stopped by the `GitHub` rate limit
+
 ## 2.4.0
 
 This release has 1 new feature, 2 fixes and 2 documentation changes. 2 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
