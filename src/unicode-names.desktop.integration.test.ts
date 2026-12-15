@@ -41,7 +41,7 @@ describe('Unicode name form', () => {
           readonly getFullRealPath: (realPath: string) => string;
         }
         const adapter = app.vault.adapter as RawAdapter & typeof app.vault.adapter;
-        const rootPath = `unicode-probe-${Date.now().toString()}`;
+        const rootPath = `unicode-probe-${String(Date.now())}`;
         const notePath = `${rootPath}/${nfcNoteBasename}.md`;
         const folderPath = `${rootPath}/${nfcFolderName}`;
         const childPath = `${folderPath}/child.md`;

@@ -58,7 +58,7 @@ describe('HTML problems', () => {
     const result = await evalInObsidian({
       async callback({ app, content, lib: { waitUntil }, mainJs, manifestJson, providerId, waitTimeoutInMilliseconds }): Promise<ProbeResult> {
         const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
-        const stamp = `${Date.now().toString()}-${Math.floor(performance.now()).toString()}`;
+        const stamp = `${String(Date.now())}-${String(Math.floor(performance.now()))}`;
         const notePath = `html-problems-${stamp}.md`;
         const pluginFolder = `${app.vault.configDir}/plugins/${providerId}`;
 
@@ -142,7 +142,7 @@ describe('HTML problems', () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil }, mainJs, manifestJson, providerId, waitTimeoutInMilliseconds }): Promise<ResourceProbeResult> {
         const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
-        const stamp = `${Date.now().toString()}-${Math.floor(performance.now()).toString()}`;
+        const stamp = `${String(Date.now())}-${String(Math.floor(performance.now()))}`;
         const folder = `html-resources-${stamp}`;
         const notePath = `${folder}/Note.md`;
         const pluginFolder = `${app.vault.configDir}/plugins/${providerId}`;

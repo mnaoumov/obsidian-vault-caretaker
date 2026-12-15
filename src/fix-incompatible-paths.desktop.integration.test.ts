@@ -38,7 +38,7 @@ describe('Fix incompatible paths', () => {
           throw new Error('Settings not loaded');
         }
         const previousPlatforms = [...settingsComponent.settings.pathCompatibilityPlatforms];
-        const rootPath = `fix-paths-probe-${Date.now().toString()}`;
+        const rootPath = `fix-paths-probe-${String(Date.now())}`;
         const targetPath = `${rootPath}/${longBasename}.md`;
         const sourcePath = `${rootPath}/source.md`;
         try {

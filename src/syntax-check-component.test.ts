@@ -118,11 +118,11 @@ describe('SyntaxCheckComponent', () => {
     const records = new Map<string, unknown>();
     const store = {
       close: vi.fn(),
-      commit: ({ entries, removedKeys }: SyntaxResultStoreCommitParams): Promise<void> => {
+      commit: ({ entries, removedKeys = [] }: SyntaxResultStoreCommitParams): Promise<void> => {
         for (const [key, value] of entries) {
           records.set(key, value);
         }
-        for (const key of removedKeys ?? []) {
+        for (const key of removedKeys) {
           records.delete(key);
         }
         return noopAsync();

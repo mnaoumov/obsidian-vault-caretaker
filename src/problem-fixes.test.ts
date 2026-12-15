@@ -27,6 +27,8 @@ import { LinkEngine } from './link-engine.ts';
 import { ProblemFixes } from './problem-fixes.ts';
 import { findSyntaxIssues } from './syntax-checks.ts';
 
+const CONTROL_CHARACTER = '\u{1}';
+
 interface Fixture {
   readonly app: AppOriginal;
   readonly caches: Map<string, CachedMetadata>;
@@ -279,11 +281,11 @@ describe('Explicit quick fixes', () => {
     expect(await app.vault.read(target)).toBe('Paragraph ^old');
   });
 
-  it.each(['../outside', '../../outside', 'bad:*name', 'bad\u{1}name', '#OnlyFragment', 'bad%ZZ', './nested', 'path/../Missing', '/folder/Missing'])('validates and resolves missing paths for %s', async (link) => {
+  it.each(['../outside', '../../outside', 'bad:*name', `bad${CONTROL_CHARACTER}name`, '#OnlyFragment', 'bad%ZZ', './nested', 'path/../Missing', '/folder/Missing'])('validates and resolves missing paths for %s', async (link) => {
     const { problem, service } = await fixture();
     const fixes = await service.getFixes({ ...problem, row: { ...problem.row, link } });
     expect(fixes.at(-1)?.label).toBe('Remove link, keep text');
-    if (link.includes('outside') || link.startsWith('bad:') || link.includes('\u{1}') || link.startsWith('#')) {
+    if (link.includes('outside') || link.startsWith('bad:') || link.includes(CONTROL_CHARACTER) || link.startsWith('#')) {
       expect(fixes).toHaveLength(1);
     }
   });
