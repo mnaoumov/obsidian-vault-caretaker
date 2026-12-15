@@ -21,7 +21,7 @@ interface Created {
   readonly service: ProblemFixes;
 }
 
-const PLAN: UnambiguousFixPlan = { edits: [{ after: 'b', before: 'a', path: 'Note.md' }], fixes: [{ label: 'Fix', problem: castTo({}) }], moves: [] };
+const PLAN: UnambiguousFixPlan = { edits: [{ after: 'b', before: 'a', path: 'Note.md' }], fixes: [{ label: 'Fix', problem: castTo({}) }], moves: [], normalizations: [] };
 
 function create(runBulkOperation?: (summary: string, operation: () => Promise<void>) => Promise<void>): Created {
   const applyEdits = vi.fn().mockResolvedValue(undefined);

@@ -585,7 +585,7 @@ describe('ProblemFixes batched misplaced-attachment moves', () => {
     ];
     await app.vault.delete(ensureNonNullable(app.vault.getFileByPath('Gone/x.png')));
     const plan = await fixes.planUnambiguousFixes(problems);
-    expect(plan).toEqual({ edits: [], fixes: [], moves: [] });
+    expect(plan).toEqual({ edits: [], fixes: [], moves: [], normalizations: [] });
   });
 
   it('skips a move whose attachment changed after the plan, says so, and refuses to undo over a taken path', async () => {
@@ -611,8 +611,53 @@ describe('ProblemFixes batched misplaced-attachment moves', () => {
   it('names notes and moves in its extent', () => {
     const edit = { after: 'b', before: 'a', path: 'N.md' };
     const move = { newPath: 'a.png', oldPath: 'A/a.png' };
-    expect(describePlanExtent({ edits: [], moves: [] })).toBe('in 0 note(s)');
-    expect(describePlanExtent({ edits: [edit], moves: [] })).toBe('in 1 note(s)');
-    expect(describePlanExtent({ edits: [edit], moves: [move] })).toBe('in 1 note(s) and by moving 1 attachment(s)');
+    expect(describePlanExtent({ edits: [], moves: [], normalizations: [] })).toBe('in 0 note(s)');
+    expect(describePlanExtent({ edits: [edit], moves: [], normalizations: [] })).toBe('in 1 note(s)');
+    expect(describePlanExtent({ edits: [edit], moves: [move], normalizations: [] })).toBe('in 1 note(s) and by moving 1 attachment(s)');
+    expect(describePlanExtent({ edits: [], moves: [], normalizations: ['a.md'] })).toBe('by storing 1 name(s) in Unicode NFC');
+    expect(describePlanExtent({ edits: [edit], moves: [move], normalizations: ['a.md'] })).toBe('in 1 note(s) and by moving 1 attachment(s) and by storing 1 name(s) in Unicode NFC');
+  });
+});
+
+interface UnicodeFixture extends Fixture {
+  readonly normalizeUnicodeName: ReturnType<typeof vi.fn<(file: TAbstractFile) => Promise<UnicodeNormalizationOutcome>>>;
+}
+
+describe('ProblemFixes batched Unicode form fixes', () => {
+  async function setup(): Promise<UnicodeFixture> {
+    const base = await fixture({ 'A/b.md': '', 'Gone.md': '', [NFC_NAME]: '', 'Note.md': '' });
+    const normalizeUnicodeName = vi.fn<(file: TAbstractFile) => Promise<UnicodeNormalizationOutcome>>().mockResolvedValue(UnicodeNormalizationOutcome.Normalized);
+    const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app: base.app, getPathRepairScope: base.getScope, getProblems: (): readonly LinkProblem[] => base.engine.getAllProblems(), normalizeUnicodeName, notify: base.notify, repairs: castTo({}) });
+    for (const path of [NFC_NAME, 'A/b.md', 'A', 'Gone.md']) {
+      base.engine.setPathViolations(path, [{ platform: null, type: PathCompatibilityViolationType.UnicodeNotNormalized }]);
+    }
+    base.engine.setPathViolations('Note.md', [{ collidingNames: ['Note.md', 'note.md'], platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.NameCollision }]);
+    await base.app.vault.delete(ensureNonNullable(base.app.vault.getFileByPath('Gone.md')));
+    return { ...base, fixes, normalizeUnicodeName };
+  }
+
+  it('plans one name per path still in the vault, outermost first, and leaves name collisions out', async () => {
+    const { engine, fixes } = await setup();
+    const plan = await fixes.planUnambiguousFixes(kindProblems(engine, 'path'));
+    expect(plan.normalizations).toEqual(['A', 'A/b.md', NFC_NAME]);
+    expect(plan.fixes.map((fix) => [fix.problem.row.sourcePath, fix.label])).toEqual([
+      ['A', 'Store the name in Unicode NFC'],
+      ['A/b.md', 'Store the name in Unicode NFC'],
+      [NFC_NAME, 'Store the name in Unicode NFC']
+    ]);
+    expect(plan.edits).toEqual([]);
+    expect(plan.moves).toEqual([]);
+  });
+
+  it('stores each name, says Undo leaves them, and counts a collision or a gone item as left alone', async () => {
+    const { app, engine, fixes, normalizeUnicodeName, notify } = await setup();
+    const plan = await fixes.planUnambiguousFixes(kindProblems(engine, 'path'));
+    normalizeUnicodeName.mockResolvedValueOnce(UnicodeNormalizationOutcome.NotNeeded).mockResolvedValueOnce(UnicodeNormalizationOutcome.Collision);
+    await app.vault.delete(ensureNonNullable(app.vault.getFileByPath(NFC_NAME)));
+    await fixes.applyPlan(plan);
+    expect(normalizeUnicodeName.mock.calls.map(([file]) => file.path)).toEqual(['A', 'A/b.md']);
+    const [message, undo] = ensureNonNullable(notify.mock.calls[0]);
+    expect(message).toBe('Applied 3 quick fix(es) by storing 3 name(s) in Unicode NFC. 2 name(s) were left as they are: each changed since the plan, or its folder on disk already holds the NFC spelling. Undo does not revert the 1 name(s) stored in Unicode NFC.');
+    await expect(undo()).resolves.toBeUndefined();
   });
 });

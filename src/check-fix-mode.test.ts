@@ -35,7 +35,8 @@ function plan(count: number): UnambiguousFixPlan {
   return {
     edits: [{ after: 'b', before: 'a', path: 'Note.md' }],
     fixes: Array.from({ length: count }, (_, index) => ({ label: `Fix ${String(index)}`, problem: problem(String(index)) })),
-    moves: []
+    moves: [],
+    normalizations: []
   };
 }
 

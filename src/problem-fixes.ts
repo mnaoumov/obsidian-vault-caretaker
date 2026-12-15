@@ -168,13 +168,18 @@ export interface UnambiguousFixPlan {
   */
   readonly edits: readonly RepairFileEdit[];
   /**
-  The fixes those edits and moves carry: the edits' in note order, then the moves'.
+  The fixes those edits, moves and names carry: the edits' in note order, then the moves', then the names'.
   */
   readonly fixes: readonly PlannedFix[];
   /**
   One move per misplaced attachment, written after the edits.
   */
   readonly moves: readonly PlannedMove[];
+  /**
+  The paths of the items whose name is stored in Unicode NFC, outermost first, after the moves. The vault path does not
+  change, and Undo does not revert it.
+  */
+  readonly normalizations: readonly string[];
 }
 
 type FixIntent = RetargetIntent | SyntaxIntent;
@@ -232,21 +237,26 @@ export class ProblemFixes {
   @param options - How it is written.
   */
   public async applyPlan(plan: UnambiguousFixPlan, options: ProblemFixesApplyPlanOptions = {}): Promise<void> {
-    if (plan.edits.length === 0 && plan.moves.length === 0) {
+    if (plan.edits.length === 0 && plan.moves.length === 0 && plan.normalizations.length === 0) {
       return;
     }
     const moved: PlannedMove[] = [];
+    let normalizedCount = 0;
     const apply = async (): Promise<void> => {
       if (plan.edits.length > 0) {
         await this.params.repairs.applyEdits(plan.edits);
       }
       moved.push(...(await this.applyMoves(plan.moves)));
+      normalizedCount = await this.applyNormalizations(plan.normalizations);
     };
     const extent = describePlanExtent(plan);
     await (this.params.runBulkOperation ? this.params.runBulkOperation(`Fix ${String(plan.fixes.length)} unambiguous problem(s) ${extent}`, apply) : apply());
     const skipped = plan.moves.length - moved.length;
     const skippedText = skipped > 0 ? ` ${String(skipped)} attachment(s) changed since the plan and were left where they are.` : '';
-    this.params.notify(options.message ?? `Applied ${String(plan.fixes.length)} quick fix(es) ${extent}.${skippedText}`, async () => {
+    const skippedNames = plan.normalizations.length - normalizedCount;
+    const skippedNamesText = skippedNames > 0 ? ` ${String(skippedNames)} name(s) were left as they are: each changed since the plan, or its folder on disk already holds the NFC spelling.` : '';
+    const noUndoText = normalizedCount > 0 ? ` Undo does not revert the ${String(normalizedCount)} name(s) stored in Unicode NFC.` : '';
+    this.params.notify(options.message ?? `Applied ${String(plan.fixes.length)} quick fix(es) ${extent}.${skippedText}${skippedNamesText}${noUndoText}`, async () => {
       await this.undoMoves(moved);
       if (plan.edits.length > 0) {
         await this.params.repairs.undo(plan.edits);
@@ -295,8 +305,9 @@ export class ProblemFixes {
   one candidate whose evidence is stronger than a near-miss name, a link to a missing heading or block with exactly one
   close match of its kind in the target note ({@link findUnambiguousFragment}), or a syntax issue that carries its fix.
   A misplaced attachment qualifies when every given problem about it names the same proper folder and nothing holds
-  its path there; its repair is a move. File renames and plugin list changes are never batched, and neither is
-  anything with several candidates; those stay in the Problems view for an explicit choice.
+  its path there; its repair is a move. A name not stored in Unicode NFC qualifies too; its repair stores the same name
+  in NFC on disk, so the vault path does not change. File renames and plugin list changes are never batched, and
+  neither is anything with several candidates; those stay in the Problems view for an explicit choice.
 
   @param problems - The problems to consider, such as those the Problems view shows.
   @returns One edit per note, and the fixes they carry.
@@ -306,9 +317,14 @@ export class ProblemFixes {
     const intents: FixIntent[] = [];
     const fileProblems: LinkProblem[] = [];
     const attachmentProblems: LinkProblem[] = [];
+    const unicodeProblems: LinkProblem[] = [];
     for (const problem of problems) {
       if (problem.misplacedAttachment) {
         attachmentProblems.push(problem);
+        continue;
+      }
+      if (problem.pathViolation?.type === PathCompatibilityViolationType.UnicodeNotNormalized) {
+        unicodeProblems.push(problem);
         continue;
       }
       if (problem.syntax) {
@@ -337,7 +353,13 @@ export class ProblemFixes {
     intents.push(...(await this.planMissingFileFixes(fileProblems)));
     const contentPlan = await this.buildPlan(intents);
     const movePlan = await this.planAttachmentMoves(attachmentProblems);
-    return { edits: contentPlan.edits, fixes: [...contentPlan.fixes, ...movePlan.fixes], moves: movePlan.moves };
+    const normalizationPlan = this.planNormalizations(unicodeProblems);
+    return {
+      edits: contentPlan.edits,
+      fixes: [...contentPlan.fixes, ...movePlan.fixes, ...normalizationPlan.fixes],
+      moves: movePlan.moves,
+      normalizations: normalizationPlan.normalizations
+    };
   }
 
   /**
@@ -362,6 +384,22 @@ export class ProblemFixes {
       moved.push(move);
     }
     return moved;
+  }
+
+  /**
+  Stores each planned name in Unicode NFC, outermost first, skipping an item gone since the plan.
+
+  @returns How many names were stored; a collision on disk leaves its name as it is.
+  */
+  private async applyNormalizations(paths: readonly string[]): Promise<number> {
+    let count = 0;
+    for (const path of paths) {
+      const file = this.params.app.vault.getAbstractFileByPath(path);
+      if (file && await this.params.normalizeUnicodeName(file) !== UnicodeNormalizationOutcome.Collision) {
+        count++;
+      }
+    }
+    return count;
   }
 
   private async buildPlan(intents: readonly FixIntent[]): Promise<UnambiguousFixPlan> {
@@ -401,7 +439,7 @@ export class ProblemFixes {
         }
       }
     }
-    return { edits, fixes, moves: [] };
+    return { edits, fixes, moves: [], normalizations: [] };
   }
 
   private async commit(edits: readonly RepairFileEdit[]): Promise<void> {
@@ -727,6 +765,28 @@ export class ProblemFixes {
   }
 
   /**
+  The items whose stored name is to be stored in Unicode NFC: one per path whose item is still in the vault, outermost
+  first, so a folder is stored before what it holds.
+  */
+  private planNormalizations(problems: readonly LinkProblem[]): Pick<UnambiguousFixPlan, 'fixes' | 'normalizations'> {
+    const problemsByPath = new Map<string, LinkProblem[]>();
+    for (const problem of problems) {
+      const path = problem.row.sourcePath;
+      if (!this.params.app.vault.getAbstractFileByPath(path)) {
+        continue;
+      }
+      const group = problemsByPath.get(path) ?? [];
+      group.push(problem);
+      problemsByPath.set(path, group);
+    }
+    const normalizations = [...problemsByPath.keys()].sort((left, right) => left.localeCompare(right));
+    return {
+      fixes: normalizations.flatMap((path) => ensureNonNullable(problemsByPath.get(path)).map((problem) => ({ label: 'Store the name in Unicode NFC', problem }))),
+      normalizations
+    };
+  }
+
+  /**
   Replaces one written address, only if the note still holds it where the check found it.
   */
   private async replaceUrl(row: LinkRow, url: string, replacement: string): Promise<void> {
@@ -849,15 +909,19 @@ export class ProblemFixes {
 }
 
 /**
-Where a plan writes, for its notices: `in 2 note(s)`, `by moving 3 attachment(s)`, or both joined by `and`.
+Where a plan writes, for its notices: `in 2 note(s)`, `by moving 3 attachment(s)`, `by storing 4 name(s) in Unicode
+NFC`, or several of them joined by `and`.
 */
-export function describePlanExtent(plan: Pick<UnambiguousFixPlan, 'edits' | 'moves'>): string {
+export function describePlanExtent(plan: Pick<UnambiguousFixPlan, 'edits' | 'moves' | 'normalizations'>): string {
   const parts: string[] = [];
-  if (plan.edits.length > 0 || plan.moves.length === 0) {
+  if (plan.edits.length > 0 || (plan.moves.length === 0 && plan.normalizations.length === 0)) {
     parts.push(`in ${String(plan.edits.length)} note(s)`);
   }
   if (plan.moves.length > 0) {
     parts.push(`by moving ${String(plan.moves.length)} attachment(s)`);
+  }
+  if (plan.normalizations.length > 0) {
+    parts.push(`by storing ${String(plan.normalizations.length)} name(s) in Unicode NFC`);
   }
   return parts.join(' and ');
 }
