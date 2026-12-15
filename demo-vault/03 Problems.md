@@ -27,7 +27,7 @@ Each note is one collapsible group headed by its problem count. A note with more
 
 ## Fix all unambiguous
 
-**Fix all unambiguous** applies, in one step, the one quick fix of every problem the filters show that has exactly one: a link to a missing note with a single candidate stronger than a similar name (a rename, an alias, a title, a case change, a renamed folder, the same name elsewhere), a link to a missing heading or block whose note has exactly one close match, and a quote left open in a property value. It acts on every shown problem, including collapsed groups and pages not yet shown. A preview lists each fix first, and one **Undo** reverts every note it changed. Problems with several candidates, renames and attachment moves are left for you to choose.
+**Fix all unambiguous** applies, in one step, the one quick fix of every problem the filters show that has exactly one: a link to a missing note with a single candidate stronger than a similar name (a rename, an alias, a title, a case change, a renamed folder, the same name elsewhere), a link to a missing heading or block whose note has exactly one close match, a quote left open in a property value, and an attachment outside its note's attachment folder that has exactly one folder to go to and nothing in its way there. It acts on every shown problem, including collapsed groups and pages not yet shown. A preview lists each fix first, and one **Undo** reverts every note it changed and every attachment it moved. Problems with several candidates, an attachment that two notes want in different folders, and renames are left for you to choose.
 
 The checks whose problems it can fix also have a **Fix** setting, described in [09 Severity and fix modes](<./09 Severity and fix modes.md>).
 

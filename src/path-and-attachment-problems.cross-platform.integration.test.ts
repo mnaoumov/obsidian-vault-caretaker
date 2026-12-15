@@ -5,7 +5,18 @@ import {
   it
 } from 'vitest';
 
+import type { LinkProblem } from './link-model.ts';
 import type { Plugin } from './plugin.ts';
+
+interface Notice {
+  readonly message: string;
+  readonly undo: () => Promise<void>;
+}
+
+interface NotifyHolder {
+  // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- The test swaps the notice for one it can read.
+  notify: (message: string, undo: () => Promise<void>) => void;
+}
 
 describe('Path and misplaced-attachment problems', () => {
   it('reports a path too long for Windows under a long vault root, and renames it to a name that fits', async () => {
@@ -99,5 +110,61 @@ describe('Path and misplaced-attachment problems', () => {
     expect(result.label).toBe('Move probe-image.png to misplaced-probe-home');
     expect(result.moved).toBe('misplaced-probe-home/probe-image.png');
     expect(result.text).toContain('probe-image.png');
+  });
+
+  it('moves every misplaced attachment of a note in one batch, and undoes the batch', async () => {
+    const result = await evalInObsidian({
+      async callback({ app, lib: { useVaultConfig, waitUntil } }) {
+        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
+        const vaultConfig = await useVaultConfig({ values: { attachmentFolderPath: 'misplaced-batch-home' } });
+        const root = 'misplaced-batch';
+        await app.vault.createFolder(root);
+        const first = await app.vault.createBinary(`${root}/first.png`, new ArrayBuffer(8));
+        const second = await app.vault.createBinary(`${root}/second.png`, new ArrayBuffer(8));
+        const note = await app.vault.create('misplaced-batch-note.md', `![[${first.path}]] ![[${second.path}]]\n`);
+        function misplaced(): LinkProblem[] {
+          return (plugin.linkEngine?.getProblems(note.path) ?? []).filter((problem) => problem.row.kind === 'misplaced-attachment');
+        }
+        try {
+          await waitUntil({ predicate: () => misplaced().length === 2, timeoutInMilliseconds: 8000 });
+          const fixes = plugin.problemFixes;
+          if (!fixes) {
+            throw new Error('Missing problem fixes');
+          }
+          const plan = await fixes.planUnambiguousFixes(misplaced());
+          // The notice's Undo is the batch's; the callback runs inside Obsidian, where no mock library can be imported.
+          const params = Reflect.get(fixes, 'params') as NotifyHolder;
+          const originalNotify = params.notify;
+          const notices: Notice[] = [];
+          params.notify = (message, undo): void => {
+            notices.push({ message, undo });
+          };
+          try {
+            await fixes.applyPlan(plan);
+          } finally {
+            params.notify = originalNotify;
+          }
+          await waitUntil({ predicate: () => misplaced().length === 0, timeoutInMilliseconds: 8000 });
+          const moved = [first.path, second.path];
+          const text = await app.vault.read(note);
+          await notices[0]?.undo();
+          return { message: notices[0]?.message, moved, moves: plan.moves.length, restored: [first.path, second.path], text };
+        } finally {
+          await vaultConfig.restore();
+          await app.fileManager.trashFile(note);
+          for (const path of [root, 'misplaced-batch-home']) {
+            const folder = app.vault.getFolderByPath(path);
+            if (folder) {
+              await app.fileManager.trashFile(folder);
+            }
+          }
+        }
+      }
+    });
+    expect(result.moves).toBe(2);
+    expect(result.message).toBe('Applied 2 quick fix(es) by moving 2 attachment(s).');
+    expect(result.moved).toEqual(['misplaced-batch-home/first.png', 'misplaced-batch-home/second.png']);
+    expect(result.text).toContain('second.png');
+    expect(result.restored).toEqual(['misplaced-batch/first.png', 'misplaced-batch/second.png']);
   });
 });

@@ -360,7 +360,7 @@ describe('Fix all unambiguous', () => {
     const hidden: LinkProblem = { ...problem, row: { ...problem.row, id: '2', sourcePath: 'Elsewhere/Other.md' } };
     problems.push(hidden);
     const fixes = ensureNonNullable(plugin.problemFixes);
-    const plan: UnambiguousFixPlan = { edits: [{ after: '[[Found|Caption]]', before: '[[Missing|Caption]]', path: problem.row.sourcePath }], fixes: [{ label: 'Use Found.md', problem }] };
+    const plan: UnambiguousFixPlan = { edits: [{ after: '[[Found|Caption]]', before: '[[Missing|Caption]]', path: problem.row.sourcePath }], fixes: [{ label: 'Use Found.md', problem }], moves: [] };
     const planFixes = vi.spyOn(fixes, 'planUnambiguousFixes').mockResolvedValue(plan);
     const apply = vi.spyOn(fixes, 'applyPlan').mockResolvedValue();
     const folder = ensureNonNullable(view.contentEl.querySelector('input'));
@@ -389,13 +389,13 @@ describe('Fix all unambiguous', () => {
     const fixes = ensureNonNullable(plugin.problemFixes);
     const message = vi.spyOn(plugin, 'showMessage');
     const error = vi.spyOn(plugin, 'showProblemError');
-    const planFixes = vi.spyOn(fixes, 'planUnambiguousFixes').mockResolvedValue({ edits: [], fixes: [] });
+    const planFixes = vi.spyOn(fixes, 'planUnambiguousFixes').mockResolvedValue({ edits: [], fixes: [], moves: [] });
     checkConfirmed.mockClear();
     clickFixAll(view);
     await settle();
     expect(message).toHaveBeenCalledWith('No shown problem has exactly one quick fix: choose each fix by hand.');
     expect(checkConfirmed).not.toHaveBeenCalled();
-    planFixes.mockResolvedValue({ edits: [], fixes: Array.from({ length: FIX_PREVIEW_LIMIT + 2 }, (_value, index) => ({ label: `Fix ${String(index)}`, problem })) });
+    planFixes.mockResolvedValue({ edits: [], fixes: Array.from({ length: FIX_PREVIEW_LIMIT + 2 }, (_value, index) => ({ label: `Fix ${String(index)}`, problem })), moves: [{ newPath: 'a.png', oldPath: 'A/a.png' }] });
     checkConfirmed.mockResolvedValueOnce(false);
     clickFixAll(view);
     await settle();
@@ -403,6 +403,8 @@ describe('Fix all unambiguous', () => {
     preview.append(ensureNonNullable(checkConfirmed.mock.calls[0])[0].message);
     expect(preview.querySelectorAll('li')).toHaveLength(FIX_PREVIEW_LIMIT);
     expect(preview.textContent).toContain('And 2 more.');
+    expect(preview.textContent).toContain('by moving 1 attachment(s).');
+    expect(preview.textContent).toContain('One Undo reverts every note and move.');
     planFixes.mockRejectedValue(new Error('Cannot plan'));
     clickFixAll(view);
     await settle();

@@ -302,7 +302,7 @@ describe('Fix all unambiguous', () => {
     await service.applyPlan(plan);
     expect(await app.vault.read(source)).toBe('---\ntitle: "open"\ntags: [a]\n---\n\n[[Renamed|Label]]\n');
     expect(notify).toHaveBeenCalledOnce();
-    expect(ensureNonNullable(notify.mock.calls[0])[0]).toBe('Applied 2 quick fix(es) in 1 note(s)');
+    expect(ensureNonNullable(notify.mock.calls[0])[0]).toBe('Applied 2 quick fix(es) in 1 note(s).');
     await ensureNonNullable(notify.mock.calls[0])[1]();
     expect(await app.vault.read(source)).toBe(content);
   });
@@ -328,7 +328,7 @@ describe('Fix all unambiguous', () => {
     caches.set(alternative.path, { frontmatter: { title: 'Missing' } });
     await app.vault.create('Project.md', '');
     const plan = await service.planUnambiguousFixes(engine.getAllProblems());
-    expect(plan).toEqual({ edits: [], fixes: [] });
+    expect(plan).toEqual({ edits: [], fixes: [], moves: [] });
     await service.applyPlan(plan);
     expect(notify).not.toHaveBeenCalled();
     expect(await app.vault.read(source)).toBe('[[Missing|A]] [[Planned]] [[Projet]]');
