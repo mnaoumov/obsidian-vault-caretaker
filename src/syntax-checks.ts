@@ -4,6 +4,7 @@ import type {
 } from 'obsidian';
 import type {
   Document,
+  Node,
   YAMLError
 } from 'yaml';
 
@@ -19,7 +20,8 @@ import {
 } from 'yaml';
 
 import {
-  NOTE_SEVERITY_PROPERTY,
+  isNoteSeverityError,
+  NOTE_SETTINGS_PROPERTY,
   parseNoteSeverityProperty
 } from './problem-severity.ts';
 
@@ -425,8 +427,8 @@ function findFrontmatterIssues(content: string, lines: readonly Line[], locate: 
 }
 
 /**
-Reports a {@link NOTE_SEVERITY_PROPERTY} value that does not parse, at the value, so a note that meant to quiet a
-check is told why it did not.
+Reports a {@link NOTE_SETTINGS_PROPERTY} value that does not parse, at the key or level at fault, so a note that meant
+to quiet a check is told why it did not.
 */
 function findInvalidSeverityProperty(document: Document, base: number, locate: (offset: number) => Loc): SyntaxIssue[] {
   const contents = document.contents;
@@ -434,23 +436,46 @@ function findInvalidSeverityProperty(document: Document, base: number, locate: (
     return [];
   }
   // An empty value has no node of its own, and sets nothing.
-  const value = contents.items.find((item) => isScalar(item.key) && item.key.value === NOTE_SEVERITY_PROPERTY)?.value;
+  const value = contents.items.find((item) => isScalar(item.key) && item.key.value === NOTE_SETTINGS_PROPERTY)?.value;
   if (!isNode(value)) {
     return [];
   }
   const data = document.toJS() as Record<string, unknown>;
-  const reason = parseNoteSeverityProperty(data[NOTE_SEVERITY_PROPERTY]);
-  if (typeof reason !== 'string') {
+  const error = parseNoteSeverityProperty(data[NOTE_SETTINGS_PROPERTY]);
+  if (!isNoteSeverityError(error)) {
     return [];
   }
+  const node = findNodeAtPath(value, error.path, error.isKey);
   // A parsed node always carries its source range.
-  const [start, end] = ensureNonNullable(value.range);
+  const [start, end] = ensureNonNullable(node.range);
   return [{
     code: 'invalid-severity-property',
     fix: null,
-    message: `${NOTE_SEVERITY_PROPERTY} sets no level, so the settings apply to this note: ${reason}`,
+    message: `${NOTE_SETTINGS_PROPERTY} sets no level, so the settings apply to this note: ${error.message}`,
     position: { end: locate(base + end), start: locate(base + start) }
   }];
+}
+
+/**
+Finds the node a key path names under a mapping node, the key itself when `isKey` is set, and the deepest node it
+reaches when the path leaves the mappings.
+*/
+function findNodeAtPath(root: Node, path: readonly string[], isKey: boolean): Node {
+  let node = root;
+  for (const [index, key] of path.entries()) {
+    const pair = isMap(node) ? node.items.find((item) => isScalar(item.key) && String(item.key.value) === key) : undefined;
+    const keyNode = pair?.key;
+    if (!isNode(keyNode)) {
+      return node;
+    }
+    if (index === path.length - 1 && isKey) {
+      return keyNode;
+    }
+    // An empty value parses to a node with no width, which would mark nothing, so the key stands for it.
+    const value = pair?.value;
+    node = isNode(value) && value.range?.[0] !== value.range?.[1] ? value : keyNode;
+  }
+  return node;
 }
 
 /**

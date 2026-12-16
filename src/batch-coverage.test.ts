@@ -24,7 +24,7 @@ import { isFixableCheck } from './check-fix-mode.ts';
 import { ProblemFixes } from './problem-fixes.ts';
 import {
   getProblemCheck,
-  NOTE_SEVERITY_PROPERTY,
+  NOTE_SETTINGS_PROPERTY,
   PROBLEM_CHECKS
 } from './problem-severity.ts';
 import { findSyntaxIssues } from './syntax-checks.ts';
@@ -47,7 +47,7 @@ const SYNTAX_SAMPLES: Readonly<Record<SyntaxIssueCode, string>> = {
   'duplicate-reference-definition': '[x][r]\n\n[r]: first.md\n[R]:  second.md\n',
   'frontmatter-parse-error': '---\nhandle: @someone # who\n---\n',
   'frontmatter-parse-warning': '---\ntitle: !2021-02-05 Card list # note\ntags: [a]\n---\nBody\n',
-  'invalid-severity-property': `---\n${NOTE_SEVERITY_PROPERTY}: loud\n---\n`,
+  'invalid-severity-property': `---\n${NOTE_SETTINGS_PROPERTY}: loud\n---\n`,
   'unclosed-code-fence': '```\ncode\n',
   'unclosed-code-span': 'a `b\n',
   'unclosed-comment': '%%\nx\n',
