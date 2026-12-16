@@ -4,7 +4,7 @@ import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 
 import type { LinkEngine } from './link-engine.ts';
 
-import { NOTE_SEVERITY_PROPERTY } from './problem-severity.ts';
+import { NOTE_SETTINGS_PROPERTY } from './problem-severity.ts';
 
 /**
 Lifecycle dependencies for per-note severity levels.
@@ -15,7 +15,7 @@ export interface NoteSeverityComponentConstructorParams {
 }
 
 /**
-Re-publishes a note's problems when its {@link NOTE_SEVERITY_PROPERTY} property changes, so the levels it sets apply at
+Re-publishes a note's problems when its {@link NOTE_SETTINGS_PROPERTY} property changes, so the levels it sets apply at
 once. Only that note is published again, and nothing is judged again, because a level is read when problems are listed.
 */
 export class NoteSeverityComponent extends ComponentEx {
@@ -34,7 +34,7 @@ export class NoteSeverityComponent extends ComponentEx {
 
   public override onload(): void {
     this.registerEvent(this.app.metadataCache.on('changed', (file, _data, cache) => {
-      const value: unknown = cache.frontmatter?.[NOTE_SEVERITY_PROPERTY];
+      const value: unknown = cache.frontmatter?.[NOTE_SETTINGS_PROPERTY];
       const json = value === undefined ? undefined : JSON.stringify(value);
       if (json === this.values.get(file.path)) {
         return;

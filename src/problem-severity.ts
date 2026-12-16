@@ -197,10 +197,26 @@ export interface SeverityOverride {
 }
 
 /**
-The frontmatter property that sets levels for the problems in its own note, as an `eslint-disable` comment does for its
-file. It wins over the settings.
+The frontmatter property that holds a note's own settings: the plugin name in camelCase, with members named as the
+`PluginSettings` fields they override.
 */
-export const NOTE_SEVERITY_PROPERTY = 'vault-caretaker-severity';
+export const NOTE_SETTINGS_PROPERTY = 'vaultCaretaker';
+
+/**
+The member of {@link NOTE_SETTINGS_PROPERTY} that sets levels for the problems in its own note, as an `eslint-disable`
+comment does for its file. It wins over the settings, and is named after the `checkSeverities` setting.
+*/
+export const NOTE_SEVERITY_KEY = 'checkSeverities';
+
+/**
+Why a {@link NOTE_SETTINGS_PROPERTY} value sets no level: the message, and the keys from the property's value down to
+the node at fault, which is that key itself when {@link NoteSeverityError.isKey} is set and its value otherwise.
+*/
+export interface NoteSeverityError {
+  readonly isKey: boolean;
+  readonly message: string;
+  readonly path: readonly string[];
+}
 
 /**
 Reads the levels a note sets for its own problems, or `null` when it sets none.
@@ -263,7 +279,7 @@ export function getProblemCheck(problem: LinkProblem): null | ProblemCheck {
 }
 
 /**
-The level a problem is reported at: {@link ProblemSeverity.Off} in the problems report note, else the level its own note sets through {@link NOTE_SEVERITY_PROPERTY}, else the last
+The level a problem is reported at: {@link ProblemSeverity.Off} in the problems report note, else the level its own note sets through {@link NOTE_SETTINGS_PROPERTY}, else the last
 override line covering its path, else the check's level.
 */
 export function getProblemSeverity(problem: LinkProblem, settings: ProblemSeveritySettings, readNoteLevels?: NoteSeverityReader): ProblemSeverity {
@@ -310,6 +326,13 @@ export function isCheckEnabled(check: ProblemCheck, settings: ProblemSeveritySet
 }
 
 /**
+Whether {@link parseNoteSeverityProperty} answered why the value does not parse rather than with levels.
+*/
+export function isNoteSeverityError(parsed: NoteSeverityError | SeverityLevels): parsed is NoteSeverityError {
+  return !(parsed instanceof Map);
+}
+
+/**
 Whether a saved value is one of the levels.
 */
 export function isProblemSeverity(value: unknown): value is ProblemSeverity {
@@ -317,47 +340,66 @@ export function isProblemSeverity(value: unknown): value is ProblemSeverity {
 }
 
 /**
-Parses the value of the {@link NOTE_SEVERITY_PROPERTY} property of a note. It takes four forms:
+Parses the value of the {@link NOTE_SETTINGS_PROPERTY} property of a note: a mapping whose {@link NOTE_SEVERITY_KEY}
+member maps a check id, `external-url` or `"*"` to a level in any letter case.
 
-1. A level alone, such as `off`, for every check in the note.
-2. Entries in one text, `broken-link=off, html=info`, like the part of an override line after its colon.
-3. A list of such texts, one entry per item, which the Properties panel edits as a list.
-4. A mapping, `{ broken-link: off, html: info }`.
+```yaml
+vaultCaretaker:
+  checkSeverities:
+    broken-link: off
+    "*": info
+```
 
-An empty value sets nothing. Returns the levels, or the reason the value does not parse.
+`false` reads as off, for a YAML 1.1 parser that reads a bare `off` as a boolean. An empty value sets nothing. Returns
+the levels, or why the value does not parse.
 */
-export function parseNoteSeverityProperty(value: unknown): SeverityLevels | string {
+export function parseNoteSeverityProperty(value: unknown): NoteSeverityError | SeverityLevels {
   const levels = new Map<SeverityOverrideTarget, ProblemSeverity>();
   if (value === null || value === undefined) {
     return levels;
   }
-  if (typeof value === 'string') {
-    return parseNoteSeverityText(value, levels) ?? levels;
+  if (!isPlainMapping(value)) {
+    return {
+      isKey: false,
+      message: `Set ${NOTE_SETTINGS_PROPERTY} to a mapping with ${NOTE_SEVERITY_KEY} under it, such as ${NOTE_SEVERITY_KEY}: { broken-link: off }.`,
+      path: []
+    };
   }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (typeof item !== 'string') {
-        return `Write each item of ${NOTE_SEVERITY_PROPERTY} as <check>=<level>, such as broken-link=off.`;
-      }
-      const error = parseNoteSeverityText(item, levels);
-      if (error) {
-        return error;
-      }
-    }
+  const unknownKey = Object.keys(value).find((key) => key !== NOTE_SEVERITY_KEY);
+  if (unknownKey !== undefined) {
+    return { isKey: true, message: `"${unknownKey}" in ${NOTE_SETTINGS_PROPERTY} is not a note setting. Use ${NOTE_SEVERITY_KEY}.`, path: [unknownKey] };
+  }
+  const severities = value[NOTE_SEVERITY_KEY];
+  if (severities === null || severities === undefined) {
     return levels;
   }
-  if (typeof value === 'object') {
-    for (const [rawTarget, rawLevel] of Object.entries(value)) {
-      const error = typeof rawLevel === 'string'
-        ? setOverrideLevel(levels, rawTarget.trim(), rawLevel, `${rawTarget}: ${rawLevel}`)
-        : `Give "${rawTarget}" in ${NOTE_SEVERITY_PROPERTY} a level: error, warning, info, suggestion or off.`;
-      if (error) {
-        return error;
-      }
-    }
-    return levels;
+  const severitiesName = `${NOTE_SETTINGS_PROPERTY}.${NOTE_SEVERITY_KEY}`;
+  if (!isPlainMapping(severities)) {
+    return {
+      isKey: false,
+      message: `Set ${severitiesName} to a mapping from a check id to a level, such as broken-link: off.`,
+      path: [NOTE_SEVERITY_KEY]
+    };
   }
-  return `Set ${NOTE_SEVERITY_PROPERTY} to a level, such as off, or to <check>=<level> entries, such as broken-link=off.`;
+  for (const [target, rawLevel] of Object.entries(severities)) {
+    if (!isSeverityOverrideTarget(target)) {
+      return {
+        isKey: true,
+        message: `"${target}" in ${severitiesName} is not a check id. Use a check id from the severity settings, external-url or "*".`,
+        path: [NOTE_SEVERITY_KEY, target]
+      };
+    }
+    const level = rawLevel === false ? ProblemSeverity.Off : findLevel(rawLevel);
+    if (!level) {
+      return {
+        isKey: false,
+        message: `"${String(rawLevel)}" for ${target} in ${severitiesName} is not a level. Use error, warning, info, suggestion or off.`,
+        path: [NOTE_SEVERITY_KEY, target]
+      };
+    }
+    levels.set(target, level);
+  }
+  return levels;
 }
 
 /**
@@ -399,7 +441,7 @@ export function parseSeverityOverrides(lines: readonly string[]): readonly Sever
 }
 
 /**
-The levels the {@link NOTE_SEVERITY_PROPERTY} property of a note's frontmatter sets, or `null` when it sets none or does
+The levels the {@link NOTE_SETTINGS_PROPERTY} property of a note's frontmatter sets, or `null` when it sets none or does
 not parse. Parsed once per frontmatter object, which the metadata cache replaces whenever the note changes.
 */
 export function readNoteSeverityLevels(frontmatter: unknown): null | SeverityLevels {
@@ -408,11 +450,15 @@ export function readNoteSeverityLevels(frontmatter: unknown): null | SeverityLev
   }
   let levels = noteLevelsCache.get(frontmatter);
   if (levels === undefined) {
-    const parsed = parseNoteSeverityProperty((frontmatter as Record<string, unknown>)[NOTE_SEVERITY_PROPERTY]);
-    levels = typeof parsed === 'string' || parsed.size === 0 ? null : parsed;
+    const parsed = parseNoteSeverityProperty((frontmatter as Record<string, unknown>)[NOTE_SETTINGS_PROPERTY]);
+    levels = isNoteSeverityError(parsed) || parsed.size === 0 ? null : parsed;
     noteLevelsCache.set(frontmatter, levels);
   }
   return levels;
+}
+
+function findLevel(value: unknown): null | ProblemSeverity {
+  return typeof value === 'string' ? PROBLEM_SEVERITIES.find((severity) => severity.toLowerCase() === value.trim().toLowerCase()) ?? null : null;
 }
 
 function getLevel(levels: SeverityLevels, target: SeverityOverrideTarget): null | ProblemSeverity {
@@ -456,18 +502,12 @@ function getPathCheck(type: PathCompatibilityViolationType): ProblemCheck {
   }
 }
 
-function isSeverityOverrideTarget(value: string): value is SeverityOverrideTarget {
-  return value === ALL_CHECKS_OVERRIDE_TARGET || value === EXTERNAL_URL_OVERRIDE_TARGET || PROBLEM_CHECKS.some((check) => check === value);
+function isPlainMapping(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function parseNoteSeverityText(text: string, levels: Map<SeverityOverrideTarget, ProblemSeverity>): null | string {
-  if (text.trim() === '') {
-    return null;
-  }
-  if (!text.includes('=')) {
-    return setOverrideLevel(levels, ALL_CHECKS_OVERRIDE_TARGET, text, text);
-  }
-  return parseOverrideEntries(text, text, levels);
+function isSeverityOverrideTarget(value: string): value is SeverityOverrideTarget {
+  return value === ALL_CHECKS_OVERRIDE_TARGET || value === EXTERNAL_URL_OVERRIDE_TARGET || PROBLEM_CHECKS.some((check) => check === value);
 }
 
 function parseOverrideEntries(text: string, context: string, levels: Map<SeverityOverrideTarget, ProblemSeverity>): null | string {
@@ -492,7 +532,7 @@ function setOverrideLevel(levels: Map<SeverityOverrideTarget, ProblemSeverity>, 
   if (!isSeverityOverrideTarget(rawTarget)) {
     return `"${rawTarget}" in "${context}" is not a check id. Use a check id from the severity settings, external-url or *.`;
   }
-  const level = PROBLEM_SEVERITIES.find((severity) => severity.toLowerCase() === rawLevel.trim().toLowerCase());
+  const level = findLevel(rawLevel);
   if (!level) {
     return `"${rawLevel.trim()}" in "${context}" is not a level. Use error, warning, info, suggestion or off.`;
   }

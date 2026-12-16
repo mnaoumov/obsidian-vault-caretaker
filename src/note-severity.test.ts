@@ -23,7 +23,8 @@ import { NoteSeverityComponent } from './note-severity-component.ts';
 import {
   DEFAULT_SEVERITY_SETTINGS,
   getProblemSeverity,
-  NOTE_SEVERITY_PROPERTY,
+  isNoteSeverityError,
+  NOTE_SETTINGS_PROPERTY,
   parseNoteSeverityProperty,
   ProblemSeverity,
   readNoteSeverityLevels
@@ -37,9 +38,13 @@ interface ProblemParams {
   readonly sourcePath?: string;
 }
 
+function frontmatterText(body: string): string {
+  return `---\n${NOTE_SETTINGS_PROPERTY}:\n${body}---\n`;
+}
+
 function levels(value: unknown): Record<string, string> | string {
   const parsed = parseNoteSeverityProperty(value);
-  return typeof parsed === 'string' ? parsed : Object.fromEntries(parsed);
+  return isNoteSeverityError(parsed) ? parsed.message : Object.fromEntries(parsed);
 }
 
 function onlyHtml(): SeverityLevels {
@@ -50,39 +55,53 @@ function problem({ extra = {}, sourcePath = 'Note.md' }: ProblemParams = {}): Li
   return { cause: null, message: 'Problem', row: { id: '1', key: null, kind: 'link', link: 'Missing', position: POSITION, sourcePath, target: null, targetPath: null }, status: 'standing', ...extra };
 }
 
+function severities(checkSeverities: unknown): Record<string, unknown> {
+  return { checkSeverities };
+}
+
 describe('Note severity property', () => {
-  it('reads a level alone, entries in one text, a list of entries and a mapping', () => {
-    expect(levels('off')).toEqual({ '*': ProblemSeverity.Off });
-    expect(levels('broken-link=OFF, html=info')).toEqual({ 'broken-link': ProblemSeverity.Off, 'html': ProblemSeverity.Info });
-    expect(levels(['broken-link=off', '*=suggestion', ''])).toEqual({ '*': ProblemSeverity.Suggestion, 'broken-link': ProblemSeverity.Off });
-    expect(levels({ 'external-url': 'Warning', 'html': 'off' })).toEqual({ 'external-url': ProblemSeverity.Warning, 'html': ProblemSeverity.Off });
+  it('reads a mapping from a check id to a level in any letter case, and false as off', () => {
+    expect(levels(severities({ '*': 'suggestion', 'broken-link': 'OFF', 'external-url': 'Warning', 'html': false }))).toEqual({
+      '*': ProblemSeverity.Suggestion,
+      'broken-link': ProblemSeverity.Off,
+      'external-url': ProblemSeverity.Warning,
+      'html': ProblemSeverity.Off
+    });
   });
 
   it('sets nothing for an empty value', () => {
     expect(levels(null)).toEqual({});
     expect(levels(undefined)).toEqual({});
-    expect(levels('  ')).toEqual({});
-    expect(levels([])).toEqual({});
+    expect(levels({})).toEqual({});
+    expect(levels(severities(null))).toEqual({});
+    expect(levels(severities({}))).toEqual({});
   });
 
-  it('explains every value it cannot read', () => {
-    expect(levels('loud')).toBe('"loud" in "loud" is not a level. Use error, warning, info, suggestion or off.');
-    expect(levels('broken=off')).toContain('"broken" in "broken=off" is not a check id');
-    expect(levels('a=b=c')).toBe('Write each entry of "a=b=c" as <check>=<level>, such as broken-link=off.');
-    expect(levels([1])).toBe(`Write each item of ${NOTE_SEVERITY_PROPERTY} as <check>=<level>, such as broken-link=off.`);
-    expect(levels(['html=loud'])).toContain('"loud" in "html=loud" is not a level');
-    expect(levels({ html: 1 })).toBe(`Give "html" in ${NOTE_SEVERITY_PROPERTY} a level: error, warning, info, suggestion or off.`);
-    expect(levels({ html: 'loud' })).toContain('"loud" in "html: loud" is not a level');
-    expect(levels(3)).toBe(`Set ${NOTE_SEVERITY_PROPERTY} to a level, such as off, or to <check>=<level> entries, such as broken-link=off.`);
+  it('explains every value it cannot read, naming the key or level at fault', () => {
+    const outer = `Set ${NOTE_SETTINGS_PROPERTY} to a mapping with checkSeverities under it, such as checkSeverities: { broken-link: off }.`;
+    expect(levels('off')).toBe(outer);
+    expect(levels(['broken-link=off'])).toBe(outer);
+    expect(levels({ unclosedCodeSpan: 'off' })).toBe(`"unclosedCodeSpan" in ${NOTE_SETTINGS_PROPERTY} is not a note setting. Use checkSeverities.`);
+    expect(levels(severities('off'))).toBe(`Set ${NOTE_SETTINGS_PROPERTY}.checkSeverities to a mapping from a check id to a level, such as broken-link: off.`);
+    expect(levels(severities(['html']))).toContain('to a mapping from a check id to a level');
+    expect(levels(severities({ broken: 'off' }))).toBe(
+      `"broken" in ${NOTE_SETTINGS_PROPERTY}.checkSeverities is not a check id. Use a check id from the severity settings, external-url or "*".`
+    );
+    expect(levels(severities({ html: 'loud' }))).toBe(
+      `"loud" for html in ${NOTE_SETTINGS_PROPERTY}.checkSeverities is not a level. Use error, warning, info, suggestion or off.`
+    );
+    expect(levels(severities({ html: true }))).toContain('"true" for html');
+    expect(levels(severities({ html: 1 }))).toContain('"1" for html');
   });
 
   it('reads the levels from frontmatter once per frontmatter object, and none from a value it cannot read', () => {
-    const frontmatter = { [NOTE_SEVERITY_PROPERTY]: 'broken-link=off' };
+    const frontmatter = { [NOTE_SETTINGS_PROPERTY]: severities({ 'broken-link': 'off' }) };
     const first = readNoteSeverityLevels(frontmatter);
     expect(first && Object.fromEntries(first)).toEqual({ 'broken-link': ProblemSeverity.Off });
     expect(readNoteSeverityLevels(frontmatter)).toBe(first);
-    expect(readNoteSeverityLevels({ [NOTE_SEVERITY_PROPERTY]: 'loud' })).toBeNull();
-    expect(readNoteSeverityLevels({ [NOTE_SEVERITY_PROPERTY]: [] })).toBeNull();
+    expect(readNoteSeverityLevels({ [NOTE_SETTINGS_PROPERTY]: 'loud' })).toBeNull();
+    expect(readNoteSeverityLevels({ [NOTE_SETTINGS_PROPERTY]: severities({}) })).toBeNull();
+    expect(readNoteSeverityLevels({ 'vault-caretaker-severity': 'off' })).toBeNull();
     expect(readNoteSeverityLevels({ title: 'Note' })).toBeNull();
     expect(readNoteSeverityLevels(undefined)).toBeNull();
   });
@@ -106,24 +125,40 @@ describe('Note severity property', () => {
 });
 
 describe('Invalid severity property syntax check', () => {
-  it('reports a value that does not parse, at the value, and nothing for a valid or missing one', () => {
-    const text = `---\n${NOTE_SEVERITY_PROPERTY}: loud\n---\n`;
+  function issueText(text: string): string[] {
+    return findSyntaxIssues(text)
+      .filter((issue) => issue.code === 'invalid-severity-property')
+      .map((issue) => text.slice(issue.position.start.offset, issue.position.end.offset));
+  }
+
+  it('reports a wrong level at the level, a wrong key at the key, and a wrong shape at the value', () => {
+    const text = frontmatterText('  checkSeverities:\n    html: loud\n');
     const [issue, ...rest] = findSyntaxIssues(text);
     expect(rest).toEqual([]);
     expect(issue?.code).toBe('invalid-severity-property');
-    expect(issue?.message).toContain('"loud" in "loud" is not a level');
-    expect(text.slice(issue?.position.start.offset, issue?.position.end.offset)).toBe('loud');
-    expect(findSyntaxIssues(`---\n${NOTE_SEVERITY_PROPERTY}:\n  - broken-link=off\n---\n`)).toEqual([]);
-    expect(findSyntaxIssues(`---\n${NOTE_SEVERITY_PROPERTY}:\n---\n`)).toEqual([]);
+    expect(issue?.message).toContain('"loud" for html');
+    expect(issueText(text)).toEqual(['loud']);
+    expect(issueText(frontmatterText('  checkSeverities:\n    broken: off\n'))).toEqual(['broken']);
+    expect(issueText(frontmatterText('  severities:\n    html: off\n'))).toEqual(['severities']);
+    expect(issueText(frontmatterText('  checkSeverities: off\n'))).toEqual(['off']);
+    expect(issueText(frontmatterText('  checkSeverities:\n    html:\n'))).toEqual(['html']);
+    expect(issueText(`---\n${NOTE_SETTINGS_PROPERTY}: off\n---\n`)).toEqual(['off']);
+  });
+
+  it('reports nothing for a valid, empty or missing value', () => {
+    expect(findSyntaxIssues(frontmatterText('  checkSeverities:\n    broken-link: off\n    "*": info\n'))).toEqual([]);
+    expect(findSyntaxIssues(frontmatterText('  checkSeverities:\n'))).toEqual([]);
+    expect(findSyntaxIssues(frontmatterText(''))).toEqual([]);
     expect(findSyntaxIssues('---\ntitle: Note\n---\n')).toEqual([]);
     expect(findSyntaxIssues('---\n- a list\n---\n')).toEqual([]);
   });
 
-  it('reports a nested list it cannot read at the whole list', () => {
-    const text = `---\n${NOTE_SEVERITY_PROPERTY}: [[1]]\n---\n`;
-    const issues = findSyntaxIssues(text).filter((found) => found.code === 'invalid-severity-property');
-    expect(issues).toHaveLength(1);
-    expect(text.slice(issues[0]?.position.start.offset, issues[0]?.position.end.offset)).toBe('[[1]]');
+  it('reports at the nearest node it can reach through an alias', () => {
+    expect(issueText(`---\nbase: &b\n  html: loud\n${NOTE_SETTINGS_PROPERTY}:\n  checkSeverities: *b\n---\n`)).toEqual(['*b']);
+  });
+
+  it('reports a list it cannot read at the whole list', () => {
+    expect(issueText(`---\n${NOTE_SETTINGS_PROPERTY}: [[1]]\n---\n`)).toEqual(['[[1]]']);
   });
 });
 
@@ -149,22 +184,22 @@ describe('NoteSeverityComponent', () => {
 
     change({ title: 'Note' });
     expect(changed).not.toHaveBeenCalled();
-    change({ [NOTE_SEVERITY_PROPERTY]: 'off' });
+    change({ [NOTE_SETTINGS_PROPERTY]: severities({ '*': 'off' }) });
     expect(changed).toHaveBeenCalledExactlyOnceWith({ newProblems: [], sourcePaths: ['Note.md'] });
-    change({ [NOTE_SEVERITY_PROPERTY]: 'off' });
+    change({ [NOTE_SETTINGS_PROPERTY]: severities({ '*': 'off' }) });
     expect(changed).toHaveBeenCalledOnce();
     change();
     expect(changed).toHaveBeenCalledTimes(2);
 
-    change({ [NOTE_SEVERITY_PROPERTY]: 'off' });
+    change({ [NOTE_SETTINGS_PROPERTY]: severities({ '*': 'off' }) });
     await app.vault.rename(note, 'Renamed.md');
     changed.mockClear();
-    change({ [NOTE_SEVERITY_PROPERTY]: 'off' });
+    change({ [NOTE_SETTINGS_PROPERTY]: severities({ '*': 'off' }) });
     expect(changed).not.toHaveBeenCalled();
     await app.vault.delete(note);
     await app.vault.create('Renamed.md', '');
     const recreated = ensureNonNullable(app.vault.getFileByPath('Renamed.md'));
-    app.metadataCache.trigger('changed', recreated, '', { frontmatter: { [NOTE_SEVERITY_PROPERTY]: 'off' } } satisfies CachedMetadata);
+    app.metadataCache.trigger('changed', recreated, '', { frontmatter: { [NOTE_SETTINGS_PROPERTY]: severities({ '*': 'off' }) } } satisfies CachedMetadata);
     expect(changed).not.toHaveBeenCalled();
     component.unload();
   });
