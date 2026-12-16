@@ -6,7 +6,7 @@ This release has 1 new feature and 1 documentation change. 1 maintenance commit 
 
 ### New
 
-- Don't forget to write a meaningful title ([#1](https://github.com/mnaoumov/obsidian-vault-caretaker/issues/1))
+- "Fix all unambiguous" finds no misplaced-attachment errors with a single quick fix ([#1](https://github.com/mnaoumov/obsidian-vault-caretaker/issues/1))
 
 ### Documentation
 
@@ -18,7 +18,7 @@ This release has 1 new feature, 2 fixes and 2 documentation changes. 2 maintenan
 
 ### New
 
-- Don't forget to write a meaningful title ([#1](https://github.com/mnaoumov/obsidian-vault-caretaker/issues/1))
+- "Fix all unambiguous" finds no misplaced-attachment errors with a single quick fix ([#1](https://github.com/mnaoumov/obsidian-vault-caretaker/issues/1))
 
 ### Fixed
 
