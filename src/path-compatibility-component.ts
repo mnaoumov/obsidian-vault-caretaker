@@ -15,14 +15,26 @@ import {
   findPathCompatibilityViolations,
   PathCompatibilityViolationType
 } from '@mnaoumov/obsidian-lib/path-compatibility';
+import {
+  invokeAsyncSafely,
+  sleep
+} from '@mnaoumov/typescript-lib/async';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 
 import type { LinkEngine } from './link-engine.ts';
 
+import { AdaptiveBatchSize } from './adaptive-batch-size.ts';
+import {
+  STARTUP_SCAN_BATCH_SIZE,
+  StartupScanScheduler
+} from './startup-scan-scheduler.ts';
 import {
   UnicodeNameNormalizer,
   UnicodeNormalizationOutcome
 } from './unicode-name-normalizer.ts';
+
+// eslint-disable-next-line no-control-regex -- Every ASCII character, control characters included.
+const ASCII_REG_EXP = /^[\u{0}-\u{7F}]*$/u;
 
 /**
 The collision violations of the entries of one folder, by path.
@@ -40,6 +52,10 @@ export interface PathCompatibilityComponentConstructorParams {
   to the whole vault.
   */
   readonly getScope: () => PathCompatibilityScope;
+  /**
+  Runs the start scan beside the plugin's other whole-vault scans; one of its own by default.
+  */
+  readonly scheduler?: StartupScanScheduler;
 }
 
 /**
@@ -76,6 +92,8 @@ export class PathCompatibilityComponent extends ComponentEx {
   private readonly getScope: () => PathCompatibilityScope;
   private isReady = false;
   private readonly normalizer: UnicodeNameNormalizer;
+  private scanGeneration = 0;
+  private readonly scheduler: StartupScanScheduler;
 
   public constructor(params: PathCompatibilityComponentConstructorParams) {
     super();
@@ -83,6 +101,7 @@ export class PathCompatibilityComponent extends ComponentEx {
     this.engine = params.engine;
     this.getScope = params.getScope;
     this.normalizer = new UnicodeNameNormalizer({ app: params.app });
+    this.scheduler = params.scheduler ?? new StartupScanScheduler({ app: params.app });
   }
 
   /**
@@ -92,6 +111,33 @@ export class PathCompatibilityComponent extends ComponentEx {
   */
   public checkTree(file: TAbstractFile): void {
     this.checkTreeWith(file, this.findCollisionViolations(file.parent));
+  }
+
+  /**
+  Checks a file name, or a folder name and every name under it, whatever the check mode, in slices sized by time, each
+  in a task of its own, so a whole-vault walk never holds the main thread for long: in one pass it was a task of 1.2 s
+  on a vault of 76,807 files and 14,688 folders.
+
+  @param root - The item to check with everything under it.
+  @param abortSignal - Stops the walk before its next slice.
+  @returns Whether the walk reached its end; `false` when it was stopped.
+  */
+  public async checkTreeInSlices(root: TAbstractFile, abortSignal?: AbortSignal): Promise<boolean> {
+    const items = collectTree(root);
+    const walker = this.createTreeWalker(root);
+    const batchSize = new AdaptiveBatchSize({ maxSize: STARTUP_SCAN_BATCH_SIZE });
+    for (let start = 0; start < items.length;) {
+      await sleep({ milliseconds: 0 });
+      if (abortSignal?.aborted) {
+        return false;
+      }
+      const slice = items.slice(start, start + batchSize.size);
+      start += slice.length;
+      await batchSize.measure(() => {
+        walker(slice);
+      });
+    }
+    return !abortSignal?.aborted;
   }
 
   /**
@@ -110,7 +156,11 @@ export class PathCompatibilityComponent extends ComponentEx {
         pathsByName.set(this.normalizer.getStoredName(child), child.path);
       }
     }
-    for (const collision of findNameCollisions({ names: [...pathsByName.keys()], platforms: scope.platforms })) {
+    const names = [...pathsByName.keys()];
+    if (scope.platforms.length === 0 || !canCollide(names)) {
+      return violationsByPath;
+    }
+    for (const collision of findNameCollisions({ names, platforms: scope.platforms })) {
       // A collision names only names it was given.
       for (const name of collision.names) {
         violationsByPath.set(ensureNonNullable(pathsByName.get(name)), collision.violations);
@@ -201,6 +251,11 @@ export class PathCompatibilityComponent extends ComponentEx {
     });
   }
 
+  public override onunload(): void {
+    // A scan still queued or running ends at its next batch.
+    this.scanGeneration++;
+  }
+
   /**
   Checks every name again, after a setting changed; on demand, only the names already listed.
   */
@@ -208,9 +263,10 @@ export class PathCompatibilityComponent extends ComponentEx {
     if (!this.isReady) {
       return;
     }
+    const generation = ++this.scanGeneration;
     const clearedPaths = this.engine.clearPathViolations(null);
     if (this.engine.isContinuous('paths')) {
-      this.checkTreeWith(this.app.vault.getRoot(), new Map());
+      this.scheduleScan(generation);
       return;
     }
     for (const path of clearedPaths) {
@@ -258,6 +314,83 @@ export class PathCompatibilityComponent extends ComponentEx {
       this.checkTreeWith(child, childCollisionViolations);
     }
   }
+
+  /**
+  Returns a judge of items of the tree under `root`, which computes the collisions of each folder once, the first time
+  one of its entries comes, and skips an item that left the vault since the walk listed it.
+  */
+  private createTreeWalker(root: TAbstractFile): (items: readonly TAbstractFile[]) => void {
+    const collisionViolationsByFolder = new Map<TFolder, CollisionViolations>();
+    const rootCollisionViolations = this.findCollisionViolations(root.parent);
+    return (items) => {
+      for (const item of items) {
+        if (this.app.vault.getAbstractFileByPath(item.path) !== item) {
+          continue;
+        }
+        let collisionViolations = rootCollisionViolations;
+        if (item !== root && item.parent) {
+          const parent = item.parent;
+          collisionViolations = collisionViolationsByFolder.get(parent) ?? this.findCollisionViolations(parent);
+          collisionViolationsByFolder.set(parent, collisionViolations);
+        }
+        this.check(item, collisionViolations);
+      }
+    };
+  }
+
+  /**
+  The start scan, and the one after a setting changed: every name, in the scheduler's batches.
+  */
+  private scheduleScan(generation: number): void {
+    const root = this.app.vault.getRoot();
+    const walker = this.createTreeWalker(root);
+    const isCancelled = (): boolean => !this.isReady || this.scanGeneration !== generation || !this.engine.isContinuous('paths');
+    invokeAsyncSafely(() =>
+      this.scheduler.schedule({
+        isCancelled,
+        // The vault root has no name of its own, so its own judgement is left out.
+        items: () => collectTree(root).slice(1),
+        processBatch: walker
+      })
+    );
+  }
+}
+
+/**
+Whether two of the distinct names of one folder may collide on some platform; `false` only when they provably cannot.
+
+Plain ASCII is already NFC and its case fold is `toUpperCase`, so ASCII names that stay distinct upper-cased collide
+nowhere. Folding every name code point by code point was most of the path walk's own time on the owner's vault.
+*/
+function canCollide(names: readonly string[]): boolean {
+  if (names.length <= 1) {
+    return false;
+  }
+  const upperCasedNames = new Set<string>();
+  for (const name of names) {
+    if (!ASCII_REG_EXP.test(name)) {
+      return true;
+    }
+    upperCasedNames.add(name.toUpperCase());
+  }
+  return upperCasedNames.size < names.length;
+}
+
+/**
+Every item of a tree, the root first and each folder before what it holds.
+*/
+function collectTree(root: TAbstractFile): TAbstractFile[] {
+  const items: TAbstractFile[] = [];
+  const pending: TAbstractFile[] = [root];
+  for (let item = pending.pop(); item; item = pending.pop()) {
+    items.push(item);
+    if (isFolder(item)) {
+      for (let index = item.children.length - 1; index >= 0; index--) {
+        pending.push(ensureNonNullable(item.children[index]));
+      }
+    }
+  }
+  return items;
 }
 
 function getParentPath(path: string): string {
