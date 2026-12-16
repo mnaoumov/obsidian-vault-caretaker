@@ -278,6 +278,65 @@ describe('PathCompatibilityComponent', () => {
     component.unload();
   });
 
+  it('checks a tree in slices as checkTree does, skipping an item gone since the walk listed it, and stops when aborted', async () => {
+    const { app, getScope, ready } = await fixture({ 'Bad:name.md': '', 'Sub/A.md': '', 'Sub/a.md': '', 'Sub/Deep/Bad?.md': '' });
+    const engine = new LinkEngine({ app, isContinuous: (): boolean => false, notify: vi.fn() });
+    const component = new PathCompatibilityComponent({ app, engine, getScope });
+    component.load();
+    await ready();
+    const root = app.vault.getRoot();
+    component.checkTree(root);
+    const expected = kindProblems(engine, 'path').map((problem) => [problem.row.sourcePath, problem.message]);
+    expect(expected.map(([path]) => path).sort()).toEqual(['Bad:name.md', 'Sub/A.md', 'Sub/Deep/Bad?.md', 'Sub/a.md']);
+    engine.clearPathViolations(null);
+    await component.checkTreeInSlices(root);
+    expect(kindProblems(engine, 'path').map((problem) => [problem.row.sourcePath, problem.message])).toEqual(expected);
+
+    engine.clearPathViolations(null);
+    const controller = new AbortController();
+    controller.abort();
+    await component.checkTreeInSlices(root, controller.signal);
+    expect(kindProblems(engine, 'path')).toEqual([]);
+
+    // A subtree is judged with its root's own siblings.
+    await component.checkTreeInSlices(ensureNonNullable(app.vault.getFileByPath('Sub/a.md')));
+    expect(kindProblems(engine, 'path').map((problem) => problem.row.sourcePath)).toEqual(['Sub/a.md']);
+
+    engine.clearPathViolations(null);
+    const gone = ensureNonNullable(app.vault.getFileByPath('Bad:name.md'));
+    const getAbstractFileByPath = app.vault.getAbstractFileByPath.bind(app.vault);
+    vi.spyOn(app.vault, 'getAbstractFileByPath').mockImplementation((path) => path === gone.path ? null : getAbstractFileByPath(path));
+    await component.checkTreeInSlices(root);
+    expect(engine.getProblems(gone.path)).toEqual([]);
+    expect(engine.getProblems('Sub/Deep/Bad?.md')).toHaveLength(1);
+    component.unload();
+  });
+
+  it('ends a start scan that a refresh or an unload overtook, without judging its next batch', async () => {
+    const { app, engine, getScope, ready } = await fixture({ 'A?.md': '', 'B?.md': '', 'C?.md': '' });
+    const { scheduler, whenScanStarted } = watchScheduler(app, 1);
+    const component = new PathCompatibilityComponent({ app, engine, getScope, scheduler });
+    component.load();
+    await ready();
+    await whenScanStarted;
+    component.unload();
+    await vi.waitFor(() => {
+      expect(scheduler.pendingTaskCount).toBe(0);
+    });
+    expect(kindProblems(engine, 'path')).toHaveLength(1);
+  });
+
+  it('reports a case collision of names that are not plain ASCII, and none for distinct ASCII names', async () => {
+    const { app, engine, getScope, ready } = await fixture({ 'Plain/One.md': '', 'Plain/Two.md': '', 'Sub/Й.md': '', 'Sub/й.md': '' });
+    const component = new PathCompatibilityComponent({ app, engine, getScope });
+    component.load();
+    await ready();
+    await vi.waitFor(() => {
+      expect(kindProblems(engine, 'path').map((problem) => problem.row.sourcePath).sort()).toEqual(['Sub/Й.md', 'Sub/й.md']);
+    });
+    component.unload();
+  });
+
   it('reports a name stored on disk in another Unicode form, while the setting is on', async () => {
     const { app, engine, getScope, ready, setScope } = await fixture({ [NFC_NAME]: '' });
     getDataAdapterEx(app).files[NFC_NAME] = { realpath: NFC_NAME.normalize('NFD'), type: 'file' };

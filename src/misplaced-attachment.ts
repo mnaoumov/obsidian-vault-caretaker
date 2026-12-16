@@ -35,10 +35,7 @@ import {
   getAttachmentFolderPathForAttachment
 } from '@mnaoumov/obsidian-lib/attachment-path';
 import { isNote } from '@mnaoumov/obsidian-lib/file-system';
-import {
-  getDataAdapterEx,
-  parentFolderPath
-} from '@obsidian-typings/obsidian-public-latest/implementations';
+import { getDataAdapterEx } from '@obsidian-typings/obsidian-public-latest/implementations';
 
 /**
  * Which references to an attachment outside the referencing note's attachment folder are reported.
@@ -307,13 +304,25 @@ export async function getAttachmentPlacement(params: GetAttachmentPlacementParam
   // only in case.
   const isInsensitive = getDataAdapterEx(app).insensitive;
   return {
-    isInProperFolder: fold(parentFolderPath(attachmentFile.path)) === fold(properAttachmentFolderPath),
+    isInProperFolder: fold(getParentFolderPath(attachmentFile.path)) === fold(properAttachmentFolderPath),
     properAttachmentFolderPath
   };
 
   function fold(value: string): string {
     return isInsensitive ? value.toLowerCase() : value;
   }
+}
+
+/**
+ * The folder of a vault path, `/` for the vault root: Obsidian's `parentFolderPath` without its regular expression,
+ * which cost 43-50 ms of one start scan on the owner's vault.
+ *
+ * @param path - A vault path.
+ * @returns The path of its folder.
+ */
+export function getParentFolderPath(path: string): string {
+  const slashIndex = path.lastIndexOf('/');
+  return (slashIndex === -1 ? '' : path.slice(0, slashIndex)) || '/';
 }
 
 /**

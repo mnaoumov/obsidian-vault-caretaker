@@ -337,8 +337,8 @@ export class VaultChecker {
       return true;
     }
     const root = scope.kind === 'vault' ? app.vault.getRoot() : app.vault.getAbstractFileByPath(scope.path);
-    if (root) {
-      pathCompatibilityComponent.checkTree(root);
+    if (root && !await pathCompatibilityComponent.checkTreeInSlices(root, abortSignal)) {
+      return false;
     }
     if (scope.kind === 'vault') {
       communityPluginComponent.check();

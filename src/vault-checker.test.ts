@@ -63,7 +63,7 @@ async function fixture(syntaxCheck: (path: string) => Promise<void>, overrides: 
     getSeverity: (): ProblemSeverity => ProblemSeverity.Error,
     htmlCheckComponent: castTo({ check: vi.fn(() => noopAsync()) }),
     misplacedAttachmentComponent: castTo({ beginCheck: vi.fn(), check: vi.fn(() => noopAsync()), endCheck: vi.fn() }),
-    pathCompatibilityComponent: castTo({ checkTree: vi.fn() }),
+    pathCompatibilityComponent: castTo({ checkTreeInSlices: vi.fn().mockResolvedValue(true) }),
     pluginNoticeComponent,
     stepTimeoutInMilliseconds: STEP_TIMEOUT_IN_MILLISECONDS,
     syntaxCheckComponent: castTo({ check: syntaxCheckMock, flushResults: vi.fn(() => noopAsync()) }),
@@ -234,6 +234,22 @@ describe('VaultChecker', () => {
     expect(notices).toContain('The check of the entire vault was stopped.');
   });
 
+  it('stops when cancelled during the path walk, and checks nothing after it', async () => {
+    const communityCheck = vi.fn();
+    const checkTreeInSlices = vi.fn<(root: unknown, abortSignal: AbortSignal) => Promise<boolean>>();
+    const { checker } = await fixture(noopAsync, {
+      communityPluginComponent: castTo({ check: communityCheck }),
+      pathCompatibilityComponent: castTo({ checkTreeInSlices })
+    });
+    checkTreeInSlices.mockImplementation((_root, abortSignal) => {
+      checker.cancel();
+      return Promise.resolve(!abortSignal.aborted);
+    });
+    expect(await checker.check(VAULT_SCOPE)).toBe(false);
+    expect(communityCheck).not.toHaveBeenCalled();
+    expect(checker.lastCheck).toBeNull();
+  });
+
   it('judges the saved text when saving an open note hangs', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(noop);
     const { app, checker } = await fixture(noopAsync);
@@ -302,9 +318,9 @@ describe('VaultChecker', () => {
     let shouldThrow = true;
     const { checker, notices } = await fixture(() => noopAsync(), {
       pathCompatibilityComponent: castTo({
-        checkTree: (): void => {
+        checkTreeInSlices: (): Promise<boolean> => {
           if (!shouldThrow) {
-            return;
+            return Promise.resolve(true);
           }
 
           shouldThrow = false;

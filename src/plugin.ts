@@ -373,7 +373,7 @@ export class Plugin extends PluginBase {
       new SyntaxCheckComponent({ app: this.app, engine: this.linkEngine, openResultCache: (): Promise<null | SyntaxResultCache> => this.openSyntaxResultCache(), scheduler })
     );
     const pathCompatibilityComponent = this.addChild(
-      new PathCompatibilityComponent({ app: this.app, engine: this.linkEngine, getScope: (): PathRepairScope => this.getPathRepairScope() })
+      new PathCompatibilityComponent({ app: this.app, engine: this.linkEngine, getScope: (): PathRepairScope => this.getPathRepairScope(), scheduler })
     );
     const communityPluginComponent = this.addChild(new CommunityPluginComponent({ app: this.app, engine: this.linkEngine }));
     const misplacedAttachmentComponent = this.addChild(

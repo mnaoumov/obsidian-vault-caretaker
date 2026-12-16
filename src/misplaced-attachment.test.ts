@@ -40,11 +40,14 @@ vi.mock('@mnaoumov/obsidian-lib/file-system', async (importOriginal) => ({
 import { getAttachmentFolderPathForAttachment } from '@mnaoumov/obsidian-lib/attachment-path';
 // eslint-disable-next-line import-x/first -- vi.mock must precede imports.
 import { isNote } from '@mnaoumov/obsidian-lib/file-system';
+// eslint-disable-next-line import-x/first -- vi.mock must precede imports.
+import { parentFolderPath } from '@obsidian-typings/obsidian-public-latest/implementations';
 
 // eslint-disable-next-line import-x/first -- vi.mock must precede imports.
 import {
   ExternalAttachmentLinkMode,
   getAttachmentPlacement,
+  getParentFolderPath,
   MisplacedAttachmentIndex,
   recordAttachmentPlacement
 } from './misplaced-attachment.ts';
@@ -87,6 +90,12 @@ beforeEach(() => {
   mockGetAttachmentFolderPathForAttachment.mockReset();
   isNoteMock.mockReset();
   isNoteMock.mockReturnValue(false);
+});
+
+describe('getParentFolderPath', () => {
+  it.each(['a/b.md', 'b.md', '/b.md', 'a/b/', 'a/b/c.png', '', '/'])('answers as Obsidian\'s parentFolderPath for %j', (path) => {
+    expect(getParentFolderPath(path)).toBe(parentFolderPath(path));
+  });
 });
 
 describe('getAttachmentPlacement', () => {
