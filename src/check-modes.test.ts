@@ -345,6 +345,18 @@ describe('On-demand mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
 });
 
 describe('Misplaced attachments on demand', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
+  it.each([true, false])('passes the accept-subfolders setting %s to the placement judge', async (shouldAcceptAttachmentSubfolders) => {
+    const { app, caches, plugin } = await fixture({ checkMode: CheckMode.OnDemand, pathCompatibilityPlatforms: [], shouldAcceptAttachmentSubfolders });
+    await app.vault.create('Image.png', '');
+    caches.set('Folder/Broken.md', linkCache('Image.png'));
+    getAttachmentPlacement.mockClear();
+    getAttachmentPlacement.mockResolvedValue({ isInProperFolder: true, properAttachmentFolderPath: 'Assets' });
+    await plugin.runCheck({ kind: 'file', path: 'Folder/Broken.md' });
+    expect(getAttachmentPlacement).toHaveBeenCalledWith(expect.objectContaining({ shouldAcceptSubfolders: shouldAcceptAttachmentSubfolders }));
+    expect(castTo<RepairOwner>(plugin.problemFixes).params.shouldAcceptAttachmentSubfolders?.()).toBe(shouldAcceptAttachmentSubfolders);
+    plugin.unload();
+  });
+
   it('leaves a note that lists nothing alone when a listed one with the same attachment changes', async () => {
     const { app, caches, plugin } = await fixture({ checkMode: CheckMode.OnDemand, externalAttachmentLinkMode: ExternalAttachmentLinkMode.ReportUnowned });
     await app.vault.create('Image.png', '');

@@ -135,6 +135,56 @@ describe('getAttachmentPlacement', () => {
     const placement = await getAttachmentPlacement({ app, attachmentFile: createFile('A/image.png'), notePath: 'A.md' });
     expect(placement.isInProperFolder).toBe(true);
   });
+
+  it('should say an attachment in a subfolder is not in its proper folder by default', async () => {
+    proper('Attachments');
+    const placement = await getAttachmentPlacement({ app, attachmentFile: createFile('Attachments/The pepper/Pepper.png'), notePath: 'Test.md' });
+    expect(placement.isInProperFolder).toBe(false);
+  });
+
+  it.each([
+    'Attachments/The pepper/Pepper.png',
+    'Attachments/a/b/Pepper.png'
+  ])('should accept %j in a subfolder of `Attachments` when subfolders are accepted', async (attachmentPath) => {
+    proper('Attachments');
+    const placement = await getAttachmentPlacement({ app, attachmentFile: createFile(attachmentPath), notePath: 'Test.md', shouldAcceptSubfolders: true });
+    expect(placement).toEqual({ isInProperFolder: true, properAttachmentFolderPath: 'Attachments' });
+  });
+
+  it.each([
+    'Attachments2/Pepper.png',
+    'Other/Attachments/Pepper.png',
+    'Pepper.png'
+  ])('should not accept %j, outside `Attachments`, when subfolders are accepted', async (attachmentPath) => {
+    proper('Attachments');
+    const placement = await getAttachmentPlacement({ app, attachmentFile: createFile(attachmentPath), notePath: 'Test.md', shouldAcceptSubfolders: true });
+    expect(placement.isInProperFolder).toBe(false);
+  });
+
+  it('should not accept a subfolder of the vault root', async () => {
+    proper('/');
+    const placement = await getAttachmentPlacement({ app, attachmentFile: createFile('B/image.png'), notePath: 'Notes/A.md', shouldAcceptSubfolders: true });
+    expect(placement.isInProperFolder).toBe(false);
+  });
+
+  it('should not accept a subfolder of the note\'s own folder', async () => {
+    proper('Notes');
+    const placement = await getAttachmentPlacement({ app, attachmentFile: createFile('Notes/B/image.png'), notePath: 'Notes/A.md', shouldAcceptSubfolders: true });
+    expect(placement.isInProperFolder).toBe(false);
+  });
+
+  it('should accept a subfolder of a per-note folder under the note\'s folder', async () => {
+    proper('Notes/assets');
+    const placement = await getAttachmentPlacement({ app, attachmentFile: createFile('Notes/assets/raw/image.png'), notePath: 'Notes/A.md', shouldAcceptSubfolders: true });
+    expect(placement.isInProperFolder).toBe(true);
+  });
+
+  it('should fold case of a subfolder on a case-insensitive adapter', async () => {
+    hoisted.insensitive = true;
+    proper('attachments');
+    const placement = await getAttachmentPlacement({ app, attachmentFile: createFile('Attachments/Sub/image.png'), notePath: 'A.md', shouldAcceptSubfolders: true });
+    expect(placement.isInProperFolder).toBe(true);
+  });
 });
 
 describe('recordAttachmentPlacement', () => {

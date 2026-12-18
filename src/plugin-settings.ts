@@ -151,6 +151,11 @@ export class PluginSettings {
   */
   public sharedAttachmentPaths: string[] = [];
   /**
+  Whether the misplaced-attachment check accepts an attachment in a subfolder of the note's attachment folder, such as
+  `Attachments/Diagrams/a.png` for `Attachments`. Never when that folder is the vault root or the note's own folder.
+  */
+  public shouldAcceptAttachmentSubfolders = true;
+  /**
   Whether a renamed item's original name is added to the `aliases` of the note that describes it, beside the `title` it
   is written to when the note has none.
   */

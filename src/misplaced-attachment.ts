@@ -92,6 +92,12 @@ export interface GetAttachmentPlacementParams {
    * The vault-relative path of the note whose configuration the attachment is judged against.
    */
   readonly notePath: string;
+
+  /**
+   * Whether an attachment in a subfolder of the proper folder is in place too. Never applied when the proper folder
+   * is the vault root or the note's own folder, whose subfolders hold other notes' files. Defaults to `false`.
+   */
+  readonly shouldAcceptSubfolders?: boolean;
 }
 
 /**
@@ -163,6 +169,12 @@ export interface RecordAttachmentPlacementParams {
    * The reference, kept in the entry so a report can name its line or frontmatter key.
    */
   readonly reference: Reference;
+
+  /**
+   * Whether an attachment in a subfolder of the proper folder is in place too, as
+   * {@link GetAttachmentPlacementParams.shouldAcceptSubfolders}. Defaults to `false`.
+   */
+  readonly shouldAcceptSubfolders?: boolean;
 }
 
 /**
@@ -292,7 +304,7 @@ export class MisplacedAttachmentIndex extends Map<string, MisplacedAttachmentEnt
  * @returns The note's proper folder for the attachment, and whether the attachment is in it.
  */
 export async function getAttachmentPlacement(params: GetAttachmentPlacementParams): Promise<AttachmentPlacement> {
-  const { app, attachmentFile, notePath } = params;
+  const { app, attachmentFile, notePath, shouldAcceptSubfolders = false } = params;
   const properAttachmentFolderPath = await getAttachmentFolderPathForAttachment({
     app,
     attachmentPathOrFile: attachmentFile,
@@ -303,10 +315,19 @@ export async function getAttachmentPlacement(params: GetAttachmentPlacementParam
   // Fold as `isAtProperAttachmentPath` does, so a case-insensitive adapter does not report a folder that differs
   // only in case.
   const isInsensitive = getDataAdapterEx(app).insensitive;
+  const attachmentFolderPath = fold(getParentFolderPath(attachmentFile.path));
+  const properFolderPath = fold(properAttachmentFolderPath);
   return {
-    isInProperFolder: fold(getParentFolderPath(attachmentFile.path)) === fold(properAttachmentFolderPath),
+    isInProperFolder: attachmentFolderPath === properFolderPath || (shouldAcceptSubfolders && isAcceptedSubfolder()),
     properAttachmentFolderPath
   };
+
+  function isAcceptedSubfolder(): boolean {
+    // Every folder is under the vault root, and the note's own folder holds other notes and their folders, so either
+    // would accept every attachment the check exists to find.
+    const isSharedByOtherNotes = properFolderPath === '/' || properFolderPath === fold(getParentFolderPath(notePath));
+    return !isSharedByOtherNotes && attachmentFolderPath.startsWith(`${properFolderPath}/`);
+  }
 
   function fold(value: string): string {
     return isInsensitive ? value.toLowerCase() : value;
@@ -344,7 +365,8 @@ export async function recordAttachmentPlacement(params: RecordAttachmentPlacemen
     isSharedAttachmentPath = isNone,
     isTreatedAsAttachment = isNone,
     notePath,
-    reference
+    reference,
+    shouldAcceptSubfolders = false
   } = params;
 
   if (index.mode === ExternalAttachmentLinkMode.Ignore) {
@@ -359,7 +381,7 @@ export async function recordAttachmentPlacement(params: RecordAttachmentPlacemen
     return;
   }
 
-  const placement = await getAttachmentPlacement({ app, attachmentFile, notePath });
+  const placement = await getAttachmentPlacement({ app, attachmentFile, notePath, shouldAcceptSubfolders });
 
   if (placement.isInProperFolder) {
     index.markHomed(attachmentFile.path, notePath);

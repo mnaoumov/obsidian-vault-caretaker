@@ -383,7 +383,8 @@ export class Plugin extends PluginBase {
         getMode: (): ExternalAttachmentLinkMode => this.getExternalAttachmentLinkMode(),
         getTreatAsAttachmentExtensions: (): readonly string[] => this.pluginSettings.treatAsAttachmentExtensions,
         isSharedAttachmentPath: (path): boolean => this.sharedPathRuleCache.getExclusion(this.pluginSettings.sharedAttachmentPaths)(path, false),
-        scheduler
+        scheduler,
+        shouldAcceptSubfolders: (): boolean => this.pluginSettings.shouldAcceptAttachmentSubfolders
       })
     );
     this.htmlCheckComponent = this.addChild(
@@ -455,7 +456,7 @@ export class Plugin extends PluginBase {
     );
     // Obsidian's CJS declarations and CodeMirror's ESM declarations have distinct private type identities.
     this.registerEditorExtension(castTo(repairs.extension));
-    this.problemFixes = new ProblemFixes({ addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern), app: this.app, getFolderNoteFileNames: (): readonly string[] => this.pluginSettings.folderNoteFileNames, getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(), getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(), normalizeUnicodeName: (file): Promise<UnicodeNormalizationOutcome> => pathCompatibilityComponent.normalizeUnicodeName(file), notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent), repairs, runBulkOperation, shouldUseGitHistory: (): boolean => this.pluginSettings.shouldUseGitHistory });
+    this.problemFixes = new ProblemFixes({ addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern), app: this.app, getFolderNoteFileNames: (): readonly string[] => this.pluginSettings.folderNoteFileNames, getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(), getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(), normalizeUnicodeName: (file): Promise<UnicodeNormalizationOutcome> => pathCompatibilityComponent.normalizeUnicodeName(file), notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent), repairs, runBulkOperation, shouldAcceptAttachmentSubfolders: (): boolean => this.pluginSettings.shouldAcceptAttachmentSubfolders, shouldUseGitHistory: (): boolean => this.pluginSettings.shouldUseGitHistory });
     const engine = this.linkEngine;
     const getFixMode = (problem: LinkProblem): CheckFixMode => getProblemFixMode(problem, this.pluginSettings);
     this.checkFixer = new CheckFixer({
@@ -761,7 +762,7 @@ Copies the settings that a running check has to be told about.
 */
 function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): AppliedSettings {
   return {
-    attachmentRules: [settings.externalAttachmentLinkMode, isCheckEnabled('misplaced-attachment', settings), [...settings.sharedAttachmentPaths], [...settings.treatAsAttachmentExtensions]],
+    attachmentRules: [settings.externalAttachmentLinkMode, isCheckEnabled('misplaced-attachment', settings), [...settings.sharedAttachmentPaths], [...settings.treatAsAttachmentExtensions], settings.shouldAcceptAttachmentSubfolders],
     externalUrlRules: [settings.isExternalUrlCheckEnabled, [...settings.externalUrlIgnorePatterns], { ...settings.externalUrlSeverities }],
     fixModes: JSON.stringify(settings.checkFixModes),
     htmlRules: [isCheckEnabled('html', settings), isCheckEnabled('missing-html-resource', settings)],
