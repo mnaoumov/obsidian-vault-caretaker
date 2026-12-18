@@ -549,17 +549,13 @@ describe('MisplacedAttachmentComponent', () => {
 
   it('judges nothing when it is unloaded before the metadata cache is ready', async () => {
     const { app, engine, ready } = await fixture({ 'Elsewhere/image.png': '', 'Note.md': '![[Elsewhere/image.png]]' });
-    const cleanCacheCallbacks: (() => void)[] = [];
-    vi.spyOn(app.metadataCache, 'onCleanCache').mockImplementation((callback) => {
-      cleanCacheCallbacks.push(callback);
-    });
+    app.metadataCache.inProgressTaskCount = 1;
     const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
     component.load();
     const readyPromise = ready();
     component.unload();
-    for (const callback of cleanCacheCallbacks) {
-      callback();
-    }
+    app.metadataCache.inProgressTaskCount = 0;
+    app.metadataCache.trigger('resolved');
     await readyPromise;
     await new Promise((resolve) => {
       window.setTimeout(resolve, 50);
