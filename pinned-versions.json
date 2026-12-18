@@ -69,6 +69,13 @@
       "manualCheck": "The check reads the eslint-plugin-n version @microsoft/eslint-plugin-sdl pins. When it is 17.22.0 or later the override and this entry can go.",
       "section": "overrides",
       "why": "Clears minimatch GHSA-c859-jr93-m5j4 (and GHSA-g3hv-75wg-m249): @microsoft/eslint-plugin-sdl 1.1.0, its newest release, exact-pins eslint-plugin-n 17.10.3, which depends on minimatch 9, and minimatch has no 9.x fix. eslint-plugin-n 17.24.0 is the same major and depends on no minimatch at all."
+    },
+    "sass-embedded": {
+      "section": "devDependencies",
+      "why": "Held at ~1.109.0 rather than a caret, so update-npm-deps.ps1 does not float it to 2: vite 8 (reached through astro, vitest and @mnaoumov/obsidian-dev-toolkit) declares the optional peer sass-embedded ^1.70.0, and npm refuses the tree with 2.x in it (2026-12-17).",
+      "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/vite/package.json','utf8')).peerDependencies['sass-embedded'])\"",
+      "expect": "^1.70.0",
+      "manualCheck": "When vite's peer range admits sass-embedded 2, put the range back to a caret, let the sweep float it, and delete this entry."
     }
   }
 }
