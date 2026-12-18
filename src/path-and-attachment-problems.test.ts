@@ -147,11 +147,11 @@ function watchScheduler(app: AppOriginal, batchSize?: number): WatchedScheduler 
   vi.spyOn(scheduler, 'schedule').mockImplementation((params) =>
     StartupScanScheduler.prototype.schedule.call(scheduler, {
       ...params,
-      processBatch: (batch): Promise<void> | void => {
+      processBatch: (batch, yieldIfDue): Promise<void> | void => {
         for (const callback of startedCallbacks) {
           callback();
         }
-        return params.processBatch(batch);
+        return params.processBatch(batch, yieldIfDue);
       }
     })
   );
