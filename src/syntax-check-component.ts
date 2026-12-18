@@ -167,8 +167,9 @@ export class SyntaxCheckComponent extends ComponentEx {
       const isFinished = await this.scheduler.schedule({
         isCancelled,
         items: () => this.app.vault.getMarkdownFiles(),
-        processBatch: async (files) => {
+        processBatch: async (files, yieldIfDue) => {
           for (const file of files) {
+            await yieldIfDue();
             if (isCancelled()) {
               return;
             }

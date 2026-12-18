@@ -22,7 +22,10 @@ import type { MisplacedAttachmentComponent } from './misplaced-attachment-compon
 import type { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import type { SyntaxCheckComponent } from './syntax-check-component.ts';
 
-import { AdaptiveBatchSize } from './adaptive-batch-size.ts';
+import {
+  AdaptiveBatchSize,
+  BATCH_TIME_SLICE_IN_MILLISECONDS
+} from './adaptive-batch-size.ts';
 import {
   describeScope,
   isInScope
@@ -303,7 +306,10 @@ export class VaultChecker {
             stopController.abort();
           }
         },
-        progressBarTitle: `Checking ${describeScope(scope)}...`
+        progressBarTitle: `Checking ${describeScope(scope)}...`,
+        // The loop gives the main thread back once it has held it this long; its 100 ms default, plus one note's steps
+        // and a collection, made tasks of 400-650 ms on the owner's vault.
+        uiUpdateThresholdInMilliseconds: BATCH_TIME_SLICE_IN_MILLISECONDS
       });
     } finally {
       // A check that stopped early publishes only the notes it judged, so the others keep what they listed.

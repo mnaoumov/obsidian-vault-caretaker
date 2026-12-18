@@ -82,6 +82,38 @@ describe('StartupScanScheduler', () => {
     expect(events).toEqual(['wait', 'AB', 'yield', 'wait', 'CD', 'yield', 'wait', 'E']);
   });
 
+  it('lets an asynchronous batch yield once it has held the main thread for a time slice', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    const events: string[] = [];
+    let clock = 0;
+    const scheduler = new StartupScanScheduler({
+      app,
+      batchSize: 10,
+      now: (): number => clock,
+      waitForMetadataCache: (): Promise<void> => noopAsync(),
+      yieldToEventLoop: (): Promise<void> => {
+        events.push('yield');
+        return noopAsync();
+      }
+    });
+    expect(
+      await scheduler.schedule({
+        isCancelled: () => false,
+        items: () => ['A', 'B', 'C', 'D', 'E'],
+        processBatch: async (batch, yieldIfDue) => {
+          for (const item of batch) {
+            await yieldIfDue();
+            await noopAsync();
+            // Each item costs 20 ms after the batch's first await, which the batch size does not see.
+            clock += 20;
+            events.push(item);
+          }
+        }
+      })
+    ).toBe(true);
+    expect(events).toEqual(['A', 'B', 'C', 'yield', 'D', 'E']);
+  });
+
   it('runs scans one after another, even when one fails', async () => {
     const app = App.createConfigured__().asOriginalType__();
     const firstBatch = createGate();

@@ -353,7 +353,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
       isFinished = await this.scheduler.schedule({
         isCancelled,
         items: () => paths,
-        processBatch: async (batch) => {
+        processBatch: async (batch, yieldIfDue) => {
           if (!isFileIndexInstalled) {
             isFileIndexInstalled = true;
             releaseFileIndex = this.installFileIndex();
@@ -363,11 +363,11 @@ export class MisplacedAttachmentComponent extends ComponentEx {
             if (isCancelled()) {
               return;
             }
-            if (verdicts === null) {
-              continue;
+            if (verdicts !== null) {
+              this.setVerdicts(path, verdicts);
+              notePaths.push(path);
             }
-            this.setVerdicts(path, verdicts);
-            notePaths.push(path);
+            await yieldIfDue();
           }
         }
       });

@@ -7,7 +7,10 @@ import {
   noopAsync
 } from '@mnaoumov/typescript-lib/function';
 
-import { AdaptiveBatchSize } from './adaptive-batch-size.ts';
+import {
+  AdaptiveBatchSize,
+  BATCH_TIME_SLICE_IN_MILLISECONDS
+} from './adaptive-batch-size.ts';
 
 /**
 The most notes one batch of a whole-vault scan judges before it gives the main thread back; a batch that holds the
@@ -47,7 +50,12 @@ export interface StartupScanSchedulerScheduleParams<T> {
   The items to walk, read once the metadata cache is ready, so a file indexed late is included.
   */
   readonly items: () => readonly T[];
-  readonly processBatch: (batch: readonly T[]) => Promise<void> | void;
+  /**
+  Walks one batch. A batch that awaits per item calls `yieldIfDue` between its items: the batch size is measured only
+  up to the batch's first `await`, so the rest of an asynchronous batch is not counted, and 200 notes judged through
+  Obsidian's attachment-path functions held the main thread for 0.2-0.5 s on the owner's vault.
+  */
+  readonly processBatch: (batch: readonly T[], yieldIfDue: () => Promise<void>) => Promise<void> | void;
 }
 
 /**
@@ -108,17 +116,31 @@ export class StartupScanScheduler {
       }
       const items = params.items();
       const batchSize = new AdaptiveBatchSize({ maxSize: this.batchSize, ...(this.now && { now: this.now }) });
+      const now = this.now ?? ((): number => performance.now());
+      let sliceStartedAt = now();
+      function restartSlice(): void {
+        sliceStartedAt = now();
+      }
+      // Gives the main thread back once it has been held for a time slice since the last yield.
+      const yieldIfDue = async (): Promise<void> => {
+        if (now() - sliceStartedAt < BATCH_TIME_SLICE_IN_MILLISECONDS) {
+          return;
+        }
+        await this.yieldToEventLoop();
+        restartSlice();
+      };
       for (let start = 0; start < items.length;) {
         if (start > 0) {
           await this.yieldToEventLoop();
           await this.waitForMetadataCache();
+          restartSlice();
         }
         if (params.isCancelled()) {
           return false;
         }
         const batch = items.slice(start, start + batchSize.size);
         start += batch.length;
-        await batchSize.measure(() => params.processBatch(batch));
+        await batchSize.measure(() => params.processBatch(batch, yieldIfDue));
       }
       return !params.isCancelled();
     });
