@@ -154,6 +154,10 @@ export interface ProblemFixesConstructorParams {
   */
   readonly runBulkOperation?: (summary: string, operation: () => Promise<void>) => Promise<void>;
   /**
+  Whether an attachment in a subfolder of the proper folder is in place too, so it is offered no move; never when absent.
+  */
+  readonly shouldAcceptAttachmentSubfolders?: () => boolean;
+  /**
   Whether candidates may come from the renames in the vault's `git` history, on desktop; yes when absent.
   */
   readonly shouldUseGitHistory?: () => boolean;
@@ -669,7 +673,7 @@ export class ProblemFixes {
     if (!attachmentFile) {
       return [];
     }
-    const placement = await getAttachmentPlacement({ app: this.params.app, attachmentFile, notePath });
+    const placement = await getAttachmentPlacement({ app: this.params.app, attachmentFile, notePath, shouldAcceptSubfolders: this.params.shouldAcceptAttachmentSubfolders?.() ?? false });
     if (placement.isInProperFolder) {
       return [];
     }
@@ -776,7 +780,7 @@ export class ProblemFixes {
       let isPlaced = false;
       for (const notePath of new Set(group.map((problem) => problem.row.sourcePath))) {
         // The proper folder is asked again now, so a setting changed since the check is honoured.
-        const placement = await getAttachmentPlacement({ app, attachmentFile, notePath });
+        const placement = await getAttachmentPlacement({ app, attachmentFile, notePath, shouldAcceptSubfolders: this.params.shouldAcceptAttachmentSubfolders?.() ?? false });
         isPlaced ||= placement.isInProperFolder;
         folders.add(placement.properAttachmentFolderPath);
       }

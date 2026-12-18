@@ -282,6 +282,15 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.settingEx({
+        desc: 'An attachment in a subfolder of the note\'s attachment folder, such as Attachments/Diagrams for Attachments, is in place. Never applies when that folder is the vault root or the note\'s own folder.',
+        name: 'Accept subfolders of the attachment folder',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldAcceptAttachmentSubfolders', valueComponent: toggle });
+          });
+        }
+      }),
+      this.settingEx({
         desc: 'Notes whose file name ends with one of these, one per line, are judged as attachments by the misplaced-attachment check, such as .excalidraw.md drawings.',
         name: 'Treat as attachments',
         render: (setting) => {

@@ -19,7 +19,7 @@
 | Include paths | (none) | `Vault Caretaker` checks every path. The import names the old value in its notice, so the rest can be listed in **Ignore paths in Problems** by hand. |
 | Exclude paths | Ignore paths in Problems | `Consistent Attachments and Links` skips these paths in every check. `Vault Caretaker` checks them and hides their rows, so the editor still underlines their problems. Both take the same entries (plain paths, globs and `/regular expressions/`), so the import carries every entry over as written; the older `ignoreFiles` and `ignoreFolders` keys arrive as `/<pattern>$/` and escaped plain paths. Only an entry that does not compile is left out and named in the notice. |
 | Treat as attachment extensions | Treat as attachments | Default `.excalidraw.md` in both. |
-| Links to attachments outside the note's folder | Misplaced attachments | Same three modes. |
+| Links to attachments outside the note's folder | Misplaced attachments, Accept subfolders of the attachment folder | Same three modes. `Consistent Attachments and Links` reports an attachment in a subfolder of the attachment folder (`Attachments/Diagrams` for `Attachments`). `Vault Caretaker` accepts it by default, except under the vault root or the note's own folder; turn **Accept subfolders of the attachment folder** off for the old behavior. |
 | Shared attachment locations | Shared attachment paths | |
 | Folder note file names | Folder note file names | `Vault Caretaker` starts with `!.md` and `index.md`, `Consistent Attachments and Links` with none. An empty list is not imported, so `Vault Caretaker` keeps its own default. |
 | Use `git` history to find renamed targets | Use `git` history for broken links | |

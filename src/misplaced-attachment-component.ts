@@ -54,6 +54,10 @@ export interface MisplacedAttachmentComponentConstructorParams {
   it judges, and walks it in batches; one of its own when absent.
   */
   readonly scheduler?: StartupScanScheduler;
+  /**
+  Read at every judgement: whether an attachment in a subfolder of the proper folder is in place too. Never when absent.
+  */
+  readonly shouldAcceptSubfolders?: () => boolean;
 }
 
 /**
@@ -97,6 +101,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   private releaseFileIndex: () => void = noop;
   private scanGeneration = 0;
   private readonly scheduler: StartupScanScheduler;
+  private readonly shouldAcceptSubfolders: () => boolean;
   private readonly verdicts = new Map<string, readonly Verdict[]>();
 
   public constructor(params: MisplacedAttachmentComponentConstructorParams) {
@@ -107,6 +112,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     this.getTreatAsAttachmentExtensions = params.getTreatAsAttachmentExtensions ?? ((): readonly string[] => DEFAULT_TREAT_AS_ATTACHMENT_EXTENSIONS);
     this.isSharedAttachmentPath = params.isSharedAttachmentPath ?? ((): boolean => false);
     this.scheduler = params.scheduler ?? new StartupScanScheduler({ app: params.app });
+    this.shouldAcceptSubfolders = params.shouldAcceptSubfolders ?? ((): boolean => false);
   }
 
   /**
@@ -219,7 +225,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
       if (otherPath === notePath) {
         continue;
       }
-      const placement = await getAttachmentPlacement({ app: this.app, attachmentFile, notePath: otherPath });
+      const placement = await getAttachmentPlacement({ app: this.app, attachmentFile, notePath: otherPath, shouldAcceptSubfolders: this.shouldAcceptSubfolders() });
       if (placement.isInProperFolder) {
         return otherPath;
       }
@@ -269,7 +275,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
       if (!attachmentFile || !this.isAttachment(attachmentFile) || this.isSharedAttachmentPath(attachmentFile.path)) {
         continue;
       }
-      const placement = await getAttachmentPlacement({ app: this.app, attachmentFile, notePath });
+      const placement = await getAttachmentPlacement({ app: this.app, attachmentFile, notePath, shouldAcceptSubfolders: this.shouldAcceptSubfolders() });
       const homeNotePath = placement.isInProperFolder ? null : await this.findHomeNotePath(attachmentFile, notePath);
       verdicts.push({ attachmentPath: attachmentFile.path, homeNotePath, ...placement, row });
     }

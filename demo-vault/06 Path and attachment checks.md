@@ -89,7 +89,7 @@ Both quick fixes offer **Undo**, which moves the file back. The buttons above cr
 
 **Path compatibility: every platform** holds every name to all platforms' rules at once. While Windows is checked and **Longest vault folder path** is `0`, the length of the longest Windows vault folder any device has opened the vault from counts too. Each Windows device records it in **Remembered Windows vault folder path**, which syncs with the settings, so a phone judges a path against the Windows folder it must fit under.
 
-**Shared attachment paths** lists folders, globs or `/regular expressions/` where any note may keep attachments, so a link into one is never misplaced. **Treat as attachments** lists the endings of notes that are judged as attachments, `.excalidraw.md` by default.
+**Shared attachment paths** lists folders, globs or `/regular expressions/` where any note may keep attachments, so a link into one is never misplaced. **Accept subfolders of the attachment folder** (on by default) counts an attachment in a subfolder of the attachment folder as in place, such as `Attachments/Diagrams/a.png` when the folder is `Attachments`; it never applies when that folder is the vault root or the note's own folder, whose subfolders hold other notes' files. **Treat as attachments** lists the endings of notes that are judged as attachments, `.excalidraw.md` by default.
 
 A broken link's quick fixes match a moved folder note by its folder's name when its file name is listed in **Folder note file names** (`!.md` and `index.md` by default). On desktop, they also read the renames in the vault's `git` history, unless **Use `git` history for broken links** is off.
 
