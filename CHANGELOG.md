@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 3.0.0
+
+This release has 1 breaking change, 1 fix, 1 improvement and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Breaking changes
+
+- **severity:** read per-note levels from `vaultCaretaker.checkSeverities`
+
+### Fixed
+
+- "Misplaced Attachments" thinks attachments in subfolders are misplaced ([#2](https://github.com/mnaoumov/obsidian-vault-caretaker/issues/2))
+
+### Improved
+
+- **paths:** slice the path walk of the start scan and the vault check
+
+### Documentation
+
+- give #1 its real title in the changelog
+
 ## 2.5.0
 
 This release has 1 new feature and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
