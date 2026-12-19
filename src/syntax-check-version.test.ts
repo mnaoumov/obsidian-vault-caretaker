@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import {
   describe,
   expect,
+  expectTypeOf,
   it
 } from 'vitest';
 
@@ -19,6 +20,7 @@ import {
   SYNTAX_CHECK_FINGERPRINT,
   SYNTAX_CHECK_VERSION
 } from './syntax-check-version.ts';
+import { findSyntaxIssues } from './syntax-checks.ts';
 
 const SOURCE_FOLDER = dirname(fileURLToPath(import.meta.url));
 const ROOT_FOLDER = dirname(SOURCE_FOLDER);
@@ -81,5 +83,11 @@ describe('SYNTAX_CHECK_VERSION', () => {
       fingerprint,
       `The syntax checks' sources changed. If findSyntaxIssues can answer differently for the same text, raise SYNTAX_CHECK_VERSION (now ${String(SYNTAX_CHECK_VERSION)}) in src/syntax-check-version.ts, so every kept result is judged again. Either way, set SYNTAX_CHECK_FINGERPRINT to '${fingerprint}'.`
     ).toBe(SYNTAX_CHECK_FINGERPRINT);
+  });
+
+  it('keys a kept result by the text alone, since no setting changes what the syntax checks answer', () => {
+    // A setting read by findSyntaxIssues would have to be part of the kept result's key, and a change of it would have to
+    // drop the kept results; while it takes the text only, no setting change re-reads a note for syntax.
+    expectTypeOf(findSyntaxIssues).parameters.toEqualTypeOf<[content: string]>();
   });
 });

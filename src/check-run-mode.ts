@@ -57,6 +57,11 @@ export interface CheckRunModeSettings {
 }
 
 /**
+What a change of the run modes restarts: `'all'` for every check, or the groups whose pass restarts alone.
+*/
+export type RunModeRefreshPlan = 'all' | readonly CheckGroup[];
+
+/**
 The group whose pass reports a check.
 */
 export function getCheckGroup(check: ProblemCheck): CheckGroup {
@@ -132,6 +137,22 @@ Whether every check of a group is `Off`, so its run mode does not matter.
 */
 export function isGroupOff(group: CheckGroup, settings: ProblemSeveritySettings): boolean {
   return getGroupChecks(group).every((check) => !isCheckEnabled(check, settings));
+}
+
+/**
+Plans what a change of the run modes restarts.
+
+The master switch and the links group restart every check, since every other pass is followed through the link
+engine's state, which a restart drops. Any other group restarts only its own pass: its problems are kept when it goes on
+demand, which then follows only the paths that list one, and it scans the vault when it goes continuous. A group whose
+effective mode did not change (misplaced attachments chosen continuous while links run on demand) restarts nothing.
+*/
+export function planRunModeRefresh(previous: CheckRunModeSettings, next: CheckRunModeSettings): RunModeRefreshPlan {
+  if (previous.checkMode !== next.checkMode) {
+    return 'all';
+  }
+  const groups = RUN_MODE_GROUPS.filter((group) => isGroupContinuous(group, previous) !== isGroupContinuous(group, next));
+  return groups.includes('links') ? 'all' : groups;
 }
 
 /**

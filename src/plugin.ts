@@ -36,7 +36,10 @@ import {
   Menu
 } from 'obsidian';
 
-import type { CheckGroup } from './check-run-mode.ts';
+import type {
+  CheckGroup,
+  CheckRunModeSettings
+} from './check-run-mode.ts';
 import type { CheckScope } from './check-scope.ts';
 import type { RangedLinkProblem } from './editor-problems.ts';
 import type { ExternalUrlCheckSettings } from './external-url-check-component.ts';
@@ -63,7 +66,8 @@ import {
 import { CheckFixer } from './check-fixer.ts';
 import {
   getProblemGroup,
-  isGroupContinuous
+  isGroupContinuous,
+  planRunModeRefresh
 } from './check-run-mode.ts';
 import {
   isInScope,
@@ -141,7 +145,7 @@ interface AppliedSettings {
   readonly fixModes: string;
   readonly htmlRules: readonly unknown[];
   readonly pathRules: readonly (boolean | number | string)[];
-  readonly runModes: string;
+  readonly runModes: CheckRunModeSettings;
   readonly severityRules: string;
 }
 
@@ -636,9 +640,13 @@ export class Plugin extends PluginBase {
     const apply = (): void => {
       const previous = applied;
       applied = getAppliedSettings(settingsComponent.settings);
-      if (applied.runModes !== previous.runModes) {
+      const runModePlan = planRunModeRefresh(previous.runModes, applied.runModes);
+      if (runModePlan === 'all') {
         this.restartChecks(checks);
         return;
+      }
+      for (const group of runModePlan) {
+        refreshGroup(checks, group);
       }
       if (applied.fixModes !== previous.fixModes) {
         this.autoFixComponent?.fixAll();
@@ -811,7 +819,7 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
     fixModes: JSON.stringify(settings.checkFixModes),
     htmlRules: [isCheckEnabled('html', settings), isCheckEnabled('missing-html-resource', settings)],
     pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms],
-    runModes: JSON.stringify([settings.checkMode, settings.checkRunModes]),
+    runModes: { checkMode: settings.checkMode, checkRunModes: { ...settings.checkRunModes } },
     severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides, settings.reportPath])
   };
 }
@@ -827,5 +835,40 @@ function judgeStaleNote(app: App, engine: LinkEngine, path: string): void {
   engine.dropVanishedSources();
   if (app.vault.getFileByPath(path)) {
     engine.checkLinks([path]);
+  }
+}
+
+/**
+Restarts the pass of one group whose run mode changed. Links never come here: they restart every check.
+*/
+function refreshGroup(checks: CheckComponents, group: CheckGroup): void {
+  switch (group) {
+    case 'community-plugins': {
+      checks.communityPluginComponent.refresh();
+      break;
+    }
+    case 'html': {
+      checks.htmlCheckComponent.refreshAll();
+      break;
+    }
+    case 'links': {
+      throw new Error('A change of the links run mode restarts every check.');
+    }
+    case 'misplaced-attachments': {
+      checks.misplacedAttachmentComponent.refresh();
+      break;
+    }
+    case 'paths': {
+      checks.pathCompatibilityComponent.refresh();
+      break;
+    }
+    case 'syntax': {
+      checks.syntaxCheckComponent.refresh();
+      break;
+    }
+    default: {
+      const unknownGroup: never = group;
+      throw new Error(`Unknown check group: ${String(unknownGroup)}`);
+    }
   }
 }
