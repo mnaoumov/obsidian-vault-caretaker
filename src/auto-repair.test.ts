@@ -14,7 +14,10 @@ import {
   detectHeadingEdit,
   isSplitImePasteStart,
   matchCutPaste,
-  matchSplitImePaste
+  matchSplitImePaste,
+  readBlockId,
+  readBlockIds,
+  renameBlockIdsInContent
 } from './auto-repair.ts';
 
 describe('repair evidence', () => {
@@ -127,5 +130,19 @@ describe('repair evidence', () => {
     expect(isSplitImePasteStart(cut, EditorState.create({ doc: '' }).update({ annotations: Transaction.userEvent.of('input.type.compose'), changes: { from: 0, insert: '# Alpha' } }))).toBe(false);
     expect(isSplitImePasteStart(state.update({ changes: { from: 0, to: text.length } }), first)).toBe(false);
     expect(isSplitImePasteStart(EditorState.create({ doc: '\n' }).update({ annotations: Transaction.userEvent.of('delete.cut'), changes: { from: 0, to: 1 } }), EditorState.create({ doc: 'x' }).update({ annotations: Transaction.userEvent.of('input.type'), changes: { from: 1, insert: '' } }))).toBe(false);
+  });
+});
+
+describe('block id lines', () => {
+  it('reads the ids a note defines, with their letter case', () => {
+    expect(readBlockId('Text ^Court-Reply\r')).toBe('Court-Reply');
+    expect(readBlockId('Text ^')).toBeNull();
+    expect(readBlockId('Text^abc')).toBeNull();
+    expect(readBlockIds('A ^one\nB\n\n^Two\n')).toEqual(['one', 'Two']);
+  });
+
+  it('renames ids by their lowercase old id, keeping the text around them', () => {
+    const renamed = renameBlockIdsInContent('A ^K3x9q2 \r\nB ^abc\n^k3x9q2-x\n', new Map([['abc', 'court-reply'], ['k3x9q2', 'photo']]));
+    expect(renamed).toBe('A ^photo \r\nB ^court-reply\n^k3x9q2-x\n');
   });
 });

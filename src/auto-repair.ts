@@ -141,6 +141,38 @@ export function matchSplitImePaste(cut: Transaction, first: Transaction, second:
 }
 
 /**
+Reads the block id a line defines, or nothing; the id keeps its letter case.
+*/
+export function readBlockId(line: string): null | string {
+  const id = readBlockIdLine(line)?.id ?? '';
+  return id === '' ? null : id;
+}
+
+/**
+Lists the block ids the note defines, in order, with their letter case. An id inside code is listed too: it can only
+make an id look taken, never free.
+*/
+export function readBlockIds(content: string): string[] {
+  return content.split('\n').map((line) => readBlockId(line)).filter((id) => id !== null);
+}
+
+/**
+Renames block ids where they are defined, keyed by the old id in lowercase, as Obsidian matches them. The text before
+each id and after it is kept.
+*/
+export function renameBlockIdsInContent(content: string, newIds: ReadonlyMap<string, string>): string {
+  return content.split('\n').map((line) => {
+    const blockIdLine = readBlockIdLine(line);
+    const newId = blockIdLine && newIds.get(blockIdLine.id.toLowerCase());
+    if (!blockIdLine || newId === undefined || newId === null) {
+      return line;
+    }
+    const rest = line.slice(blockIdLine.prefix.length + 1 + blockIdLine.id.length);
+    return `${blockIdLine.prefix}^${newId}${rest}`;
+  }).join('\n');
+}
+
+/**
 Finds the only line that differs, or nothing when several lines differ or the number of lines does.
 */
 function findChangedLine(before: string, after: string): ChangedLine | null {
