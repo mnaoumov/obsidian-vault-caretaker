@@ -50,6 +50,16 @@ const POLL_INTERVAL_IN_MILLISECONDS = 1000;
 const STABLE_POLLS_REQUIRED = 3;
 const PHASE_TIMEOUT_IN_MILLISECONDS = 540_000;
 const TEST_TIMEOUT_IN_MILLISECONDS = 600_000;
+/*
+After the outside batch Obsidian queues about 1.15 million link resolutions (every note about 33 times) and works
+through them at 210-340 a second: about an hour per direction, measured on 2026-12-18. So a phase waits for that queue
+too, and the line runs only when asked for, with `SPEED_BUDGET_OUTSIDE_BATCH=1`.
+*/
+const OUTSIDE_BATCH_TEST_TIMEOUT_IN_MILLISECONDS = 18_000_000;
+const OUTSIDE_BATCH_PHASE_TIMEOUT_IN_MILLISECONDS = 7_200_000;
+const isOutsideBatchEnabled = process.env['SPEED_BUDGET_OUTSIDE_BATCH'] === '1';
+// How often a long phase logs what it still waits on.
+const PROGRESS_LOG_INTERVAL_IN_MILLISECONDS = 15_000;
 
 /**
 How many notes the outside batch renames, with every link to them rewritten: the 548 files of the batch the owner saw
@@ -57,6 +67,18 @@ reported as broken links minutes later.
 */
 const OUTSIDE_BATCH_SIZE = 500;
 const OUTSIDE_BATCH_SUFFIX = '-renamed';
+
+/**
+Obsidian's queue of notes whose links it resolves again (`metadataCache.linkResolverQueue`), not in the typings.
+*/
+interface LinkResolverQueue {
+  readonly items?: LinkResolverQueueItems;
+}
+
+interface LinkResolverQueueItems {
+  readonly offset: number;
+  readonly queue: readonly unknown[];
+}
 
 type PhaseKind =
   | 'check-reference'
@@ -85,7 +107,10 @@ interface PhaseMeasurement {
 interface ProbeStatus extends PhaseMeasurement {
   readonly error: null | string;
   readonly isDone: boolean;
+  readonly metadataTaskCount: number;
+  readonly pendingLinkChangeCount: number;
   readonly pendingScanCount: number;
+  readonly resolverQueueLength: number;
 }
 
 interface SpeedBudgetProbe {
@@ -114,6 +139,8 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
   // A marker line in the log, so a profiler attached from outside can start at a phase.
   console.warn(`Speed budget phase: ${phaseKind}`);
   let stablePolls = 0;
+  let lastProgressLogAt = Date.now();
+  const isOutsideBatch = phaseKind === 'outside-rename' || phaseKind === 'outside-rename-back';
   const status = await pollInObsidian({
     input: {
       batchSize: OUTSIDE_BATCH_SIZE,
@@ -133,6 +160,9 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
       }
       const plugin = app.plugins.getPlugin(pluginId) as null | Plugin;
       const pendingLinkChangeCount = plugin?.pendingLinkChangeCount ?? 0;
+      // Obsidian's own queue of notes whose links it resolves again; not in the typings.
+      const resolverItems = (Reflect.get(app.metadataCache, 'linkResolverQueue') as LinkResolverQueue | undefined)?.items;
+      const resolverQueueLength = resolverItems ? resolverItems.queue.length - resolverItems.offset : 0;
       const end = probe.done ? Math.max(probe.lastPendingAt, probe.startedAt) : performance.now();
       return {
         durationInMilliseconds: end - probe.startedAt,
@@ -141,9 +171,12 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
         isDone: probe.done,
         longestTaskInMilliseconds: probe.longestTaskInMilliseconds,
         longTaskTotalInMilliseconds: probe.longTaskTotalInMilliseconds,
+        metadataTaskCount: app.metadataCache.inProgressTaskCount,
         onloadInMilliseconds: probe.onloadInMilliseconds,
-        pendingScanCount: (plugin?.pendingScanCount ?? 0) + pendingLinkChangeCount + app.metadataCache.inProgressTaskCount,
-        readCount: probe.readCount
+        pendingLinkChangeCount,
+        pendingScanCount: (plugin?.pendingScanCount ?? 0) + pendingLinkChangeCount + app.metadataCache.inProgressTaskCount + resolverQueueLength,
+        readCount: probe.readCount,
+        resolverQueueLength
       };
     },
     async start({ app, batchSize, batchSuffix, phaseKind: kind, pluginId, probeKey, referencePluginId, sampleIntervalInMilliseconds, syntaxResultStoreId }): Promise<void> {
@@ -188,7 +221,9 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
       const sampler = window.setInterval(() => {
         probe.heapPeakInBytes = Math.max(probe.heapPeakInBytes, readHeap());
         const plugin = app.plugins.getPlugin(pluginId) as null | Plugin;
-        if ((plugin?.pendingScanCount ?? 0) + (plugin?.pendingLinkChangeCount ?? 0) + app.metadataCache.inProgressTaskCount > 0) {
+        const resolverItems = (Reflect.get(app.metadataCache, 'linkResolverQueue') as LinkResolverQueue | undefined)?.items;
+        const resolverQueueLength = resolverItems ? resolverItems.queue.length - resolverItems.offset : 0;
+        if ((plugin?.pendingScanCount ?? 0) + (plugin?.pendingLinkChangeCount ?? 0) + app.metadataCache.inProgressTaskCount + resolverQueueLength > 0) {
           probe.lastPendingAt = performance.now();
         }
       }, sampleIntervalInMilliseconds);
@@ -451,13 +486,19 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
         fail(error);
       }
     },
-    timeoutInMilliseconds: PHASE_TIMEOUT_IN_MILLISECONDS,
+    timeoutInMilliseconds: isOutsideBatch ? OUTSIDE_BATCH_PHASE_TIMEOUT_IN_MILLISECONDS : PHASE_TIMEOUT_IN_MILLISECONDS,
     timeoutMessage: `the ${phaseKind} phase to end`,
     until(result) {
       if (result.error) {
         return true;
       }
       stablePolls = result.isDone && result.pendingScanCount === 0 ? stablePolls + 1 : 0;
+      if (Date.now() - lastProgressLogAt >= PROGRESS_LOG_INTERVAL_IN_MILLISECONDS) {
+        lastProgressLogAt = Date.now();
+        console.warn(
+          `Speed budget phase ${phaseKind}: ${String(Math.round(result.durationInMilliseconds / 1000))} s, done ${String(result.isDone)}, pending ${String(result.pendingScanCount)} (link changes ${String(result.pendingLinkChangeCount)}, metadata tasks ${String(result.metadataTaskCount)}, link resolutions ${String(result.resolverQueueLength)}), long tasks ${String(Math.round(result.longTaskTotalInMilliseconds))} ms, longest ${String(Math.round(result.longestTaskInMilliseconds))} ms`
+        );
+      }
       return stablePolls >= STABLE_POLLS_REQUIRED;
     }
   });
@@ -546,7 +587,7 @@ describe('Speed budget on an owner-sized vault', () => {
     expect(check.longestTaskInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
-  it('judges a batch of 500 renames made outside Obsidian without a main-thread task over budget of its own', async () => {
+  it.runIf(isOutsideBatchEnabled)('judges a batch of 500 renames made outside Obsidian without a main-thread task over budget of its own', async () => {
     // The reference: Obsidian alone takes the batch in, with the plugin off.
     await measurePhase('disable');
     const reference = await measurePhase('outside-rename');
@@ -558,5 +599,5 @@ describe('Speed budget on an owner-sized vault', () => {
     // Obsidian's own indexing of the batch can hold the thread longer than the budget; the plugin must add no longer task.
     expect(batch.longestTaskInMilliseconds).toBeLessThanOrEqual(Math.max(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS, reference.longestTaskInMilliseconds));
     expect(batch.heapPeakInBytes).toBeLessThanOrEqual(SPEED_BUDGET_HEAP_PEAK_IN_BYTES);
-  }, TEST_TIMEOUT_IN_MILLISECONDS);
+  }, OUTSIDE_BATCH_TEST_TIMEOUT_IN_MILLISECONDS);
 });

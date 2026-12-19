@@ -60,6 +60,12 @@ export class LinkEngineComponent extends ComponentEx {
   private eventTimes: number[] = [];
   private isInBurst = false;
   private readonly pending: LinkChange[] = [];
+  /**
+  The `changed` and `resolved` changes already queued, by kind and path. Obsidian re-resolves every note about 33 times
+  after 500 renames made outside it in a 37,750-note vault (1.15 million `resolve` events over about an hour), and each
+  would otherwise wait in the queue until the burst ends.
+  */
+  private readonly pendingKeys = new Set<string>();
   private quietTimeoutId: null | number = null;
   private readonly scheduler: StartupScanScheduler;
   private slicedComparisonCount = 0;
@@ -75,7 +81,7 @@ export class LinkEngineComponent extends ComponentEx {
     this.active = true;
     this.register(() => {
       this.active = false;
-      this.pending.length = 0;
+      this.takePending();
       this.eventTimes.length = 0;
       this.isInBurst = false;
       this.clearQuietTimer();
@@ -97,7 +103,7 @@ export class LinkEngineComponent extends ComponentEx {
         return;
       }
       this.clearQuietTimer();
-      this.engine.updateMany(this.pending.splice(0));
+      this.engine.updateMany(this.takePending());
     }));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
       if (file instanceof TFile) {
@@ -122,7 +128,12 @@ export class LinkEngineComponent extends ComponentEx {
   private changed(change: LinkChange): void {
     this.recordEvent();
     if (this.isInBurst || this.pending.length > 0) {
-      this.pending.push(change);
+      // A `changed` or `resolved` change only names a path to judge again, so a second one of a queued path adds nothing.
+      const key = `${change.kind}\n${change.path}`;
+      if (!this.pendingKeys.has(key)) {
+        this.pendingKeys.add(key);
+        this.pending.push(change);
+      }
       if (this.isInBurst) {
         this.armQuietTimer();
       }
@@ -145,7 +156,7 @@ export class LinkEngineComponent extends ComponentEx {
     this.isInBurst = false;
     this.eventTimes.length = 0;
     // The timer is armed only with a change queued, and a resolved event that takes the queue clears it.
-    const changes = this.pending.splice(0);
+    const changes = this.takePending();
     if (wasInBurst) {
       this.slicedComparisonCount++;
       invokeAsyncSafely(async () => {
@@ -180,5 +191,10 @@ export class LinkEngineComponent extends ComponentEx {
 
     this.isInBurst = true;
     this.armQuietTimer();
+  }
+
+  private takePending(): LinkChange[] {
+    this.pendingKeys.clear();
+    return this.pending.splice(0);
   }
 }
