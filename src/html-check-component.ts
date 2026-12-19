@@ -1,4 +1,7 @@
-import type { App } from 'obsidian';
+import type {
+  App,
+  TAbstractFile
+} from 'obsidian';
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import { watchPluginApi } from '@mnaoumov/obsidian-lib/plugin/plugin-api';
@@ -6,7 +9,10 @@ import {
   invokeAsyncSafely,
   sleep
 } from '@mnaoumov/typescript-lib/async';
-import { debounce } from 'obsidian';
+import {
+  debounce,
+  TFile
+} from 'obsidian';
 
 import type {
   AdvancedMetadataCacheHtmlApi,
@@ -21,7 +27,9 @@ import {
 } from './advanced-metadata-cache.ts';
 import {
   findMissingHtmlResources,
-  getHtmlResourceRanges
+  getHtmlResourceDependencyNames,
+  getHtmlResourceRanges,
+  isHtmlResourceDependency
 } from './html-resources.ts';
 import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 
@@ -68,6 +76,11 @@ export interface HtmlCheckComponentConstructorParams {
 /**
 What the provider answered for one note: its diagnostics and its HTML resource tags.
 */
+/**
+A file's name, as {@link TFile} splits it.
+*/
+type FileNameParts = Pick<TFile, 'basename' | 'extension' | 'name'>;
+
 interface HtmlNoteAnswer {
   readonly diagnostics: readonly HtmlDiagnostic[];
   readonly resourceRanges: readonly HtmlRange[];
@@ -79,8 +92,8 @@ Feeds the engine HTML problems from `Advanced Metadata Cache`'s shared HTML inde
 Nothing here parses Markdown or HTML: the provider keeps one persisted index of each note's HTML candidates and judges
 them through Obsidian's own sanitizer. One query per note at layout ready, then one per metadata change. The `src` of
 each resource tag the provider indexed (`<img>`, `<audio>`, `<video>`, `<source>`) is resolved here as the reading view
-resolves it, and resolved again when files are created, deleted or renamed, so a missing file is reported and an added
-one clears it. While the provider is missing, or answers `null` because its opt-in `HTML` module is off, the status
+resolves it, and resolved again when a file whose name a tag names is created, deleted or renamed, so a missing file is
+reported and an added one clears it; the other notes are left alone. While the provider is missing, or answers `null` because its opt-in `HTML` module is off, the status
 says the vault was not checked, so an empty list never reads as a clean vault.
 */
 export class HtmlCheckComponent extends ComponentEx {
@@ -111,6 +124,10 @@ export class HtmlCheckComponent extends ComponentEx {
   private api: AdvancedMetadataCacheHtmlApi | null = null;
   private readonly app: App;
   private readonly changedDuringScan = new Set<string>();
+  /**
+  The file names each kept answer's resource tags name, which decide whose tags a file event can change.
+  */
+  private readonly dependencyNames = new Map<string, ReadonlySet<string>>();
   private readonly engine: LinkEngine;
   private readonly isEnabled: () => boolean;
   private isScanning = false;
@@ -123,7 +140,16 @@ export class HtmlCheckComponent extends ComponentEx {
     true
   );
 
+  /**
+  The notes whose kept answers the next resolve-again publishes.
+  */
+  private readonly resolveAgainPaths = new Set<string>();
   private readonly scheduler: StartupScanScheduler;
+  /**
+  Whether the next resolve-again publishes every kept answer: a folder was deleted or renamed, which moves files
+  whose names nobody tracks.
+  */
+  private shouldResolveAllAgain = false;
   private readonly uncheckedPaths = new Set<string>();
 
   public constructor(params: HtmlCheckComponentConstructorParams) {
@@ -178,23 +204,30 @@ export class HtmlCheckComponent extends ComponentEx {
       }
       invokeAsyncSafely(() => this.refresh(file.path, this.abortController.signal));
     }));
-    this.registerEvent(this.app.vault.on('create', () => {
-      this.scheduleResolveAgain();
+    this.registerEvent(this.app.vault.on('create', (file) => {
+      // A new folder holds nothing yet; each file put in it has its own event.
+      if (file instanceof TFile) {
+        this.scheduleResolveAgain(file);
+      }
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
-      this.answers.delete(file.path);
-      this.scheduleResolveAgain();
+      this.forgetAnswer(file.path);
+      this.scheduleResolveAgain(file);
       if (this.uncheckedPaths.delete(file.path)) {
         this.onStatusChanged();
       }
     }));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
       const answer = this.answers.get(oldPath);
-      if (answer) {
-        this.answers.delete(oldPath);
+      const names = this.dependencyNames.get(oldPath);
+      if (answer && names) {
+        this.forgetAnswer(oldPath);
         this.answers.set(file.path, answer);
+        this.dependencyNames.set(file.path, names);
+        // Its relative `src` values now resolve from another folder.
+        this.resolveAgainPaths.add(file.path);
       }
-      this.scheduleResolveAgain();
+      this.scheduleResolveAgain(file, getFileNameParts(oldPath));
       if (this.uncheckedPaths.delete(oldPath)) {
         this.uncheckedPaths.add(file.path);
       }
@@ -216,6 +249,9 @@ export class HtmlCheckComponent extends ComponentEx {
     this.api = api;
     this.uncheckedPaths.clear();
     this.answers.clear();
+    this.dependencyNames.clear();
+    this.resolveAgainPaths.clear();
+    this.shouldResolveAllAgain = false;
     this.resolveAgainDebounced.cancel();
     this.changedDuringScan.clear();
     const shouldScan = api !== null && this.isEnabled() && this.engine.isContinuous('html');
@@ -230,17 +266,24 @@ export class HtmlCheckComponent extends ComponentEx {
     });
   }
 
+  private forgetAnswer(path: string): void {
+    this.answers.delete(path);
+    this.dependencyNames.delete(path);
+    this.resolveAgainPaths.delete(path);
+  }
+
   private publish(path: string, answer: HtmlNoteAnswer | null): void {
     if (answer === null) {
-      this.answers.delete(path);
+      this.forgetAnswer(path);
       this.uncheckedPaths.add(path);
       return;
     }
     this.uncheckedPaths.delete(path);
     if (answer.resourceRanges.length > 0) {
       this.answers.set(path, answer);
+      this.dependencyNames.set(path, getHtmlResourceDependencyNames(answer.resourceRanges));
     } else {
-      this.answers.delete(path);
+      this.forgetAnswer(path);
     }
     this.publishAnswer(path, answer);
   }
@@ -289,11 +332,18 @@ export class HtmlCheckComponent extends ComponentEx {
   }
 
   /**
-  Resolves the known resource tags of every note again, against the files as they are now.
+  Resolves the known resource tags of the notes a file event touched again (of every note after a folder event), against
+  the files as they are now.
   */
   private resolveAgain(): void {
+    const isAll = this.shouldResolveAllAgain;
+    const paths = new Set(this.resolveAgainPaths);
+    this.shouldResolveAllAgain = false;
+    this.resolveAgainPaths.clear();
     for (const [path, answer] of this.answers) {
-      this.publishAnswer(path, answer);
+      if (isAll || paths.has(path)) {
+        this.publishAnswer(path, answer);
+      }
     }
   }
 
@@ -330,11 +380,33 @@ export class HtmlCheckComponent extends ComponentEx {
     this.onStatusChanged();
   }
 
-  private scheduleResolveAgain(): void {
-    if (this.answers.size > 0) {
+  /**
+  Queues the notes whose resource tags name the file, under its current name or the given former one; a folder queues
+  every note.
+  */
+  private scheduleResolveAgain(file: TAbstractFile, formerName?: FileNameParts): void {
+    if (file instanceof TFile) {
+      for (const [path, names] of this.dependencyNames) {
+        if (isHtmlResourceDependency(names, file) || (formerName !== undefined && isHtmlResourceDependency(names, formerName))) {
+          this.resolveAgainPaths.add(path);
+        }
+      }
+    } else {
+      this.shouldResolveAllAgain = true;
+    }
+    if ((this.shouldResolveAllAgain ? this.answers.size : this.resolveAgainPaths.size) > 0) {
       this.resolveAgainDebounced();
     }
   }
+}
+
+/**
+The name of a file at a path, split as {@link TFile} splits it.
+*/
+function getFileNameParts(path: string): FileNameParts {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const dotIndex = name.lastIndexOf('.');
+  return dotIndex > 0 ? { basename: name.slice(0, dotIndex), extension: name.slice(dotIndex + 1), name } : { basename: name, extension: '', name };
 }
 
 /**

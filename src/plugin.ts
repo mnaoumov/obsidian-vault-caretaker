@@ -38,7 +38,8 @@ import {
 
 import type {
   CheckGroup,
-  CheckRunModeSettings
+  CheckRunModeSettings,
+  SingleRefreshGroup
 } from './check-run-mode.ts';
 import type { CheckScope } from './check-scope.ts';
 import type { RangedLinkProblem } from './editor-problems.ts';
@@ -138,6 +139,27 @@ import { VaultChecker } from './vault-checker.ts';
 const DEFAULT_SETTINGS: ReadonlyPluginSettings<PluginSettings> = new PluginSettings();
 const MILLISECONDS_PER_SECOND = 1000;
 const MILLISECONDS_PER_HOUR = 3_600_000;
+
+/**
+Restarts the pass of one group whose run mode changed; links restart every check instead.
+*/
+const GROUP_REFRESHERS: Readonly<Record<SingleRefreshGroup, (checks: CheckComponents) => void>> = {
+  'community-plugins': (checks) => {
+    checks.communityPluginComponent.refresh();
+  },
+  'html': (checks) => {
+    checks.htmlCheckComponent.refreshAll();
+  },
+  'misplaced-attachments': (checks) => {
+    checks.misplacedAttachmentComponent.refresh();
+  },
+  'paths': (checks) => {
+    checks.pathCompatibilityComponent.refresh();
+  },
+  'syntax': (checks) => {
+    checks.syntaxCheckComponent.refresh();
+  }
+};
 
 interface AppliedSettings {
   readonly attachmentRules: readonly unknown[];
@@ -646,7 +668,7 @@ export class Plugin extends PluginBase {
         return;
       }
       for (const group of runModePlan) {
-        refreshGroup(checks, group);
+        GROUP_REFRESHERS[group](checks);
       }
       if (applied.fixModes !== previous.fixModes) {
         this.autoFixComponent?.fixAll();
@@ -835,40 +857,5 @@ function judgeStaleNote(app: App, engine: LinkEngine, path: string): void {
   engine.dropVanishedSources();
   if (app.vault.getFileByPath(path)) {
     engine.checkLinks([path]);
-  }
-}
-
-/**
-Restarts the pass of one group whose run mode changed. Links never come here: they restart every check.
-*/
-function refreshGroup(checks: CheckComponents, group: CheckGroup): void {
-  switch (group) {
-    case 'community-plugins': {
-      checks.communityPluginComponent.refresh();
-      break;
-    }
-    case 'html': {
-      checks.htmlCheckComponent.refreshAll();
-      break;
-    }
-    case 'links': {
-      throw new Error('A change of the links run mode restarts every check.');
-    }
-    case 'misplaced-attachments': {
-      checks.misplacedAttachmentComponent.refresh();
-      break;
-    }
-    case 'paths': {
-      checks.pathCompatibilityComponent.refresh();
-      break;
-    }
-    case 'syntax': {
-      checks.syntaxCheckComponent.refresh();
-      break;
-    }
-    default: {
-      const unknownGroup: never = group;
-      throw new Error(`Unknown check group: ${String(unknownGroup)}`);
-    }
   }
 }

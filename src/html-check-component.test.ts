@@ -474,6 +474,49 @@ describe('HTML resource tags pointing at a missing file', () => {
     expect(setHtmlDiagnostics).not.toHaveBeenCalled();
   });
 
+  it('resolves again only the notes whose tags name the created, deleted or renamed file', async () => {
+    const { app, component, engine, ready } = await setup();
+    await app.vault.create('A.md', '');
+    await app.vault.create('B.md', '');
+    await app.vault.create('Page link.md', '');
+    await app.vault.create('Web.md', '');
+    const tags: Record<string, HtmlRange[]> = {
+      'A.md': [resourceTag('<img src="A.PNG">', 'img', 0)],
+      'B.md': [resourceTag('<img src="sub/b%20x.png">', 'img', 0)],
+      'Page link.md': [resourceTag('<img src="Page">', 'img', 0)],
+      'Web.md': [resourceTag('<img src="https://example.com/a.png">', 'img', 0)]
+    };
+    publish(app, () => Promise.resolve([]), (path) => Promise.resolve(tags[path] ?? []));
+    component.load();
+    ready();
+    await vi.waitFor(() => {
+      expect(engine.getProblems('B.md')).toHaveLength(1);
+    });
+    const setHtmlDiagnostics = vi.spyOn(engine, 'setHtmlDiagnostics');
+    async function resolvedAfter(action: () => Promise<unknown>): Promise<string[]> {
+      setHtmlDiagnostics.mockClear();
+      await action();
+      await sleep({ milliseconds: RESOLVE_AGAIN_SETTLED_IN_MILLISECONDS });
+      return setHtmlDiagnostics.mock.calls.map(([path]) => path).sort();
+    }
+
+    // The name is matched case-insensitively.
+    expect(await resolvedAfter(() => app.vault.createBinary('a.png', new ArrayBuffer(0)))).toEqual(['A.md']);
+    expect(await resolvedAfter(() => app.vault.createBinary('other.png', new ArrayBuffer(0)))).toEqual([]);
+    // A link path with no extension names a note; the new note is also judged on its own metadata change.
+    expect(await resolvedAfter(() => app.vault.create('Page.md', ''))).toEqual(['Page link.md', 'Page.md']);
+    expect(await resolvedAfter(() => app.vault.createFolder('Empty'))).toEqual([]);
+    // Both the former and the new name count.
+    expect(await resolvedAfter(() => app.vault.rename(ensureNonNullable(app.vault.getFileByPath('a.png')), 'b x.png'))).toEqual(['A.md', 'B.md']);
+    expect(await resolvedAfter(() => app.fileManager.trashFile(ensureNonNullable(app.vault.getFileByPath('other.png'))))).toEqual([]);
+    expect(await resolvedAfter(() => app.fileManager.trashFile(ensureNonNullable(app.vault.getFileByPath('b x.png'))))).toEqual(['B.md']);
+    // A renamed note resolves its own relative tags again.
+    expect(await resolvedAfter(() => app.vault.rename(ensureNonNullable(app.vault.getFileByPath('B.md')), 'B2.md'))).toEqual(['B2.md']);
+    // A folder moves files whose names nobody tracks, so every note with resource tags is resolved again.
+    const folder = ensureNonNullable(app.vault.getFolderByPath('Empty'));
+    expect(await resolvedAfter(() => app.vault.rename(folder, 'Moved'))).toEqual(['A.md', 'B2.md', 'Page link.md', 'Web.md']);
+  });
+
   it('counts a note whose ranges the provider cannot answer as not checked', async () => {
     const { app, component, ready } = await setup();
     publish(app, () => Promise.resolve([]), () => Promise.resolve(null));

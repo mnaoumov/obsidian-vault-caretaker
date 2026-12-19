@@ -59,7 +59,12 @@ export interface CheckRunModeSettings {
 /**
 What a change of the run modes restarts: `'all'` for every check, or the groups whose pass restarts alone.
 */
-export type RunModeRefreshPlan = 'all' | readonly CheckGroup[];
+export type RunModeRefreshPlan = 'all' | readonly SingleRefreshGroup[];
+
+/**
+A group whose pass restarts alone when its run mode changes: every group but links.
+*/
+export type SingleRefreshGroup = Exclude<CheckGroup, 'links'>;
 
 /**
 The group whose pass reports a check.
@@ -152,7 +157,7 @@ export function planRunModeRefresh(previous: CheckRunModeSettings, next: CheckRu
     return 'all';
   }
   const groups = RUN_MODE_GROUPS.filter((group) => isGroupContinuous(group, previous) !== isGroupContinuous(group, next));
-  return groups.includes('links') ? 'all' : groups;
+  return groups.includes('links') ? 'all' : groups.filter((group): group is SingleRefreshGroup => group !== 'links');
 }
 
 /**
