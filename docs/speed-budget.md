@@ -29,6 +29,7 @@ The longest-task line leaves out the tasks that start inside the `enablePlugin` 
 2. Measure on a quiet machine only. Every line is wall time or main-thread time: with an Android emulator and another run beside it, the first-start scans took 430 s and Obsidian's file-system queue timed out.
 3. A probe on `window` samples what one evaluation cannot see: long tasks through a `longtask` observer, the heap every 50 ms, the notes read through `vault.cachedRead`, and when `Plugin.pendingScanCount` was last nonzero.
 4. To find a task over budget, record a CPU profile of the phase over CDP while the benchmark runs and split it into tasks. Whole-vault walks size their batches by time (`src/adaptive-batch-size.ts`, 50 ms a batch), and the check's link slices each run in a task of their own.
+5. Start that profile before the phase's work. A main thread held for minutes answers no CDP call at all, not even `Profiler.enable` or a worker's `Runtime.evaluate`, and the benchmark's own evaluation dies at the harness's 600 s cap. A profiler started earlier keeps sampling, and its `Profiler.stop` is answered once the thread is free. The benchmark prints `Speed budget phase: <kind>` before each phase and the owned instance's `cdpPort=<n>` at launch, so a script can watch the log, connect to the page target at that marker, and start profiling. To reproduce the outside batch fast, run the batch with the plugin on and fewer renames: 100 already showed the 37.8 s task of 2026-12-18.
 
 ## Measurements
 
