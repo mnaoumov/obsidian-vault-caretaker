@@ -14,7 +14,10 @@
  * with them kept (any later start with no change).
  */
 
-import type { TFile } from 'obsidian';
+import type {
+  FileSystemAdapter,
+  TFile
+} from 'obsidian';
 
 import { pollInObsidian } from 'obsidian-integration-testing';
 import {
@@ -48,6 +51,13 @@ const STABLE_POLLS_REQUIRED = 3;
 const PHASE_TIMEOUT_IN_MILLISECONDS = 540_000;
 const TEST_TIMEOUT_IN_MILLISECONDS = 600_000;
 
+/**
+How many notes the outside batch renames, with every link to them rewritten: the 548 files of the batch the owner saw
+reported as broken links minutes later.
+*/
+const OUTSIDE_BATCH_SIZE = 500;
+const OUTSIDE_BATCH_SUFFIX = '-renamed';
+
 type PhaseKind =
   | 'check-reference'
   | 'check'
@@ -56,12 +66,18 @@ type PhaseKind =
   | 'enable-reference'
   | 'enable'
   | 'first-start'
+  | 'outside-rename-back'
+  | 'outside-rename'
   | 'settle';
 
 interface PhaseMeasurement {
   readonly durationInMilliseconds: number;
   readonly heapPeakInBytes: number;
   readonly longestTaskInMilliseconds: number;
+  /**
+  The main-thread time of every long task of the phase, the load of the plugin left out.
+  */
+  readonly longTaskTotalInMilliseconds: number;
   readonly onloadInMilliseconds: number;
   readonly readCount: number;
 }
@@ -78,6 +94,7 @@ interface SpeedBudgetProbe {
   readonly heapPeakInBytes: number;
   readonly lastPendingAt: number;
   readonly longestTaskInMilliseconds: number;
+  readonly longTaskTotalInMilliseconds: number;
   readonly onloadInMilliseconds: number;
   readonly readCount: number;
   readonly startedAt: number;
@@ -99,6 +116,8 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
   let stablePolls = 0;
   const status = await pollInObsidian({
     input: {
+      batchSize: OUTSIDE_BATCH_SIZE,
+      batchSuffix: OUTSIDE_BATCH_SUFFIX,
       phaseKind,
       pluginId: PLUGIN_ID,
       probeKey: PROBE_KEY,
@@ -113,6 +132,7 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
         throw new Error('The speed budget probe is missing');
       }
       const plugin = app.plugins.getPlugin(pluginId) as null | Plugin;
+      const pendingLinkChangeCount = plugin?.pendingLinkChangeCount ?? 0;
       const end = probe.done ? Math.max(probe.lastPendingAt, probe.startedAt) : performance.now();
       return {
         durationInMilliseconds: end - probe.startedAt,
@@ -120,17 +140,26 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
         heapPeakInBytes: probe.heapPeakInBytes,
         isDone: probe.done,
         longestTaskInMilliseconds: probe.longestTaskInMilliseconds,
+        longTaskTotalInMilliseconds: probe.longTaskTotalInMilliseconds,
         onloadInMilliseconds: probe.onloadInMilliseconds,
-        pendingScanCount: plugin?.pendingScanCount ?? 0,
+        pendingScanCount: (plugin?.pendingScanCount ?? 0) + pendingLinkChangeCount + app.metadataCache.inProgressTaskCount,
         readCount: probe.readCount
       };
     },
-    async start({ app, phaseKind: kind, pluginId, probeKey, referencePluginId, sampleIntervalInMilliseconds, syntaxResultStoreId }): Promise<void> {
+    async start({ app, batchSize, batchSuffix, phaseKind: kind, pluginId, probeKey, referencePluginId, sampleIntervalInMilliseconds, syntaxResultStoreId }): Promise<void> {
       interface ComponentTree {
         readonly _children?: readonly ComponentTree[];
       }
       interface ConsistencyChecker {
         readonly checkConsistency: () => Promise<void>;
+      }
+      interface FileSystemPromises {
+        readonly readFile: (path: string, encoding: 'utf-8') => Promise<string>;
+        readonly rename: (oldPath: string, newPath: string) => Promise<void>;
+        readonly writeFile: (path: string, text: string, encoding: 'utf-8') => Promise<void>;
+      }
+      interface FileSystemModule {
+        readonly promises: FileSystemPromises;
       }
       interface HeapMemory {
         readonly usedJSHeapSize: number;
@@ -159,7 +188,7 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
       const sampler = window.setInterval(() => {
         probe.heapPeakInBytes = Math.max(probe.heapPeakInBytes, readHeap());
         const plugin = app.plugins.getPlugin(pluginId) as null | Plugin;
-        if ((plugin?.pendingScanCount ?? 0) > 0) {
+        if ((plugin?.pendingScanCount ?? 0) + (plugin?.pendingLinkChangeCount ?? 0) + app.metadataCache.inProgressTaskCount > 0) {
           probe.lastPendingAt = performance.now();
         }
       }, sampleIntervalInMilliseconds);
@@ -182,6 +211,16 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
             longest = Math.max(longest, duration);
           }
           return longest;
+        }
+
+        public get longTaskTotalInMilliseconds(): number {
+          let total = 0;
+          for (const [startTime, duration] of this.tasks) {
+            if (startTime < this.loadStartedAt || startTime > this.loadEndedAt) {
+              total += duration;
+            }
+          }
+          return total;
         }
 
         private loadEndedAt = -1;
@@ -300,6 +339,59 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
         throw new Error(`${referencePluginId} has no consistency checker (loaded: ${String(Boolean(root))}, enabled: ${String(app.plugins.enabledPlugins.has(referencePluginId))}, children: ${String(root?._children?.length ?? 0)})`);
       }
 
+      /**
+      Renames notes and rewrites every link to them straight on disk, as a script or a sync outside Obsidian does, so
+      Obsidian learns of them from its file watcher. The batch picks the first notes with backlinks once, and the
+      rename back undoes it.
+      */
+      async function renameFromOutside(isBack: boolean): Promise<void> {
+        const batchKey = `${probeKey}:outsideBatch`;
+        let batch = Reflect.get(window, batchKey) as ReadonlyMap<string, readonly string[]> | undefined;
+        if (!batch) {
+          const sources = new Map<string, string[]>();
+          for (const [source, destinations] of Object.entries(app.metadataCache.resolvedLinks)) {
+            for (const destination of Object.keys(destinations)) {
+              if (!destination.startsWith('big/') || !destination.endsWith('.md')) {
+                continue;
+              }
+              const list = sources.get(destination) ?? [];
+              list.push(source);
+              sources.set(destination, list);
+            }
+          }
+          batch = new Map([...sources].sort(([a], [b]) => a.localeCompare(b)).slice(0, batchSize));
+          Reflect.set(window, batchKey, batch);
+        }
+        const fsPromises = (window.require('fs') as FileSystemModule).promises;
+        const adapter = app.vault.adapter as FileSystemAdapter;
+        function renamed(path: string): string {
+          return `${path.slice(0, -'.md'.length)}${batchSuffix}.md`;
+        }
+        // A prose note links to another as `(../<path below big/>)`.
+        function linkOf(path: string): string {
+          return `(../${path.slice('big/'.length)})`;
+        }
+        const rewrites = new Map<string, [from: string, to: string][]>();
+        for (const [target, linkSources] of batch) {
+          const [from, to] = isBack ? [renamed(target), target] : [target, renamed(target)];
+          await fsPromises.rename(adapter.getFullPath(from), adapter.getFullPath(to));
+          for (const source of linkSources) {
+            const sourcePath = batch.has(source) && !isBack ? renamed(source) : source;
+            const list = rewrites.get(sourcePath) ?? [];
+            list.push([linkOf(from), linkOf(to)]);
+            rewrites.set(sourcePath, list);
+          }
+        }
+        for (const [sourcePath, pairs] of rewrites) {
+          const fullPath = adapter.getFullPath(sourcePath);
+          let text = await fsPromises.readFile(fullPath, 'utf-8');
+          for (const [from, to] of pairs) {
+            text = text.split(from).join(to);
+          }
+          await fsPromises.writeFile(fullPath, text, 'utf-8');
+        }
+      }
+
       try {
         switch (kind) {
           case 'check': {
@@ -335,6 +427,16 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
             await deleteKeptSyntaxResults();
             probe.restartClock();
             await enable(pluginId);
+            break;
+          }
+          case 'outside-rename': {
+            await renameFromOutside(false);
+            finish();
+            break;
+          }
+          case 'outside-rename-back': {
+            await renameFromOutside(true);
+            finish();
             break;
           }
           case 'settle': {
@@ -374,6 +476,7 @@ function recordPhase(name: string, phase: PhaseMeasurement): void {
   record(`${name}: notes read`, phase.readCount);
   record(`${name}: heap peak (MB)`, phase.heapPeakInBytes / 1024 / 1024);
   record(`${name}: longest task (ms)`, phase.longestTaskInMilliseconds);
+  record(`${name}: long tasks in all (ms)`, phase.longTaskTotalInMilliseconds);
 }
 
 async function waitForIndexing(): Promise<void> {
@@ -441,5 +544,19 @@ describe('Speed budget on an owner-sized vault', () => {
     expect(check.durationInMilliseconds).toBeLessThanOrEqual(reference.durationInMilliseconds * SPEED_BUDGET_CHECK_TO_CONSISTENT_ATTACHMENTS_AND_LINKS_RATIO);
     expect(check.heapPeakInBytes).toBeLessThanOrEqual(SPEED_BUDGET_HEAP_PEAK_IN_BYTES);
     expect(check.longestTaskInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('judges a batch of 500 renames made outside Obsidian without a main-thread task over budget of its own', async () => {
+    // The reference: Obsidian alone takes the batch in, with the plugin off.
+    await measurePhase('disable');
+    const reference = await measurePhase('outside-rename');
+    recordPhase('Outside batch, plugin off', reference);
+    await measurePhase('enable');
+    const batch = await measurePhase('outside-rename-back');
+    recordPhase('Outside batch, plugin on', batch);
+    record('Outside batch: plugin long tasks (ms)', batch.longTaskTotalInMilliseconds - reference.longTaskTotalInMilliseconds);
+    // Obsidian's own indexing of the batch can hold the thread longer than the budget; the plugin must add no longer task.
+    expect(batch.longestTaskInMilliseconds).toBeLessThanOrEqual(Math.max(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS, reference.longestTaskInMilliseconds));
+    expect(batch.heapPeakInBytes).toBeLessThanOrEqual(SPEED_BUDGET_HEAP_PEAK_IN_BYTES);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 });

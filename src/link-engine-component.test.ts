@@ -8,7 +8,11 @@ import {
   vi
 } from 'vitest';
 
-import { LinkEngineComponent } from './link-engine-component.ts';
+import {
+  BURST_EVENT_COUNT,
+  CHANGE_QUIET_IN_MILLISECONDS,
+  LinkEngineComponent
+} from './link-engine-component.ts';
 import { LinkEngine } from './link-engine.ts';
 
 describe('LinkEngineComponent', () => {
@@ -63,5 +67,83 @@ describe('LinkEngineComponent', () => {
     component.unload();
     ensureNonNullable(layouts[0])();
     expect(vi.mocked(engine.initializeInBatches)).not.toHaveBeenCalled();
+  });
+
+  it('queues a burst of outside changes, ignores resolved cycles inside it, and compares once in slices after it is quiet', async () => {
+    vi.useFakeTimers();
+    try {
+      const app = App.createConfigured__().asOriginalType__();
+      const files = [];
+      for (let index = 0; index < BURST_EVENT_COUNT; index++) {
+        files.push(await app.vault.create(`Note ${String(index)}.md`, ''));
+      }
+      vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation(noop);
+      const engine = new LinkEngine({ app, notify: noop });
+      const update = vi.spyOn(engine, 'update').mockImplementation(noop);
+      const updateMany = vi.spyOn(engine, 'updateMany').mockImplementation(noop);
+      const updateManyInSlices = vi.spyOn(engine, 'updateManyInSlices').mockResolvedValue();
+      const dropVanishedSources = vi.spyOn(engine, 'dropVanishedSources').mockReturnValue([]);
+      const component = new LinkEngineComponent({ app, engine });
+      component.load();
+      expect(component.pendingChangeCount).toBe(0);
+      for (const file of files) {
+        app.vault.trigger('rename', file, `Old/${file.path}`);
+      }
+      expect(component.pendingChangeCount).toBe(BURST_EVENT_COUNT + 1);
+      app.metadataCache.trigger('resolved');
+      app.metadataCache.trigger('changed', ensureNonNullable(files[0]), '', {});
+      expect(updateMany).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(CHANGE_QUIET_IN_MILLISECONDS - 1);
+      app.metadataCache.trigger('resolve', ensureNonNullable(files[1]));
+      await vi.advanceTimersByTimeAsync(CHANGE_QUIET_IN_MILLISECONDS - 1);
+      expect(updateManyInSlices).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(updateManyInSlices).toHaveBeenCalledOnce();
+      expect(vi.mocked(updateManyInSlices).mock.calls[0]?.[0]).toHaveLength(BURST_EVENT_COUNT + 2);
+      expect(dropVanishedSources).toHaveBeenCalledOnce();
+      expect(component.pendingChangeCount).toBe(0);
+      // After the burst, edits go straight to the engine again.
+      app.metadataCache.trigger('changed', ensureNonNullable(files[0]), '', {});
+      expect(update).toHaveBeenCalledOnce();
+      component.unload();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('compares a rename that no resolved event follows once the events are quiet', async () => {
+    vi.useFakeTimers();
+    try {
+      const app = App.createConfigured__().asOriginalType__();
+      const file = await app.vault.create('Source.md', '');
+      vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation(noop);
+      const engine = new LinkEngine({ app, notify: noop });
+      const updateMany = vi.spyOn(engine, 'updateMany').mockImplementation(noop);
+      const update = vi.spyOn(engine, 'update').mockImplementation(noop);
+      const component = new LinkEngineComponent({ app, engine });
+      component.load();
+      // Steady edits slower than a burst go straight to the engine, however many there are.
+      for (let index = 0; index < BURST_EVENT_COUNT * 2; index++) {
+        app.metadataCache.trigger('resolve', file);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(update).toHaveBeenCalledTimes(BURST_EVENT_COUNT * 2);
+      app.vault.trigger('delete', file);
+      await vi.advanceTimersByTimeAsync(CHANGE_QUIET_IN_MILLISECONDS);
+      expect(updateMany).toHaveBeenCalledWith([{ kind: 'delete', path: file.path }]);
+      // A queued change that a resolved event already compared leaves nothing for the timer.
+      app.vault.trigger('delete', file);
+      app.metadataCache.trigger('resolved');
+      await vi.advanceTimersByTimeAsync(CHANGE_QUIET_IN_MILLISECONDS);
+      expect(updateMany).toHaveBeenCalledTimes(2);
+      // An unloaded component compares nothing.
+      app.vault.trigger('delete', file);
+      component.unload();
+      await vi.advanceTimersByTimeAsync(CHANGE_QUIET_IN_MILLISECONDS);
+      expect(updateMany).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
