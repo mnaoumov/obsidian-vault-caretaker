@@ -66,6 +66,24 @@ Measured on 2026-12-19 on the benchmark vault in the bulk runner's idle window, 
 | `paths` run mode on demand, then continuous | not reached (the same restart) | 3 ms, then 2.0 s, no long task |
 | One edited note | 54.7 s longest task, 104.8 s of long tasks; plugin off: none | 50.6-54.1 s longest task over three runs, 100.2-103.2 s of long tasks; plugin off: none |
 
-The restart a links or master run-mode change still runs costs about ten times a plugin start (285.5 s against 25.9 s in the same run), and the freeze after one edited note predates `d10a727`; both are open defects. The outside batch of 500 changes (about two hours per direction), the HTML resolve-again after a create of a file many notes name (the benchmark vault has no `Advanced Metadata Cache`, so its HTML checks are inert), and the owner's real vault were not measured.
+The restart a links or master run-mode change still runs costs about ten times a plugin start (285.5 s against 25.9 s in the same run), and the freeze after one edited note predates `d10a727`; both are open defects.
+
+### On the owner vault
+
+Measured on 2026-12-19 inside the owner's running Obsidian (38,104 notes, 3.0.0 installed, window hidden, the bulk runner's idle window), with the `88dd573` bundle (before) and the `d10a727` bundle (after), each loaded from memory as the Speed budget section of `AGENTS.md` describes, so every write to the plugin folder (each run-mode change saves `data.json`) was dropped. A plugin update is the next enable with the version that `getPluginManifest` answers bumped in memory: `enablePlugin` reads `manifest.json` again, so bumping `app.plugins.manifests[id].version` alone does not reach the plugin there. A phase ends once nothing was pending for 5 s.
+
+| Change | Before | After |
+| --- | --- | --- |
+| Plugin update | 97.6 s, 38,104 notes read, longest task 1,553 ms | 11.0 s, 0 notes read, longest task 1,447 ms |
+| `syntax` run mode set on demand | 414.5 s, every check restarted: 404 s of long tasks, 162 over 200 ms, longest 7,981 ms, renderer heap peak 3.2 GB of 4.4 GB | 0 s, no long task |
+| `syntax` run mode set back to continuous | not run (the same restart, and the heap peak above was already past the renderer's safe line) | 0.9 s, 0 notes read, longest task 66 ms |
+| `paths` run mode on demand, then continuous | not run (the same restart) | 0 s with one 533 ms task, then 2.9 s with none |
+| One edited note | not run: it would write to the owner's synced notes, and its freeze is open on its own | not run |
+
+The longest tasks of a start, 1.0-1.6 s on both builds, are the vault's other plugins, as the Measurements paragraph above says; the before restart's 8 s tasks are this plugin's own restart. A first start of each bundle read every note once (19.7-27.1 s), because the kept syntax results were keyed by another version.
+
+The HTML resolve-again was timed there too, though only 5 of the vault's notes hold an HTML resource tag: kept answers for 5,000 more notes (1,000 of them naming `common.png`) were handed to the loaded build's `HtmlCheckComponent`, and a create was passed to its `scheduleResolveAgain` with no file written. Before, any create resolved all 5,005 notes again, in one task of 77-280 ms. After, a create of `common.png` resolved its 1,000 notes in 12-17 ms, and a create of a file no note names resolved none, in 0-1 ms.
+
+The outside batch of 500 changes was not timed before `d10a727`: that commit's only change on the file-event path is the HTML resolve-again, and the benchmark vault has no `Advanced Metadata Cache`, so a before run there would time the same code as an after run.
 
 To time an older build against the same benchmark, check out that commit's version of the changed source files and their tests (`git checkout <commit> -- <files>`), `npm run build` (the benchmark loads `dist`), run, then `git checkout HEAD -- <files>` and build again. One test and the indexing wait run alone with `npx vitest run --project=integration-tests:desktop-performance --project=integration-tests:desktop-performance:* -t "waits for Obsidian|<test name>"`.
