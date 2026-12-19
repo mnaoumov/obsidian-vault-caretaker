@@ -124,6 +124,7 @@ import { RenameHandlerBatchComponent } from './rename-handler-batch-component.ts
 import { showRepairNotice } from './repair-notice.ts';
 import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import { SyntaxCheckComponent } from './syntax-check-component.ts';
+import { SYNTAX_RESULT_VERSION } from './syntax-check-version.ts';
 import {
   SYNTAX_RESULT_STORE_ID,
   SyntaxResultCache
@@ -695,7 +696,7 @@ export class Plugin extends PluginBase {
   private async openSyntaxResultCache(): Promise<SyntaxResultCache> {
     const store = await LocalDataStore.open({ pluginId: this.manifest.id, storeId: SYNTAX_RESULT_STORE_ID, vaultId: this.app.appId });
     try {
-      return await SyntaxResultCache.load(store, this.manifest.version);
+      return await SyntaxResultCache.load(store, SYNTAX_RESULT_VERSION);
     } catch (error) {
       store.close();
       throw error;

@@ -32,13 +32,14 @@ interface SyntaxResultRecord {
   readonly mtime: number;
   readonly size: number;
   /**
-  The plugin version that judged the note, since a newer one may judge the same text differently.
+  The syntax-check version that judged the note (`SYNTAX_RESULT_VERSION`), since a newer one may judge the same text
+  differently. A plugin update that leaves the syntax checks alone keeps it.
   */
   readonly version: string;
 }
 
 /**
-Keeps each note's syntax issues between starts, keyed by path, with the note's mtime and size and the plugin version.
+Keeps each note's syntax issues between starts, keyed by path, with the note's mtime and size and the syntax-check version.
 
 The startup scan is the only pass that reads every note from disk. A start after a crash, with the notes unchanged,
 then reads none of them again.
@@ -102,7 +103,7 @@ export class SyntaxResultCache {
   }
 
   /**
-  The kept issues of a note, or `null` when the note, or the plugin, changed since they were judged.
+  The kept issues of a note, or `null` when the note, or the syntax checks, changed since they were judged.
   */
   public get(file: TFile): null | readonly SyntaxIssue[] {
     const record = this.records.get(file.path);
