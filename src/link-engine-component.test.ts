@@ -158,6 +158,36 @@ describe('LinkEngineComponent', () => {
     }
   });
 
+  it('hands the changes of a task to a burst that began in the same task, each path once', async () => {
+    vi.useFakeTimers();
+    try {
+      const app = App.createConfigured__().asOriginalType__();
+      const files = [];
+      for (let index = 0; index < BURST_EVENT_COUNT - 1; index++) {
+        files.push(await app.vault.create(`Note ${String(index)}.md`, ''));
+      }
+      vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation(noop);
+      const engine = new LinkEngine({ app, notify: noop });
+      const updateMany = vi.spyOn(engine, 'updateMany').mockImplementation(noop);
+      const updateManyInSlices = vi.spyOn(engine, 'updateManyInSlices').mockResolvedValue();
+      vi.spyOn(engine, 'dropVanishedSources').mockReturnValue([]);
+      const component = new LinkEngineComponent({ app, engine });
+      component.load();
+      for (const file of files) {
+        app.metadataCache.trigger('resolve', file);
+      }
+      // The event that makes the burst queues its path, which the task's deferred changes already hold.
+      app.metadataCache.trigger('resolve', ensureNonNullable(files[0]));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(updateMany).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(CHANGE_QUIET_IN_MILLISECONDS);
+      expect(updateManyInSlices).toHaveBeenCalledExactlyOnceWith(files.map((file) => ({ kind: 'resolved', path: file.path })));
+      component.unload();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('compares a rename that no resolved event follows once the events are quiet', async () => {
     vi.useFakeTimers();
     try {

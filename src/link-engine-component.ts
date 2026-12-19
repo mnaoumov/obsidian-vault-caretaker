@@ -172,10 +172,8 @@ export class LinkEngineComponent extends ComponentEx {
   }
 
   private flushDeferred(): void {
+    // The timer is armed only with a change deferred, and taking the deferred changes clears it.
     const changes = this.takeDeferred();
-    if (changes.length === 0) {
-      return;
-    }
     // A burst that began in the same task, or a file operation waiting for its resolved event, takes them in its queue.
     if (this.isInBurst || this.pending.length > 0) {
       this.queueDeferred(changes);
