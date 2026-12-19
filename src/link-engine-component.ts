@@ -51,11 +51,21 @@ export class LinkEngineComponent extends ComponentEx {
   the engine has caught up with the vault's events.
   */
   public get pendingChangeCount(): number {
-    return this.pending.length + (this.isInBurst ? 1 : 0) + this.slicedComparisonCount;
+    return this.deferred.length + this.pending.length + (this.isInBurst ? 1 : 0) + this.slicedComparisonCount;
   }
 
   private active = false;
   private readonly app: App;
+  /**
+  The `changed` and `resolved` changes of the current task, compared together once it ends. Obsidian fires a run of
+  `resolve` events in one task, and each comparison asks core for the note's backlinks, which walks every note: compared
+  one by one, 100 renames made outside Obsidian held the main thread for 37.8 s in one task of a 37,750-note vault, and
+  500 for over 10 minutes. Those slow handlers also spread the events beyond {@link BURST_WINDOW_IN_MILLISECONDS}, so
+  the burst that would have queued them was never detected.
+  */
+  private readonly deferred: LinkChange[] = [];
+  private readonly deferredKeys = new Set<string>();
+  private deferredTimeoutId: null | number = null;
   private readonly engine: LinkEngine;
   private eventTimes: number[] = [];
   private isInBurst = false;
@@ -81,6 +91,7 @@ export class LinkEngineComponent extends ComponentEx {
     this.active = true;
     this.register(() => {
       this.active = false;
+      this.takeDeferred();
       this.takePending();
       this.eventTimes.length = 0;
       this.isInBurst = false;
@@ -137,9 +148,18 @@ export class LinkEngineComponent extends ComponentEx {
       if (this.isInBurst) {
         this.armQuietTimer();
       }
-    } else {
-      this.engine.update(change);
+      return;
     }
+    const key = `${change.kind}\n${change.path}`;
+    if (this.deferredKeys.has(key)) {
+      return;
+    }
+    this.deferredKeys.add(key);
+    this.deferred.push(change);
+    this.deferredTimeoutId ??= window.setTimeout(() => {
+      this.deferredTimeoutId = null;
+      this.flushDeferred();
+    }, 0);
   }
 
   private clearQuietTimer(): void {
@@ -149,6 +169,19 @@ export class LinkEngineComponent extends ComponentEx {
 
     window.clearTimeout(this.quietTimeoutId);
     this.quietTimeoutId = null;
+  }
+
+  private flushDeferred(): void {
+    const changes = this.takeDeferred();
+    if (changes.length === 0) {
+      return;
+    }
+    // A burst that began in the same task, or a file operation waiting for its resolved event, takes them in its queue.
+    if (this.isInBurst || this.pending.length > 0) {
+      this.queueDeferred(changes);
+      return;
+    }
+    this.engine.updateMany(changes);
   }
 
   private flushQuiet(): void {
@@ -175,9 +208,22 @@ export class LinkEngineComponent extends ComponentEx {
 
   private queue(change: LinkChange): void {
     this.recordEvent();
+    // The changes of this task came before the file operation, so they are compared before it.
+    this.queueDeferred(this.takeDeferred());
     this.pending.push(change);
     // A rename or delete that no resolved event follows is compared once the events are quiet, not at the next edit.
     this.armQuietTimer();
+  }
+
+  private queueDeferred(changes: readonly LinkChange[]): void {
+    for (const change of changes) {
+      const key = `${change.kind}\n${change.path}`;
+      if (this.pendingKeys.has(key)) {
+        continue;
+      }
+      this.pendingKeys.add(key);
+      this.pending.push(change);
+    }
   }
 
   private recordEvent(): void {
@@ -191,6 +237,15 @@ export class LinkEngineComponent extends ComponentEx {
 
     this.isInBurst = true;
     this.armQuietTimer();
+  }
+
+  private takeDeferred(): LinkChange[] {
+    if (this.deferredTimeoutId !== null) {
+      window.clearTimeout(this.deferredTimeoutId);
+      this.deferredTimeoutId = null;
+    }
+    this.deferredKeys.clear();
+    return this.deferred.splice(0);
   }
 
   private takePending(): LinkChange[] {

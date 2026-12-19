@@ -15,10 +15,7 @@ import {
   vi
 } from 'vitest';
 
-import {
-  BACKLINK_SCAN_THRESHOLD,
-  LinkEngine
-} from './link-engine.ts';
+import { LinkEngine } from './link-engine.ts';
 
 const position: Pos = {
   end: { col: 12, line: 0, offset: 12 },
@@ -84,8 +81,8 @@ describe('LinkEngine.updateManyInSlices', () => {
     expect(published.flat()).toEqual(expect.arrayContaining(['Fixed.md', 'Left.md']));
   });
 
-  it('finds the backlinks of a large batch in one pass over the resolved links', async () => {
-    const renamed = Array.from({ length: BACKLINK_SCAN_THRESHOLD + 1 }, (_, index) => `Note ${String(index)}.md`);
+  it('finds backlinks in one pass over the resolved links, for a large batch as for one note, never through core', async () => {
+    const renamed = Array.from({ length: 21 }, (_, index) => `Note ${String(index)}.md`);
     const { app, backlinkLookups, caches, engine } = await fixture(['Source.md', ...renamed]);
     engine.initialize();
     // The engine's own index does not know this link yet; only Obsidian's resolved links do.
@@ -98,8 +95,10 @@ describe('LinkEngine.updateManyInSlices', () => {
     await engine.updateManyInSlices(renamed.map((path) => ({ kind: 'changed', path })));
     expect(backlinkLookups).not.toHaveBeenCalled();
     expect(published).toContain('Source.md');
-    engine.updateMany([{ kind: 'changed', path: 'Note 1.md' }]);
-    expect(backlinkLookups).toHaveBeenCalledOnce();
+    published.length = 0;
+    engine.updateMany([{ kind: 'changed', path: 'Note 0.md' }]);
+    expect(backlinkLookups).not.toHaveBeenCalled();
+    expect(published).toContain('Source.md');
   });
 
   it('defers to an open batch and does nothing before the snapshot', async () => {
