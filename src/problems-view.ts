@@ -152,7 +152,7 @@ export class ProblemsView extends ItemView {
     this.contentEl.addClass('vault-caretaker-view');
     const controls = this.contentEl.createDiv({ cls: 'vault-caretaker-filters' });
     const kind = controls.createEl('select', { attr: { 'aria-label': 'Problem kind' } });
-    for (const value of ['', 'link', 'embed', 'frontmatter', 'reference', 'syntax', 'html', 'external-url', 'misplaced-attachment', 'path', 'community-plugin']) {
+    for (const value of ['', 'link', 'embed', 'frontmatter', 'reference', 'syntax', 'schema', 'html', 'external-url', 'misplaced-attachment', 'path', 'community-plugin']) {
       kind.createEl('option', { text: value || 'All kinds', value });
     }
     kind.value = this.kind;
@@ -469,8 +469,8 @@ export class ProblemsView extends ItemView {
     });
     const cause = problem.cause;
     row.createEl('small', { text: cause ? `Broke after ${cause.kind}: ${cause.oldPath ? `${cause.oldPath} → ` : ''}${cause.path}` : 'Standing problem' });
-    // HTML is only reported: deleting markup on a lexical candidate could lose content.
-    if (problem.html) {
+    // HTML is only reported: deleting markup on a lexical candidate could lose content. A schema rule offers no value.
+    if (problem.html || problem.schemaViolation) {
       return;
     }
     const fix = row.createEl('button', { attr: { 'aria-label': `Quick fixes for ${problem.row.link}` }, text: 'Quick fixes' });

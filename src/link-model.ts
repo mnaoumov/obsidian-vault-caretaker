@@ -1,6 +1,7 @@
 import type { PathCompatibilityViolation } from '@mnaoumov/obsidian-lib/path-compatibility';
 import type { Pos } from 'obsidian';
 
+import type { FrontmatterSchemaViolation } from './frontmatter-schema.ts';
 import type { HtmlFinding } from './html-resources.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
@@ -80,6 +81,11 @@ export interface LinkProblem {
   */
   readonly pathViolation?: PathCompatibilityViolation;
   readonly row: LinkRow;
+  /**
+  Present only on a frontmatter schema problem, whose row has the schema kind, the property at fault as its key and no
+  position.
+  */
+  readonly schemaViolation?: FrontmatterSchemaViolation;
   readonly status: 'new' | 'standing';
   /**
   Present only on a syntax problem, whose row has the syntax kind and no target.
@@ -93,7 +99,7 @@ One metadata reference and its current resolution.
 export interface LinkRow {
   readonly id: string;
   readonly key: null | string;
-  readonly kind: 'community-plugin' | 'embed' | 'external-url' | 'frontmatter' | 'html' | 'link' | 'misplaced-attachment' | 'path' | 'reference' | 'syntax';
+  readonly kind: 'community-plugin' | 'embed' | 'external-url' | 'frontmatter' | 'html' | 'link' | 'misplaced-attachment' | 'path' | 'reference' | 'schema' | 'syntax';
   readonly link: string;
   /**
   Frontmatter metadata supplies a key rather than an exact text range.

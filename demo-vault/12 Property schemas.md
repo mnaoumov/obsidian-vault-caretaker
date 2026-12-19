@@ -1,0 +1,9 @@
+# Property schemas
+
+A schema says which properties a note must have and what each one may hold, so a note that breaks the rule is listed the moment it does, such as a note with no `title`. The schemas are [JSON Schema](https://json-schema.org/) files, draft 2020-12, the dialect OpenAPI 3.1 uses for its data models, so the same file works with any other validator. A schema is a `.json`, `.yaml` or `.yml` file in the vault, and a relative `$ref` in it names another schema file of the vault; an address on the web is never fetched.
+
+The **Property schemas** setting assigns them, one per line: a path, folder, glob or `/regular expression/` as in **Ignore paths in Problems**, a colon, then the schema file, such as `Notes/**: Meta/note.schema.yaml`. A line with the schema file alone covers every note, and a note covered by several lines must follow each of them.
+
+Each broken rule is a **Warning** row under the **schema** kind, on the property at fault, such as `Property title`, with what the schema expected. The notes are checked from Obsidian's cache of their properties, so no note is read: every note when the layout is ready, and each note again when its properties change. Editing, renaming or deleting a schema file checks every note again. A schema that cannot be used, because its file is missing, does not parse or names a `$ref` that cannot be followed, is one row on the schema file itself, and no note is checked against it. The rows have no quick fix: a schema says what is wrong, not what the value should be.
+
+Manual check: add the line `Materials/12 Property schemas/note.schema.yaml` to **Property schemas**. Every note of this vault with no `title` property is listed in the Problems view. Add `title: Start` to the properties of [00 Start](<./00 Start.md>), and its row goes away.

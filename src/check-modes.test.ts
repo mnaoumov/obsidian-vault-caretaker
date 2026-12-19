@@ -49,6 +49,7 @@ import {
   CommunityPluginComponent,
   getCommunityPluginsConfigPath
 } from './community-plugin-component.ts';
+import { FrontmatterSchemaComponent } from './frontmatter-schema-component.ts';
 import { HtmlCheckComponent } from './html-check-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
@@ -654,6 +655,7 @@ describe('Run mode per check group', { timeout: TIMEOUT_IN_MILLISECONDS }, () =>
       'html': vi.spyOn(HtmlCheckComponent.prototype, 'refreshAll'),
       'misplaced-attachments': vi.spyOn(MisplacedAttachmentComponent.prototype, 'refresh'),
       'paths': vi.spyOn(PathCompatibilityComponent.prototype, 'refresh'),
+      'schema': vi.spyOn(FrontmatterSchemaComponent.prototype, 'refresh'),
       'syntax': vi.spyOn(SyntaxCheckComponent.prototype, 'refresh')
     };
     const reset = vi.spyOn(LinkEngine.prototype, 'reset');
@@ -678,6 +680,21 @@ describe('Run mode per check group', { timeout: TIMEOUT_IN_MILLISECONDS }, () =>
     for (const refresh of [...Object.values(refreshes), reset]) {
       refresh.mockRestore();
     }
+    plugin.unload();
+  });
+
+  it('loads the frontmatter schemas again when their setting changes, and only then', async () => {
+    const { plugin } = await fixture({ checkMode: CheckMode.Continuous });
+    const refresh = vi.spyOn(FrontmatterSchemaComponent.prototype, 'refresh');
+    const settings = ensureNonNullable(plugin.settingsComponent);
+    await settings.editAndSave((value) => {
+      value.frontmatterSchemas = ['Meta/note.schema.yaml'];
+    });
+    await settings.editAndSave((value) => {
+      value.reportPath = 'Other report.md';
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    refresh.mockRestore();
     plugin.unload();
   });
 

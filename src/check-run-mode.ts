@@ -21,12 +21,13 @@ export type CheckGroup =
   | 'links'
   | 'misplaced-attachments'
   | 'paths'
+  | 'schema'
   | 'syntax';
 
 /**
 Every group, in the order the settings list them.
 */
-export const RUN_MODE_GROUPS: readonly CheckGroup[] = ['links', 'syntax', 'html', 'paths', 'misplaced-attachments', 'community-plugins'];
+export const RUN_MODE_GROUPS: readonly CheckGroup[] = ['links', 'syntax', 'schema', 'html', 'paths', 'misplaced-attachments', 'community-plugins'];
 
 const LINK_ROW_GROUPS: ReadonlySet<CheckGroup> = new Set<CheckGroup>(['links', 'misplaced-attachments']);
 
@@ -39,6 +40,7 @@ export const RUN_MODE_GROUP_LABELS: Readonly<Record<CheckGroup, string>> = {
   'links': 'Links',
   'misplaced-attachments': 'Misplaced attachments',
   'paths': 'File and folder names',
+  'schema': 'Property schemas',
   'syntax': 'Syntax'
 };
 
@@ -74,6 +76,9 @@ export function getCheckGroup(check: ProblemCheck): CheckGroup {
     case 'broken-fragment':
     case 'broken-link': {
       return 'links';
+    }
+    case 'frontmatter-schema': {
+      return 'schema';
     }
     case 'html':
     case 'missing-html-resource': {

@@ -28,6 +28,8 @@ Open [09 Severity and fix modes](<./09 Severity and fix modes.md>) to set each c
 
 Open [10 Community plugin check](<./10 Community plugin check.md>) for enabled community plugins that are not installed.
 
+Open [12 Property schemas](<./12 Property schemas.md>) to hold notes' properties to JSON Schema files kept in the vault.
+
 Open [11 Moving from other plugins](<./11 Moving from other plugins.md>) if you used `Vault Problems` or `Consistent Attachments and Links`.
 
 ## Materials

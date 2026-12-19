@@ -318,8 +318,9 @@ export class ProblemFixes {
     if (problem.externalUrl) {
       return this.getExternalUrlFixes(row, problem.externalUrl);
     }
-    // An HTML candidate comes from a lexical index; deleting markup on its word could lose content.
-    if (problem.html || !(await this.isCurrent(problem))) {
+    // An HTML candidate comes from a lexical index; deleting markup on its word could lose content. A schema rule says
+    // what is wrong, never what the value should be.
+    if (problem.html || problem.schemaViolation || !(await this.isCurrent(problem))) {
       return [];
     }
     const parsed = parseLinktext(decodeLink(row.link));
@@ -766,7 +767,7 @@ export class ProblemFixes {
   private async keepCurrent(problems: readonly LinkProblem[]): Promise<LinkProblem[]> {
     const current: LinkProblem[] = [];
     for (const problem of problems) {
-      const isLinkProblem = !problem.syntax && !problem.pathViolation && !problem.misplacedAttachment && problem.missingCommunityPluginId === undefined && !problem.externalUrl && !problem.html;
+      const isLinkProblem = !problem.syntax && !problem.pathViolation && !problem.misplacedAttachment && problem.missingCommunityPluginId === undefined && !problem.externalUrl && !problem.html && !problem.schemaViolation;
       if (!isLinkProblem || await this.isCurrent(problem)) {
         current.push(problem);
       }

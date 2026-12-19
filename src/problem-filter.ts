@@ -51,6 +51,7 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<LinkProblem['row']['kind'], st
   'misplaced-attachment': 'Misplaced attachments',
   'path': 'Path compatibility',
   'reference': 'Reference links',
+  'schema': 'Property schemas',
   'syntax': 'Syntax'
 };
 
@@ -69,6 +70,10 @@ export function describeLocation(row: LinkRow): string {
     }
     case 'path': {
       return 'Name';
+    }
+    case 'schema': {
+      // A rule about the properties as a whole, or the schema file's own failure, names no property.
+      return row.key === null ? 'Properties' : `Property ${row.key}`;
     }
     default: {
       return `Property ${row.key ?? ''}`;
