@@ -23,6 +23,7 @@ import {
 } from 'obsidian';
 
 import type { CheckGroup } from './check-run-mode.ts';
+import type { FrontmatterSchemaViolation } from './frontmatter-schema.ts';
 import type { HtmlFinding } from './html-resources.ts';
 import type {
   ExternalUrlFinding,
@@ -39,6 +40,7 @@ import type { SyntaxIssue } from './syntax-checks.ts';
 
 import { AdaptiveBatchSize } from './adaptive-batch-size.ts';
 import { isFollowedBy } from './check-run-mode.ts';
+import { SCHEMA_FAILURE_KEYWORD } from './frontmatter-schema.ts';
 import {
   DEFAULT_SEVERITY_SETTINGS,
   getProblemSeverity,
@@ -142,6 +144,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   private readonly pending: LinkChange[] = [];
   private readonly problems = new Map<string, readonly LinkProblem[]>();
   private readonly rows = new Map<string, readonly LinkRow[]>();
+  private readonly schemaProblems = new Map<string, readonly LinkProblem[]>();
   private readonly syntaxProblems = new Map<string, readonly LinkProblem[]>();
   private readonly targets = new Map<string, Set<string>>();
 
@@ -214,6 +217,15 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   */
   public clearPathViolations(path: null | string): readonly string[] {
     return this.clearStore(this.pathProblems, (key) => path === null || key === path || key.startsWith(`${path}/`));
+  }
+
+  /**
+  Drops every frontmatter schema problem, before the schemas are loaded again.
+
+  @returns The paths that listed one.
+  */
+  public clearSchemaViolations(): readonly string[] {
+    return this.clearStore(this.schemaProblems, () => true);
   }
 
   /**
@@ -514,6 +526,36 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   /**
+  Replaces the frontmatter schema problems listed on a path: a note's violations, or the failure of a schema file that
+  cannot be used. Publishes the change when it differs. A schema file's failure is listed even when the file does not
+  exist, since a missing file is one such failure; the schemas' next load replaces it.
+  */
+  public setSchemaViolations(sourcePath: string, violations: readonly FrontmatterSchemaViolation[]): void {
+    const problems = violations.map((violation, index): LinkProblem => ({
+      cause: null,
+      message: violation.message,
+      row: {
+        id: `schema:${violation.schemaPath}:${violation.keyword}:${String(index)}`,
+        key: violation.key,
+        kind: 'schema',
+        link: violation.schemaPath,
+        position: null,
+        sourcePath,
+        target: null,
+        targetPath: null
+      },
+      schemaViolation: violation,
+      status: 'standing'
+    }));
+    const isSchemaFailure = violations.length > 0 && violations.every((violation) => violation.keyword === SCHEMA_FAILURE_KEYWORD);
+    if (isSchemaFailure || this.schemaProblems.has(sourcePath)) {
+      this.replaceProblems(this.schemaProblems, sourcePath, problems, (problem) => problem.schemaViolation);
+    } else {
+      this.replaceNoteProblems(this.schemaProblems, sourcePath, problems, (problem) => problem.schemaViolation);
+    }
+  }
+
+  /**
   Replaces a note's syntax problems, computed from its text, and publishes the change when it differs.
   */
   public setSyntaxIssues(sourcePath: string, issues: readonly SyntaxIssue[]): void {
@@ -656,7 +698,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   private getTextStores(): readonly Map<string, readonly LinkProblem[]>[] {
-    return [this.syntaxProblems, this.htmlProblems, this.externalUrlProblems, this.misplacedProblems, this.pathProblems, this.communityPluginProblems];
+    return [this.syntaxProblems, this.schemaProblems, this.htmlProblems, this.externalUrlProblems, this.misplacedProblems, this.pathProblems, this.communityPluginProblems];
   }
 
   private isReported(problem: LinkProblem): boolean {
@@ -701,7 +743,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
       this.problems.delete(change.oldPath);
       this.rows.set(change.path, oldRows);
       this.problems.set(change.path, oldProblems);
-      for (const store of [this.syntaxProblems, this.htmlProblems, this.misplacedProblems, this.externalUrlProblems]) {
+      for (const store of [this.syntaxProblems, this.schemaProblems, this.htmlProblems, this.misplacedProblems, this.externalUrlProblems]) {
         const oldNoteProblems = store.get(change.oldPath);
         store.delete(change.oldPath);
         if (oldNoteProblems) {
@@ -836,6 +878,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
         this.rows.delete(path);
         this.problems.delete(path);
         this.syntaxProblems.delete(path);
+        this.schemaProblems.delete(path);
         this.htmlProblems.delete(path);
         this.misplacedProblems.delete(path);
         this.externalUrlProblems.delete(path);

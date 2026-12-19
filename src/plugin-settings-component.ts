@@ -15,6 +15,7 @@ import {
 } from './check-fix-mode.ts';
 import { RUN_MODE_GROUPS } from './check-run-mode.ts';
 import { getForbiddenCharacterReplacementsValidationMessage } from './forbidden-character-replacements.ts';
+import { getFrontmatterSchemasValidationMessage } from './frontmatter-schema.ts';
 import {
   convertLegacyPathEntry,
   convertLegacySeverityOverride,
@@ -75,6 +76,7 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
     this.registerValidator('externalUrlCacheHours', (value) => validate(Number.isSafeInteger(value) && value >= 0, 'Enter a whole number of hours, 0 to ask every time.'));
     this.registerValidator('checkSeverities', (value) => validate(Object.entries(value).every(([check, severity]) => PROBLEM_CHECKS.some((known) => known === check) && isProblemSeverity(severity)), 'Choose one of the listed severities for every check.'));
     this.registerValidator('severityOverrides', (value) => getSeverityOverridesValidationMessage(value));
+    this.registerValidator('frontmatterSchemas', (value) => getFrontmatterSchemasValidationMessage(value));
     this.registerValidator('externalUrlSeverities', (value) => validate(REPORTABLE_URL_STATUSES.every((status) => isProblemSeverity(value[status])), 'Choose one of the listed severities for every status.'));
     this.registerValidator('externalUrlTimeoutInSeconds', (value) => validate(Number.isSafeInteger(value) && value >= 1 && value <= MAX_TIMEOUT_IN_SECONDS, `Enter a whole number of seconds from 1 to ${String(MAX_TIMEOUT_IN_SECONDS)}.`));
     this.registerValidator('forbiddenCharacterReplacement', (value) => getForbiddenCharacterReplacementValidationMessage(value));

@@ -345,6 +345,15 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.settingEx({
+        desc: 'JSON Schemas (draft 2020-12, .json, .yaml or .yml files in the vault) that notes\' properties must follow, one per line: a path, folder, glob or /regular expression/ as in Ignore paths in Problems, a colon, then the schema file, such as Notes/**: Meta/note.schema.yaml. A line with the schema file alone covers every note, and a note covered by several lines must follow each. A relative $ref in a schema names another schema file of the vault. Each note is checked from Obsidian\'s cache of its properties, so no note is read.',
+        name: 'Property schemas',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'frontmatterSchemas', valueComponent: multipleText });
+          });
+        }
+      }),
+      this.settingEx({
         desc: 'When a check command runs, also ask each website linked from the checked notes whether the page still opens. This sends a request to every site the notes link, which uses data and tells each site which of its pages the notes hold. Nothing is sent until a check command runs.',
         name: 'Check web addresses',
         render: (setting) => {

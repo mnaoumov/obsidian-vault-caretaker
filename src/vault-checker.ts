@@ -15,6 +15,7 @@ import { MarkdownView } from 'obsidian';
 import type { CheckScope } from './check-scope.ts';
 import type { CommunityPluginComponent } from './community-plugin-component.ts';
 import type { ExternalUrlCheckComponent } from './external-url-check-component.ts';
+import type { FrontmatterSchemaComponent } from './frontmatter-schema-component.ts';
 import type { HtmlCheckComponent } from './html-check-component.ts';
 import type { LinkEngine } from './link-engine.ts';
 import type { LinkProblem } from './link-model.ts';
@@ -107,6 +108,10 @@ export interface VaultCheckerConstructorParams {
   readonly communityPluginComponent: CommunityPluginComponent;
   readonly engine: LinkEngine;
   readonly externalUrlCheckComponent: ExternalUrlCheckComponent;
+  /**
+  Judges notes against the frontmatter schemas; no note is held to one when absent.
+  */
+  readonly frontmatterSchemaComponent?: FrontmatterSchemaComponent;
   /**
   The level a problem is reported at, which a check that stops at the first error reads.
   */
@@ -233,13 +238,14 @@ export class VaultChecker {
   Runs every per-note step on one note. A note deleted or moved since the scope was listed, before its turn or while it was read, is `changed`: there is nothing left to judge at that path, which is not a failure.
   */
   private async checkNote(note: TFile, abortSignal: AbortSignal): Promise<StepOutcome> {
-    const { app, htmlCheckComponent, misplacedAttachmentComponent, syntaxCheckComponent } = this.params;
+    const { app, frontmatterSchemaComponent, htmlCheckComponent, misplacedAttachmentComponent, syntaxCheckComponent } = this.params;
     if (isNoteGone(app, note)) {
       return 'changed';
     }
     try {
       const outcome = await this.runStep(async () => {
         await syntaxCheckComponent.check(note);
+        await frontmatterSchemaComponent?.check(note.path);
         await htmlCheckComponent.check(note.path);
         await misplacedAttachmentComponent.check(note.path);
       }, abortSignal);

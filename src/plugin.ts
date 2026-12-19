@@ -90,6 +90,7 @@ import { CommunityPluginComponent } from './community-plugin-component.ts';
 import { ConsistentAttachmentsAndLinksImportComponent } from './consistent-attachments-and-links-import-component.ts';
 import { EditorProblems } from './editor-problems.ts';
 import { ExternalUrlCheckComponent } from './external-url-check-component.ts';
+import { FrontmatterSchemaComponent } from './frontmatter-schema-component.ts';
 import { HtmlCheckComponent } from './html-check-component.ts';
 import { IncompatiblePathFixer } from './incompatible-path-fixer.ts';
 import { showIncompatiblePathReviewModal } from './incompatible-path-review-modal.ts';
@@ -156,6 +157,9 @@ const GROUP_REFRESHERS: Readonly<Record<SingleRefreshGroup, (checks: CheckCompon
   'paths': (checks) => {
     checks.pathCompatibilityComponent.refresh();
   },
+  'schema': (checks) => {
+    checks.frontmatterSchemaComponent?.refresh();
+  },
   'syntax': (checks) => {
     checks.syntaxCheckComponent.refresh();
   }
@@ -168,13 +172,14 @@ interface AppliedSettings {
   readonly htmlRules: readonly unknown[];
   readonly pathRules: readonly (boolean | number | string)[];
   readonly runModes: CheckRunModeSettings;
+  readonly schemaRules: string;
   readonly severityRules: string;
 }
 
 /**
 The components that judge the vault, which a mode change restarts.
 */
-type CheckComponents = Pick<VaultCheckerConstructorParams, 'communityPluginComponent' | 'externalUrlCheckComponent' | 'htmlCheckComponent' | 'misplacedAttachmentComponent' | 'pathCompatibilityComponent' | 'syntaxCheckComponent'>;
+type CheckComponents = Pick<VaultCheckerConstructorParams, 'communityPluginComponent' | 'externalUrlCheckComponent' | 'frontmatterSchemaComponent' | 'htmlCheckComponent' | 'misplacedAttachmentComponent' | 'pathCompatibilityComponent' | 'syntaxCheckComponent'>;
 
 export class Plugin extends PluginBase {
   /**
@@ -426,6 +431,15 @@ export class Plugin extends PluginBase {
     const syntaxCheckComponent = this.addChild(
       new SyntaxCheckComponent({ app: this.app, engine: this.linkEngine, openResultCache: (): Promise<null | SyntaxResultCache> => this.openSyntaxResultCache(), scheduler })
     );
+    const frontmatterSchemaComponent = this.addChild(
+      new FrontmatterSchemaComponent({
+        app: this.app,
+        engine: this.linkEngine,
+        getSchemaLines: (): readonly string[] => this.pluginSettings.frontmatterSchemas,
+        isEnabled: (): boolean => isCheckEnabled('frontmatter-schema', this.pluginSettings),
+        scheduler
+      })
+    );
     const pathCompatibilityComponent = this.addChild(
       new PathCompatibilityComponent({ app: this.app, engine: this.linkEngine, getScope: (): PathRepairScope => this.getPathRepairScope(), scheduler })
     );
@@ -461,7 +475,7 @@ export class Plugin extends PluginBase {
         userAgent: `Mozilla/5.0 (compatible; ObsidianVaultCaretaker/${this.manifest.version}; +https://github.com/mnaoumov/obsidian-vault-caretaker)`
       })
     );
-    const checks: CheckComponents = { communityPluginComponent, externalUrlCheckComponent, htmlCheckComponent: this.htmlCheckComponent, misplacedAttachmentComponent, pathCompatibilityComponent, syntaxCheckComponent };
+    const checks: CheckComponents = { communityPluginComponent, externalUrlCheckComponent, frontmatterSchemaComponent, htmlCheckComponent: this.htmlCheckComponent, misplacedAttachmentComponent, pathCompatibilityComponent, syntaxCheckComponent };
     this.vaultChecker = new VaultChecker({
       abortSignal: this.abortSignalComponent.abortSignal,
       app: this.app,
@@ -682,6 +696,9 @@ export class Plugin extends PluginBase {
       if (!isDeepEqual(applied.externalUrlRules, previous.externalUrlRules)) {
         checks.externalUrlCheckComponent.refreshAll();
       }
+      if (applied.schemaRules !== previous.schemaRules) {
+        checks.frontmatterSchemaComponent?.refresh();
+      }
       if (!isDeepEqual(applied.htmlRules, previous.htmlRules)) {
         checks.htmlCheckComponent.refreshAll();
       }
@@ -778,6 +795,7 @@ export class Plugin extends PluginBase {
     engine.reset();
     invokeAsyncSafely(() => engine.initializeInBatches(ensureNonNullable(this.startupScanScheduler)));
     checks.syntaxCheckComponent.refresh();
+    checks.frontmatterSchemaComponent?.refresh();
     checks.pathCompatibilityComponent.refresh();
     checks.communityPluginComponent.refresh();
     checks.htmlCheckComponent.refreshAll();
@@ -842,6 +860,7 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
     htmlRules: [isCheckEnabled('html', settings), isCheckEnabled('missing-html-resource', settings)],
     pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms],
     runModes: { checkMode: settings.checkMode, checkRunModes: { ...settings.checkRunModes } },
+    schemaRules: JSON.stringify([settings.frontmatterSchemas, isCheckEnabled('frontmatter-schema', settings)]),
     severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides, settings.reportPath])
   };
 }

@@ -1,0 +1,9 @@
+# Every note this schema covers must have a non-empty title property.
+type: object
+required: [title]
+properties:
+  title:
+    type: string
+    minLength: 1
+  tags:
+    $ref: tags.schema.yaml

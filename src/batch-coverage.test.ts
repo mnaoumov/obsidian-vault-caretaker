@@ -92,6 +92,16 @@ const SAMPLES: Readonly<Record<ProblemCheck, Sample>> = {
   'duplicate-reference-definition': syntaxSample('duplicate-reference-definition'),
   'frontmatter-parse-error': syntaxSample('frontmatter-parse-error'),
   'frontmatter-parse-warning': syntaxSample('frontmatter-parse-warning'),
+  'frontmatter-schema': async () => {
+    await noopAsync();
+    return castTo<LinkProblem>({
+      cause: null,
+      message: '',
+      row: { id: 'schema', key: 'title', kind: 'schema', link: 'Meta/note.schema.yaml', position: null, sourcePath: 'Note.md', target: null, targetPath: null },
+      schemaViolation: { key: 'title', keyword: 'required', message: 'properties: Instance does not have required property "title".', schemaPath: 'Meta/note.schema.yaml' },
+      status: 'standing'
+    });
+  },
   'html': async () => {
     await noopAsync();
     return castTo<LinkProblem>({ cause: null, html: { kind: 'unclosed' }, message: '', row: { id: 'html', key: null, kind: 'html', link: '<b>', position: null, sourcePath: 'Note.md', target: null, targetPath: null }, status: 'standing' });

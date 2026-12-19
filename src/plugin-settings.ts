@@ -94,6 +94,11 @@ export class PluginSettings {
   */
   public forbiddenCharacterReplacements: string[] = [];
   /**
+  The JSON Schemas notes' frontmatter is held to, one `<path, folder, glob or /regular expression/>: <schema file>` line
+  each, or a schema file alone for every note. A note covered by several lines is held to each of them.
+  */
+  public frontmatterSchemas: string[] = [];
+  /**
   Vault-relative paths, folders, globs and `/regular expressions/flags` whose rows the Problems view hides, in the
   `PathSettings` syntax.
   */

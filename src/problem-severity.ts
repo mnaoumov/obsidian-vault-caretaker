@@ -42,6 +42,7 @@ Every check that has its own severity. A web address has one severity per status
 export type ProblemCheck =
   | 'broken-fragment'
   | 'broken-link'
+  | 'frontmatter-schema'
   | 'html'
   | 'incompatible-path'
   | 'misplaced-attachment'
@@ -84,6 +85,8 @@ export const DEFAULT_CHECK_SEVERITIES: Readonly<Record<ProblemCheck, ProblemSeve
   'frontmatter-parse-error': ProblemSeverity.Error,
   // The frontmatter parses; only the value YAML warns about is read other than written.
   'frontmatter-parse-warning': ProblemSeverity.Warning,
+  // The note still works; only a rule the user wrote for its properties is broken.
+  'frontmatter-schema': ProblemSeverity.Warning,
   // A finding from a lexical index is a candidate, reviewed rather than asserted.
   'html': ProblemSeverity.Warning,
   'incompatible-path': ProblemSeverity.Error,
@@ -119,6 +122,7 @@ export const PROBLEM_CHECK_LABELS: Readonly<Record<ProblemCheck, string>> = {
   'duplicate-reference-definition': 'Repeated reference definition',
   'frontmatter-parse-error': 'Frontmatter that does not parse',
   'frontmatter-parse-warning': 'Frontmatter value read other than written',
+  'frontmatter-schema': 'Properties that break their schema',
   'html': 'HTML problem',
   'incompatible-path': 'Name a platform cannot store',
   'invalid-severity-property': 'Severity property that does not parse',
@@ -468,6 +472,9 @@ function getLevel(levels: SeverityLevels, target: SeverityOverrideTarget): null 
 function getNonUrlCheck(problem: LinkProblem): ProblemCheck {
   if (problem.syntax) {
     return problem.syntax.code;
+  }
+  if (problem.schemaViolation) {
+    return 'frontmatter-schema';
   }
   if (problem.html) {
     return problem.html.kind === 'missing' ? 'missing-html-resource' : 'html';

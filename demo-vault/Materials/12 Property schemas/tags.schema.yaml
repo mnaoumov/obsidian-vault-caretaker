@@ -1,0 +1,4 @@
+# Reached from note.schema.yaml through a relative $ref.
+type: array
+items:
+  type: string
