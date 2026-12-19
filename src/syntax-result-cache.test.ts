@@ -49,7 +49,7 @@ function note(path: string, mtime: number, size: number): TFile {
 const ISSUES = findSyntaxIssues('a `b\n');
 
 describe('SyntaxResultCache', () => {
-  it('keeps a note\'s issues across loads while its mtime, size and the plugin version are unchanged', async () => {
+  it('keeps a note\'s issues across loads while its mtime, size and the syntax-check version are unchanged', async () => {
     const store = createMemoryStore();
     const first = await SyntaxResultCache.load(store, '1.0.0');
     expect(first.get(note('A.md', 1, 10))).toBeNull();

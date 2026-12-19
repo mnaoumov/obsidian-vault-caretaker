@@ -45,9 +45,15 @@ import {
   CheckVaultForErrorsCommandHandler,
   StopCheckCommandHandler
 } from './command-handlers/check-command-handlers.ts';
-import { getCommunityPluginsConfigPath } from './community-plugin-component.ts';
+import {
+  CommunityPluginComponent,
+  getCommunityPluginsConfigPath
+} from './community-plugin-component.ts';
+import { HtmlCheckComponent } from './html-check-component.ts';
+import { LinkEngine } from './link-engine.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
+import { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import { CheckMode } from './plugin-settings.ts';
 import { Plugin } from './plugin.ts';
 import {
@@ -633,10 +639,45 @@ describe('Run mode per check group', { timeout: TIMEOUT_IN_MILLISECONDS }, () =>
       value.checkRunModes = {};
     });
     await settle();
-    expect(plugin.lastCheck).toBeNull();
+    // Only the syntax pass restarted: the record of the last check stays, and so do the problems it found.
+    expect(plugin.lastCheck).not.toBeNull();
     expect(kinds(plugin, 'Folder/Syntax.md')).toEqual(['syntax']);
     app.metadataCache.trigger('changed', other, UNCLOSED, {});
     expect(kinds(plugin, 'Other.md')).toEqual(['link', 'syntax']);
+    plugin.unload();
+  });
+
+  it('restarts only the pass of the group whose run mode changed, keeping the other problems', async () => {
+    const { plugin } = await fixture({ checkMode: CheckMode.Continuous, pathCompatibilityPlatforms: ['Windows'] });
+    const refreshes = {
+      'community-plugins': vi.spyOn(CommunityPluginComponent.prototype, 'refresh'),
+      'html': vi.spyOn(HtmlCheckComponent.prototype, 'refreshAll'),
+      'misplaced-attachments': vi.spyOn(MisplacedAttachmentComponent.prototype, 'refresh'),
+      'paths': vi.spyOn(PathCompatibilityComponent.prototype, 'refresh'),
+      'syntax': vi.spyOn(SyntaxCheckComponent.prototype, 'refresh')
+    };
+    const reset = vi.spyOn(LinkEngine.prototype, 'reset');
+    const settings = ensureNonNullable(plugin.settingsComponent);
+    for (const group of Object.keys(refreshes) as (keyof typeof refreshes)[]) {
+      for (const refresh of Object.values(refreshes)) {
+        refresh.mockClear();
+      }
+      await settings.editAndSave((value) => {
+        value.checkRunModes = { [group]: CheckMode.OnDemand };
+      });
+      await settings.editAndSave((value) => {
+        value.checkRunModes = {};
+      });
+      await settle();
+      for (const [name, refresh] of Object.entries(refreshes)) {
+        expect(refresh, name).toHaveBeenCalledTimes(name === group ? 2 : 0);
+      }
+      expect(kinds(plugin, 'Other.md')).toEqual(['link']);
+    }
+    expect(reset).not.toHaveBeenCalled();
+    for (const refresh of [...Object.values(refreshes), reset]) {
+      refresh.mockRestore();
+    }
     plugin.unload();
   });
 

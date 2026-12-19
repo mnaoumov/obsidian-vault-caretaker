@@ -10,6 +10,7 @@ import {
   getGroupChecks,
   isGroupContinuous,
   isGroupOff,
+  planRunModeRefresh,
   RUN_MODE_GROUP_LABELS,
   RUN_MODE_GROUPS,
   setCheckRunMode
@@ -65,5 +66,32 @@ describe('Check run modes', () => {
     expect(isGroupOff('links', linkOff)).toBe(false);
     const bothOff = { ...DEFAULT_SEVERITY_SETTINGS, checkSeverities: { 'broken-fragment': ProblemSeverity.Off, 'broken-link': ProblemSeverity.Off } };
     expect(isGroupOff('links', bothOff)).toBe(true);
+  });
+
+  describe('planRunModeRefresh', () => {
+    const continuous = { checkMode: CheckMode.Continuous, checkRunModes: {} };
+
+    it('restarts only the pass of a group other than links whose mode changed', () => {
+      for (const group of ['syntax', 'html', 'paths', 'community-plugins', 'misplaced-attachments'] as const) {
+        const onDemand = { checkMode: CheckMode.Continuous, checkRunModes: { [group]: CheckMode.OnDemand } };
+        expect(planRunModeRefresh(continuous, onDemand)).toEqual([group]);
+        expect(planRunModeRefresh(onDemand, continuous)).toEqual([group]);
+      }
+    });
+
+    it('restarts every check when links or the master switch change', () => {
+      expect(planRunModeRefresh(continuous, { checkMode: CheckMode.Continuous, checkRunModes: { links: CheckMode.OnDemand } })).toBe('all');
+      expect(planRunModeRefresh(continuous, { checkMode: CheckMode.OnDemand, checkRunModes: {} })).toBe('all');
+    });
+
+    it('restarts nothing when no effective mode changed', () => {
+      const linksOnDemand = { checkMode: CheckMode.Continuous, checkRunModes: { links: CheckMode.OnDemand } };
+      expect(planRunModeRefresh(linksOnDemand, { checkMode: CheckMode.Continuous, checkRunModes: { 'links': CheckMode.OnDemand, 'misplaced-attachments': CheckMode.OnDemand } })).toEqual([]);
+      expect(planRunModeRefresh(continuous, { checkMode: CheckMode.Continuous, checkRunModes: {} })).toEqual([]);
+    });
+
+    it('restarts two groups changed together, and leaves the others alone', () => {
+      expect(planRunModeRefresh(continuous, { checkMode: CheckMode.Continuous, checkRunModes: { html: CheckMode.OnDemand, syntax: CheckMode.OnDemand } })).toEqual(['syntax', 'html']);
+    });
   });
 });

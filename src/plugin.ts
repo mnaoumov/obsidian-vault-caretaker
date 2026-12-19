@@ -36,7 +36,11 @@ import {
   Menu
 } from 'obsidian';
 
-import type { CheckGroup } from './check-run-mode.ts';
+import type {
+  CheckGroup,
+  CheckRunModeSettings,
+  SingleRefreshGroup
+} from './check-run-mode.ts';
 import type { CheckScope } from './check-scope.ts';
 import type { RangedLinkProblem } from './editor-problems.ts';
 import type { ExternalUrlCheckSettings } from './external-url-check-component.ts';
@@ -63,7 +67,8 @@ import {
 import { CheckFixer } from './check-fixer.ts';
 import {
   getProblemGroup,
-  isGroupContinuous
+  isGroupContinuous,
+  planRunModeRefresh
 } from './check-run-mode.ts';
 import {
   isInScope,
@@ -124,6 +129,7 @@ import { RenameHandlerBatchComponent } from './rename-handler-batch-component.ts
 import { showRepairNotice } from './repair-notice.ts';
 import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import { SyntaxCheckComponent } from './syntax-check-component.ts';
+import { SYNTAX_RESULT_VERSION } from './syntax-check-version.ts';
 import {
   SYNTAX_RESULT_STORE_ID,
   SyntaxResultCache
@@ -134,13 +140,34 @@ const DEFAULT_SETTINGS: ReadonlyPluginSettings<PluginSettings> = new PluginSetti
 const MILLISECONDS_PER_SECOND = 1000;
 const MILLISECONDS_PER_HOUR = 3_600_000;
 
+/**
+Restarts the pass of one group whose run mode changed; links restart every check instead.
+*/
+const GROUP_REFRESHERS: Readonly<Record<SingleRefreshGroup, (checks: CheckComponents) => void>> = {
+  'community-plugins': (checks) => {
+    checks.communityPluginComponent.refresh();
+  },
+  'html': (checks) => {
+    checks.htmlCheckComponent.refreshAll();
+  },
+  'misplaced-attachments': (checks) => {
+    checks.misplacedAttachmentComponent.refresh();
+  },
+  'paths': (checks) => {
+    checks.pathCompatibilityComponent.refresh();
+  },
+  'syntax': (checks) => {
+    checks.syntaxCheckComponent.refresh();
+  }
+};
+
 interface AppliedSettings {
   readonly attachmentRules: readonly unknown[];
   readonly externalUrlRules: readonly unknown[];
   readonly fixModes: string;
   readonly htmlRules: readonly unknown[];
   readonly pathRules: readonly (boolean | number | string)[];
-  readonly runModes: string;
+  readonly runModes: CheckRunModeSettings;
   readonly severityRules: string;
 }
 
@@ -635,9 +662,13 @@ export class Plugin extends PluginBase {
     const apply = (): void => {
       const previous = applied;
       applied = getAppliedSettings(settingsComponent.settings);
-      if (applied.runModes !== previous.runModes) {
+      const runModePlan = planRunModeRefresh(previous.runModes, applied.runModes);
+      if (runModePlan === 'all') {
         this.restartChecks(checks);
         return;
+      }
+      for (const group of runModePlan) {
+        GROUP_REFRESHERS[group](checks);
       }
       if (applied.fixModes !== previous.fixModes) {
         this.autoFixComponent?.fixAll();
@@ -695,7 +726,7 @@ export class Plugin extends PluginBase {
   private async openSyntaxResultCache(): Promise<SyntaxResultCache> {
     const store = await LocalDataStore.open({ pluginId: this.manifest.id, storeId: SYNTAX_RESULT_STORE_ID, vaultId: this.app.appId });
     try {
-      return await SyntaxResultCache.load(store, this.manifest.version);
+      return await SyntaxResultCache.load(store, SYNTAX_RESULT_VERSION);
     } catch (error) {
       store.close();
       throw error;
@@ -810,7 +841,7 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
     fixModes: JSON.stringify(settings.checkFixModes),
     htmlRules: [isCheckEnabled('html', settings), isCheckEnabled('missing-html-resource', settings)],
     pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms],
-    runModes: JSON.stringify([settings.checkMode, settings.checkRunModes]),
+    runModes: { checkMode: settings.checkMode, checkRunModes: { ...settings.checkRunModes } },
     severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides, settings.reportPath])
   };
 }
