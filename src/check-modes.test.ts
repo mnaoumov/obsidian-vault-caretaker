@@ -183,6 +183,10 @@ describe('On-demand mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
     expect(kinds(plugin, 'Other.md')).toEqual([]);
     caches.set(broken.path, {});
     app.metadataCache.trigger('changed', broken, '', {});
+    // The changes of one task are compared together once it ends.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     expect(kinds(plugin, broken.path)).toEqual([]);
     app.metadataCache.trigger('changed', syntax, 'Fixed', {});
     expect(kinds(plugin, syntax.path)).toEqual([]);

@@ -47,13 +47,6 @@ import {
 import { URL_STATUS_LABELS } from './url-checker.ts';
 
 /**
-A comparison of more changed paths than this finds their backlinks in one pass over Obsidian's resolved links. Each core
-backlink lookup walks every note's resolved links, so one lookup per path of a 500-file batch walked a 37,000-note vault
-a thousand times in one task.
-*/
-export const BACKLINK_SCAN_THRESHOLD = 20;
-
-/**
 The largest slice of notes {@link LinkEngine.updateManyInSlices} judges in one task; the slices shrink to the time budget.
 */
 const SLICED_RECOMPUTE_MAX_SIZE = 200;
@@ -600,20 +593,17 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     }
   }
 
+  /**
+  Finds the notes linking to any of the paths in one pass over Obsidian's resolved links, whatever their number. A core
+  `getBacklinksForFile` resolves every link of every note again: one took about 1.5 s on the 37,750-note benchmark vault,
+  whose 1,250 notes named `file-<n>` each give a resolution a long list of candidates, against about 20 ms for this pass.
+  */
   private addBacklinkSources(paths: ReadonlySet<string>, affected: Set<string>): void {
-    if (paths.size > BACKLINK_SCAN_THRESHOLD) {
-      for (const [source, destinations] of Object.entries(this.app.metadataCache.resolvedLinks)) {
-        if (Object.keys(destinations).some((destination) => paths.has(destination))) {
+    for (const [source, destinations] of Object.entries(this.app.metadataCache.resolvedLinks)) {
+      for (const destination of Object.keys(destinations)) {
+        if (paths.has(destination)) {
           affected.add(source);
-        }
-      }
-      return;
-    }
-    for (const path of paths) {
-      const file = this.app.vault.getFileByPath(path);
-      if (file) {
-        for (const source of this.app.metadataCache.getBacklinksForFile(file).keys()) {
-          affected.add(source);
+          break;
         }
       }
     }
