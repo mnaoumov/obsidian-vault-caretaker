@@ -1,7 +1,10 @@
 import type { StateField } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { ReadonlyPluginSettings } from '@mnaoumov/obsidian-lib/components/plugin-settings-component';
-import type { MarkdownFileInfo } from 'obsidian';
+import type {
+  App,
+  MarkdownFileInfo
+} from 'obsidian';
 
 import { OpenBugReportCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-bug-report-command-handler';
 import { OpenDemoVaultCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-demo-vault-command-handler';
@@ -39,6 +42,7 @@ import type { RangedLinkProblem } from './editor-problems.ts';
 import type { ExternalUrlCheckSettings } from './external-url-check-component.ts';
 import type { OriginalNamePreservation } from './incompatible-path-fixer.ts';
 import type { LinkProblem } from './link-model.ts';
+import type { LinkProblemVerdict } from './link-problem-verification.ts';
 import type {
   PathRepairScope,
   UnambiguousFixPlan
@@ -51,6 +55,7 @@ import type {
 
 import { AutoFixComponent } from './auto-fix-component.ts';
 import { AutoRepairComponent } from './auto-repair-component.ts';
+import { BrokenLinkNoticeComponent } from './broken-link-notice-component.ts';
 import {
   CheckFixMode,
   getProblemFixMode
@@ -89,6 +94,7 @@ import {
 } from './legacy-data-import.ts';
 import { LinkEngineComponent } from './link-engine-component.ts';
 import { LinkEngine } from './link-engine.ts';
+import { verifyLinkProblem } from './link-problem-verification.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { NoteSeverityComponent } from './note-severity-component.ts';
@@ -355,14 +361,26 @@ export class Plugin extends PluginBase {
       new ConsistentAttachmentsAndLinksImportComponent({ app: this.app, pluginNoticeComponent: this.pluginNoticeComponent, settingsComponent })
     );
     const isContinuous = (group: CheckGroup): boolean => isGroupContinuous(group, this.pluginSettings);
-    this.linkEngine = new LinkEngine({
+    let brokenLinkNoticeComponent: BrokenLinkNoticeComponent | null = null;
+    const linkEngine = new LinkEngine({
       app: this.app,
       getSeverity: (problem): ProblemSeverity => this.getProblemSeverity(problem),
       isContinuous,
       notify: (problems): void => {
-        this.pluginNoticeComponent.showNotice(`${String(problems.length)} link(s) just broke: ${problems.map((problem) => problem.row.link).join(', ')}`);
+        brokenLinkNoticeComponent?.add(problems);
       }
     });
+    this.linkEngine = linkEngine;
+    // The notice waits for the engine to be quiet and re-reads each note and target, so a break a batch repaired is never announced.
+    brokenLinkNoticeComponent = this.addChild(
+      new BrokenLinkNoticeComponent({
+        app: this.app,
+        engine: linkEngine,
+        show: (problems): void => {
+          this.pluginNoticeComponent.showNotice(`${String(problems.length)} link(s) just broke: ${problems.map((problem) => problem.row.link).join(', ')}`);
+        }
+      })
+    );
     // One queue for every whole-vault scan, so they run after Obsidian's indexing and one after another, not side by side.
     const scheduler = new StartupScanScheduler({ app: this.app });
     this.startupScanScheduler = scheduler;
@@ -456,7 +474,23 @@ export class Plugin extends PluginBase {
     );
     // Obsidian's CJS declarations and CodeMirror's ESM declarations have distinct private type identities.
     this.registerEditorExtension(castTo(repairs.extension));
-    this.problemFixes = new ProblemFixes({ addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern), app: this.app, getFolderNoteFileNames: (): readonly string[] => this.pluginSettings.folderNoteFileNames, getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(), getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(), normalizeUnicodeName: (file): Promise<UnicodeNormalizationOutcome> => pathCompatibilityComponent.normalizeUnicodeName(file), notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent), repairs, runBulkOperation, shouldAcceptAttachmentSubfolders: (): boolean => this.pluginSettings.shouldAcceptAttachmentSubfolders, shouldUseGitHistory: (): boolean => this.pluginSettings.shouldUseGitHistory });
+    this.problemFixes = new ProblemFixes({
+      addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern),
+      app: this.app,
+      getFolderNoteFileNames: (): readonly string[] => this.pluginSettings.folderNoteFileNames,
+      getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(),
+      getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(),
+      normalizeUnicodeName: (file): Promise<UnicodeNormalizationOutcome> => pathCompatibilityComponent.normalizeUnicodeName(file),
+      notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent),
+      onStaleProblem: (problem): void => {
+        judgeStaleNote(this.app, linkEngine, problem.row.sourcePath);
+      },
+      repairs,
+      runBulkOperation,
+      shouldAcceptAttachmentSubfolders: (): boolean => this.pluginSettings.shouldAcceptAttachmentSubfolders,
+      shouldUseGitHistory: (): boolean => this.pluginSettings.shouldUseGitHistory,
+      verifyLinkProblem: (problem): Promise<LinkProblemVerdict> => verifyLinkProblem(this.app, problem)
+    });
     const engine = this.linkEngine;
     const getFixMode = (problem: LinkProblem): CheckFixMode => getProblemFixMode(problem, this.pluginSettings);
     this.checkFixer = new CheckFixer({
@@ -770,4 +804,18 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
     runModes: JSON.stringify([settings.checkMode, settings.checkRunModes]),
     severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides, settings.reportPath])
   };
+}
+
+/**
+Judges again a note whose listed link problem the disk contradicts, and drops what notes gone from the vault list.
+
+@param app - The app.
+@param engine - The link engine.
+@param path - The note's path.
+*/
+function judgeStaleNote(app: App, engine: LinkEngine, path: string): void {
+  engine.dropVanishedSources();
+  if (app.vault.getFileByPath(path)) {
+    engine.checkLinks([path]);
+  }
 }

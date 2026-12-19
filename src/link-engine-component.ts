@@ -10,6 +10,23 @@ import { LinkEngine } from './link-engine.ts';
 import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 
 /**
+How many vault and metadata events within {@link BURST_WINDOW_IN_MILLISECONDS} make a burst of outside changes, such
+as a script or a sync that renames hundreds of files and rewrites their links.
+*/
+export const BURST_EVENT_COUNT = 20;
+
+/**
+The window {@link BURST_EVENT_COUNT} events must fall within to make a burst, in milliseconds.
+*/
+export const BURST_WINDOW_IN_MILLISECONDS = 1000;
+
+/**
+How long the events must be quiet before queued changes are compared, in milliseconds: the end of a burst, or a rename
+or delete that no `resolved` event followed.
+*/
+export const CHANGE_QUIET_IN_MILLISECONDS = 2000;
+
+/**
 Lifecycle dependencies for metadata observation.
 */
 export interface LinkEngineComponentConstructorParams {
@@ -23,12 +40,19 @@ export interface LinkEngineComponentConstructorParams {
 
 /**
 Owns subscriptions; file operations wait for the resolver to settle.
+
+During a burst of outside changes every event waits in the queue, the `resolved` cycles in between are ignored, and the
+queue is compared once, in time-sized slices, after the events have been quiet for {@link CHANGE_QUIET_IN_MILLISECONDS}:
+comparing in the middle of a batch claims links as broken that the rest of the batch repairs.
 */
 export class LinkEngineComponent extends ComponentEx {
   private active = false;
   private readonly app: App;
   private readonly engine: LinkEngine;
+  private eventTimes: number[] = [];
+  private isInBurst = false;
   private readonly pending: LinkChange[] = [];
+  private quietTimeoutId: null | number = null;
   private readonly scheduler: StartupScanScheduler;
 
   public constructor(params: LinkEngineComponentConstructorParams) {
@@ -43,6 +67,9 @@ export class LinkEngineComponent extends ComponentEx {
     this.register(() => {
       this.active = false;
       this.pending.length = 0;
+      this.eventTimes.length = 0;
+      this.isInBurst = false;
+      this.clearQuietTimer();
     });
     this.app.workspace.onLayoutReady(() => {
       if (this.active) {
@@ -56,25 +83,88 @@ export class LinkEngineComponent extends ComponentEx {
       this.changed({ kind: 'resolved', path: file.path });
     }));
     this.registerEvent(this.app.metadataCache.on('resolved', () => {
+      // In a burst, a resolved cycle settles only part of the batch.
+      if (this.isInBurst) {
+        return;
+      }
+      this.clearQuietTimer();
       this.engine.updateMany(this.pending.splice(0));
     }));
     this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
       if (file instanceof TFile) {
-        this.pending.push({ kind: 'rename', oldPath, path: file.path });
+        this.queue({ kind: 'rename', oldPath, path: file.path });
       }
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
       if (file instanceof TFile) {
-        this.pending.push({ kind: 'delete', path: file.path });
+        this.queue({ kind: 'delete', path: file.path });
       }
     }));
   }
 
+  private armQuietTimer(): void {
+    this.clearQuietTimer();
+    this.quietTimeoutId = window.setTimeout(() => {
+      this.quietTimeoutId = null;
+      this.flushQuiet();
+    }, CHANGE_QUIET_IN_MILLISECONDS);
+  }
+
   private changed(change: LinkChange): void {
-    if (this.pending.length > 0) {
+    this.recordEvent();
+    if (this.isInBurst || this.pending.length > 0) {
       this.pending.push(change);
+      if (this.isInBurst) {
+        this.armQuietTimer();
+      }
     } else {
       this.engine.update(change);
     }
+  }
+
+  private clearQuietTimer(): void {
+    if (this.quietTimeoutId === null) {
+      return;
+    }
+
+    window.clearTimeout(this.quietTimeoutId);
+    this.quietTimeoutId = null;
+  }
+
+  private flushQuiet(): void {
+    const wasInBurst = this.isInBurst;
+    this.isInBurst = false;
+    this.eventTimes.length = 0;
+    // The timer is armed only with a change queued, and a resolved event that takes the queue clears it.
+    const changes = this.pending.splice(0);
+    if (wasInBurst) {
+      invokeAsyncSafely(async () => {
+        await this.engine.updateManyInSlices(changes);
+        // A delete event missed or still queued by Obsidian leaves rows of a note that is gone.
+        this.engine.dropVanishedSources();
+      });
+      return;
+    }
+    this.engine.updateMany(changes);
+  }
+
+  private queue(change: LinkChange): void {
+    this.recordEvent();
+    this.pending.push(change);
+    // A rename or delete that no resolved event follows is compared once the events are quiet, not at the next edit.
+    this.armQuietTimer();
+  }
+
+  private recordEvent(): void {
+    const now = Date.now();
+    const cutoff = now - BURST_WINDOW_IN_MILLISECONDS;
+    this.eventTimes = this.eventTimes.filter((time) => time >= cutoff);
+    this.eventTimes.push(now);
+    if (this.isInBurst || this.eventTimes.length < BURST_EVENT_COUNT) {
+      return;
+    }
+
+    this.isInBurst = true;
+    this.armQuietTimer();
   }
 }

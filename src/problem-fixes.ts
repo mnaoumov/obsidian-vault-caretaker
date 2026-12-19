@@ -41,6 +41,7 @@ import type {
   LinkRow,
   MisplacedAttachment
 } from './link-model.ts';
+import type { LinkProblemVerdict } from './link-problem-verification.ts';
 import type { PathCompatibilityScope } from './path-compatibility-component.ts';
 import type {
   SyntaxFix,
@@ -148,6 +149,11 @@ export interface ProblemFixesConstructorParams {
   */
   readonly normalizeUnicodeName: (file: TAbstractFile) => Promise<UnicodeNormalizationOutcome>;
   readonly notify: (message: string, undo: () => Promise<void>) => void;
+  /**
+  Called for a link problem {@link ProblemFixesConstructorParams.verifyLinkProblem} found out of date, so its note is
+  judged again.
+  */
+  readonly onStaleProblem?: (problem: LinkProblem, verdict: Exclude<LinkProblemVerdict, 'current'>) => void;
   readonly repairs: AutoRepairComponent;
   /**
   Runs a batch of fixes as one bulk operation, committed to git when the setting asks for it; run directly when absent.
@@ -161,6 +167,11 @@ export interface ProblemFixesConstructorParams {
   Whether candidates may come from the renames in the vault's `git` history, on desktop; yes when absent.
   */
   readonly shouldUseGitHistory?: () => boolean;
+  /**
+  Reads a link problem's note and target again before a fix is offered or planned, so a problem a batch of outside
+  changes made untrue is never fixed on old data; no check when absent.
+  */
+  readonly verifyLinkProblem?: (problem: LinkProblem) => Promise<LinkProblemVerdict>;
 }
 
 /**
@@ -308,7 +319,7 @@ export class ProblemFixes {
       return this.getExternalUrlFixes(row, problem.externalUrl);
     }
     // An HTML candidate comes from a lexical index; deleting markup on its word could lose content.
-    if (problem.html) {
+    if (problem.html || !(await this.isCurrent(problem))) {
       return [];
     }
     const parsed = parseLinktext(decodeLink(row.link));
@@ -347,7 +358,8 @@ export class ProblemFixes {
     const unicodeProblems: LinkProblem[] = [];
     const renameProblems: LinkProblem[] = [];
     const pluginProblems: LinkProblem[] = [];
-    for (const problem of problems) {
+    const verified = await this.keepCurrent(problems);
+    for (const problem of verified) {
       if (problem.misplacedAttachment) {
         attachmentProblems.push(problem);
         continue;
@@ -730,6 +742,36 @@ export class ProblemFixes {
         await this.commit([{ after: applySyntaxFix(before, fix), before, path }]);
       }
     }];
+  }
+
+  /**
+  Whether a link problem still holds on disk; a stale one is reported to {@link ProblemFixesConstructorParams.onStaleProblem}.
+  */
+  private async isCurrent(problem: LinkProblem): Promise<boolean> {
+    const { verifyLinkProblem } = this.params;
+    if (!verifyLinkProblem || !LINK_ROW_KINDS.has(problem.row.kind)) {
+      return true;
+    }
+    const verdict = await verifyLinkProblem(problem);
+    if (verdict === 'current') {
+      return true;
+    }
+    this.params.onStaleProblem?.(problem, verdict);
+    return false;
+  }
+
+  /**
+  The given problems without the link problems the disk contradicts.
+  */
+  private async keepCurrent(problems: readonly LinkProblem[]): Promise<LinkProblem[]> {
+    const current: LinkProblem[] = [];
+    for (const problem of problems) {
+      const isLinkProblem = !problem.syntax && !problem.pathViolation && !problem.misplacedAttachment && problem.missingCommunityPluginId === undefined && !problem.externalUrl && !problem.html;
+      if (!isLinkProblem || await this.isCurrent(problem)) {
+        current.push(problem);
+      }
+    }
+    return current;
   }
 
   /**

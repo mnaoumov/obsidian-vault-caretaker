@@ -30,6 +30,7 @@ import type { IncompatiblePathReviewParams } from './incompatible-path-fixer.ts'
 import type { LinkProblem } from './link-model.ts';
 import type { SyntaxResultCache } from './syntax-result-cache.ts';
 
+import { BROKEN_LINK_NOTICE_QUIET_IN_MILLISECONDS } from './broken-link-notice-component.ts';
 import { Plugin } from './plugin.ts';
 import { SYNTAX_RESULT_STORE_ID } from './syntax-result-cache.ts';
 
@@ -94,9 +95,17 @@ describe('VaultCaretaker', () => {
       window.setTimeout(resolve, 0);
     });
     await app.vault.create('New.md', '');
-    const problem: LinkProblem = { cause: { kind: 'rename', oldPath: 'Old.md', path: 'New.md' }, message: 'Missing', row: { id: 'old', key: null, kind: 'link', link: 'Old', position: null, sourcePath: 'Source.md', target: null, targetPath: null }, status: 'new' };
+    await app.vault.create('Source.md', '[[Old]]');
+    const position = { end: { col: 7, line: 0, offset: 7 }, start: { col: 0, line: 0, offset: 0 } };
+    const problem: LinkProblem = { cause: { kind: 'rename', oldPath: 'Old.md', path: 'New.md' }, message: 'Missing', row: { id: 'old', key: null, kind: 'link', link: 'Old', position, sourcePath: 'Source.md', target: null, targetPath: null }, status: 'new' };
     const fixes = await plugin.problemFixes?.getFixes(problem);
     expect(fixes?.some((fix) => fix.label.startsWith('Use New.md'))).toBe(true);
+    // A problem the disk contradicts offers nothing, and its note is judged again.
+    const checkLinks = vi.spyOn(ensureNonNullable(plugin.linkEngine), 'checkLinks');
+    expect(await plugin.problemFixes?.getFixes({ ...problem, row: { ...problem.row, link: 'Other' } })).toEqual([]);
+    expect(checkLinks).toHaveBeenCalledWith(['Source.md']);
+    expect(await plugin.problemFixes?.getFixes({ ...problem, row: { ...problem.row, sourcePath: 'Gone.md' } })).toEqual([]);
+    expect(checkLinks).toHaveBeenCalledOnce();
     plugin.unload();
   });
   it('imports the settings of Vault Problems when it has none of its own, and says so', async () => {
@@ -225,7 +234,7 @@ describe('VaultCaretaker', () => {
 
   it('shows a plugin-owned notice naming newly broken links', async () => {
     const app = App.createConfigured__().asOriginalType__();
-    const source = await app.vault.create('Source.md', '');
+    const source = await app.vault.create('Source.md', '---\nrelated: "[[Target]]"\n---\n');
     const target = await app.vault.create('Target.md', '');
     const cache: CachedMetadata = { frontmatterLinks: [{ key: 'related', link: 'Target', original: '[[Target]]' }] };
     vi.spyOn(app.metadataCache, 'getFileCache').mockImplementation((file) => file === source ? cache : {});
@@ -244,7 +253,15 @@ describe('VaultCaretaker', () => {
     const notice = vi.spyOn(PluginNoticeComponent.prototype, 'showNotice');
     plugin.linkEngine?.initialize();
     await app.fileManager.trashFile(target);
-    plugin.linkEngine?.update({ kind: 'delete', path: target.path });
+    vi.useFakeTimers();
+    try {
+      plugin.linkEngine?.update({ kind: 'delete', path: target.path });
+      // The notice waits for the engine to be quiet, then reads the note and the target again.
+      expect(notice).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(BROKEN_LINK_NOTICE_QUIET_IN_MILLISECONDS);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(notice).toHaveBeenCalledWith('1 link(s) just broke: Target');
     plugin.unload();
   });

@@ -11,6 +11,7 @@ import {
   PATH_COMPATIBILITY_PLATFORM_LABELS,
   PathCompatibilityViolationType
 } from '@mnaoumov/obsidian-lib/path-compatibility';
+import { sleep } from '@mnaoumov/typescript-lib/async';
 import { AsyncEventsBase } from '@mnaoumov/typescript-lib/async-events';
 import {
   assertNever,
@@ -36,6 +37,7 @@ import type {
 import type { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
 
+import { AdaptiveBatchSize } from './adaptive-batch-size.ts';
 import { isFollowedBy } from './check-run-mode.ts';
 import {
   DEFAULT_SEVERITY_SETTINGS,
@@ -43,6 +45,26 @@ import {
   ProblemSeverity
 } from './problem-severity.ts';
 import { URL_STATUS_LABELS } from './url-checker.ts';
+
+/**
+A comparison of more changed paths than this finds their backlinks in one pass over Obsidian's resolved links. Each core
+backlink lookup walks every note's resolved links, so one lookup per path of a 500-file batch walked a 37,000-note vault
+a thousand times in one task.
+*/
+export const BACKLINK_SCAN_THRESHOLD = 20;
+
+/**
+The largest slice of notes {@link LinkEngine.updateManyInSlices} judges in one task; the slices shrink to the time budget.
+*/
+const SLICED_RECOMPUTE_MAX_SIZE = 200;
+
+/**
+The notes a set of changes can touch, and the cause to give what broke.
+*/
+interface PreparedChanges {
+  readonly cause: LinkChange;
+  readonly paths: readonly string[];
+}
 
 /**
 Longest tag source quoted in a problem message; a long tag is cut, never rewritten.
@@ -192,6 +214,20 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   */
   public clearPathViolations(path: null | string): readonly string[] {
     return this.clearStore(this.pathProblems, (key) => path === null || key === path || key.startsWith(`${path}/`));
+  }
+
+  /**
+  Drops what notes that left the vault still list, such as a note whose delete event was missed or is still queued.
+
+  @returns The paths dropped.
+  */
+  public dropVanishedSources(): readonly string[] {
+    const paths = new Set([this.rows, this.problems, this.syntaxProblems, this.htmlProblems, this.misplacedProblems, this.externalUrlProblems].flatMap((store) => [...store.keys()]));
+    const vanished = [...paths].filter((path) => !this.app.vault.getAbstractFileByPath(path));
+    if (vanished.length > 0) {
+      this.recompute(vanished, null);
+    }
+    return vanished;
   }
 
   /**
@@ -521,6 +557,68 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     this.applyChanges(changes);
   }
 
+  /**
+  Applies a settled burst of changes as one comparison, like {@link LinkEngine.updateMany}, but judges the affected
+  notes in time-sized slices that give the main thread back, and announces what broke once, at the end.
+  */
+  public async updateManyInSlices(changes: readonly LinkChange[]): Promise<void> {
+    if (!this.initialized) {
+      return;
+    }
+    if (this.batchDepth > 0) {
+      this.pending.push(...changes);
+      return;
+    }
+    const prepared = this.prepareChanges(changes);
+    if (!prepared) {
+      return;
+    }
+    const generation = this.initializeGeneration;
+    const batchSize = new AdaptiveBatchSize({ maxSize: SLICED_RECOMPUTE_MAX_SIZE });
+    const newProblems: LinkProblem[] = [];
+    let index = 0;
+    while (index < prepared.paths.length) {
+      // A reset owns the snapshot from then on.
+      if (this.initializeGeneration !== generation) {
+        return;
+      }
+      const slice = prepared.paths.slice(index, index + batchSize.size);
+      index += slice.length;
+      await batchSize.measure(() => {
+        const sliceProblems = this.recomputePaths(slice, prepared.cause);
+        newProblems.push(...sliceProblems);
+        this.trigger('changed', { newProblems: sliceProblems.filter((problem) => this.isReported(problem)), sourcePaths: slice } satisfies LinkEngineChange);
+      });
+      if (index < prepared.paths.length) {
+        await sleep({ milliseconds: 0 });
+      }
+    }
+    // A later change may have repaired a break of an earlier slice; announce only what is still listed.
+    const reportedProblems = newProblems.filter((problem) => this.isReported(problem) && this.getLinkProblems(problem.row.sourcePath).includes(problem));
+    if (reportedProblems.length > 0) {
+      this.notify(reportedProblems);
+    }
+  }
+
+  private addBacklinkSources(paths: ReadonlySet<string>, affected: Set<string>): void {
+    if (paths.size > BACKLINK_SCAN_THRESHOLD) {
+      for (const [source, destinations] of Object.entries(this.app.metadataCache.resolvedLinks)) {
+        if (Object.keys(destinations).some((destination) => paths.has(destination))) {
+          affected.add(source);
+        }
+      }
+      return;
+    }
+    for (const path of paths) {
+      const file = this.app.vault.getFileByPath(path);
+      if (file) {
+        for (const source of this.app.metadataCache.getBacklinksForFile(file).keys()) {
+          affected.add(source);
+        }
+      }
+    }
+  }
+
   private addIndexes(sourcePath: string): void {
     for (const row of this.getRows(sourcePath)) {
       if (row.targetPath) {
@@ -531,61 +629,10 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   private applyChanges(changes: readonly LinkChange[]): void {
-    if (changes.length === 0) {
-      return;
+    const prepared = this.prepareChanges(changes);
+    if (prepared) {
+      this.recompute(prepared.paths, prepared.cause);
     }
-    const isContinuous = this.isContinuous('links');
-    const affected = new Set<string>();
-    for (const change of changes) {
-      for (const path of [change.path, change.oldPath]) {
-        if (path === undefined) {
-          continue;
-        }
-        affected.add(path);
-        for (const source of this.targets.get(path) ?? []) {
-          affected.add(source);
-        }
-        for (const source of this.names.get(nameKey(path)) ?? []) {
-          affected.add(source);
-        }
-        // Core finds backlinks by scanning the vault, a cost on-demand mode never pays on its own.
-        const file = isContinuous ? this.app.vault.getFileByPath(path) : null;
-        if (file) {
-          for (const source of this.app.metadataCache.getBacklinksForFile(file).keys()) {
-            affected.add(source);
-          }
-        }
-      }
-      if (change.oldPath === undefined) {
-        continue;
-      }
-      // Carry identities across a source rename, so its existing damage does not become new damage.
-      const oldRows = this.getRows(change.oldPath);
-      const oldProblems = this.getLinkProblems(change.oldPath);
-      this.removeIndexes(change.oldPath);
-      this.rows.delete(change.oldPath);
-      this.problems.delete(change.oldPath);
-      this.rows.set(change.path, oldRows);
-      this.problems.set(change.path, oldProblems);
-      for (const store of [this.syntaxProblems, this.htmlProblems, this.misplacedProblems, this.externalUrlProblems]) {
-        const oldNoteProblems = store.get(change.oldPath);
-        store.delete(change.oldPath);
-        if (oldNoteProblems) {
-          store.set(change.path, oldNoteProblems.map((problem) => ({ ...problem, row: { ...problem.row, sourcePath: change.path } })));
-        }
-      }
-    }
-    if (!isContinuous) {
-      // A removed note is dropped even when it listed nothing, so its rows do not outlive it.
-      const followed = [...affected].filter((path) => this.isWatched(path, 'links') || !this.app.vault.getFileByPath(path));
-      if (followed.length > 0) {
-        this.recompute(followed, null);
-      }
-      return;
-    }
-    const first = ensureNonNullable(changes[0]);
-    const cause: LinkChange = changes.length === 1 ? first : { changes, kind: 'batch', path: first.path };
-    this.recompute([...affected], cause);
   }
 
   private clearStore(store: Map<string, readonly LinkProblem[]>, isCleared: (path: string) => boolean): readonly string[] {
@@ -614,6 +661,68 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
 
   private isReported(problem: LinkProblem): boolean {
     return this.getSeverity(problem) !== ProblemSeverity.Off;
+  }
+
+  /**
+  Carries renamed notes' rows to their new paths and collects every note the changes can touch.
+
+  @returns The notes to judge and the cause to give what broke; `null` when there is nothing left to judge, as in
+  on-demand mode, where the followed notes are judged here.
+  */
+  private prepareChanges(changes: readonly LinkChange[]): null | PreparedChanges {
+    if (changes.length === 0) {
+      return null;
+    }
+    const isContinuous = this.isContinuous('links');
+    const affected = new Set<string>();
+    const changedPaths = new Set<string>();
+    for (const change of changes) {
+      for (const path of [change.path, change.oldPath]) {
+        if (path === undefined) {
+          continue;
+        }
+        affected.add(path);
+        changedPaths.add(path);
+        for (const source of this.targets.get(path) ?? []) {
+          affected.add(source);
+        }
+        for (const source of this.names.get(nameKey(path)) ?? []) {
+          affected.add(source);
+        }
+      }
+      if (change.oldPath === undefined) {
+        continue;
+      }
+      // Carry identities across a source rename, so its existing damage does not become new damage.
+      const oldRows = this.getRows(change.oldPath);
+      const oldProblems = this.getLinkProblems(change.oldPath);
+      this.removeIndexes(change.oldPath);
+      this.rows.delete(change.oldPath);
+      this.problems.delete(change.oldPath);
+      this.rows.set(change.path, oldRows);
+      this.problems.set(change.path, oldProblems);
+      for (const store of [this.syntaxProblems, this.htmlProblems, this.misplacedProblems, this.externalUrlProblems]) {
+        const oldNoteProblems = store.get(change.oldPath);
+        store.delete(change.oldPath);
+        if (oldNoteProblems) {
+          store.set(change.path, oldNoteProblems.map((problem) => ({ ...problem, row: { ...problem.row, sourcePath: change.path } })));
+        }
+      }
+    }
+    // Core finds backlinks by scanning the vault, a cost on-demand mode never pays on its own.
+    if (isContinuous) {
+      this.addBacklinkSources(changedPaths, affected);
+    } else {
+      // A removed note is dropped even when it listed nothing, so its rows do not outlive it.
+      const followed = [...affected].filter((path) => this.isWatched(path, 'links') || !this.app.vault.getFileByPath(path));
+      if (followed.length > 0) {
+        this.recompute(followed, null);
+      }
+      return null;
+    }
+    const first = ensureNonNullable(changes[0]);
+    const cause: LinkChange = changes.length === 1 ? first : { changes, kind: 'batch', path: first.path };
+    return { cause, paths: [...affected] };
   }
 
   private readRows(sourcePath: string, cache: CachedMetadata): LinkRow[] {
@@ -663,6 +772,22 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   private recompute(paths: readonly string[], cause: LinkChange | null): void {
+    const newProblems = this.recomputePaths(paths, cause);
+    // A break of a check set to Off is kept, so it lists again once the check is back on, but never announced.
+    const reportedProblems = newProblems.filter((problem) => this.isReported(problem));
+    this.trigger('changed', { newProblems: reportedProblems, sourcePaths: paths } satisfies LinkEngineChange);
+    if (reportedProblems.length === 0) {
+      return;
+    }
+    this.notify(reportedProblems);
+  }
+
+  /**
+  Judges the given notes again without publishing anything.
+
+  @returns The problems that broke with this cause.
+  */
+  private recomputePaths(paths: readonly string[], cause: LinkChange | null): LinkProblem[] {
     const newProblems: LinkProblem[] = [];
     for (const path of paths) {
       const previousRows = new Map(this.getRows(path).map((row) => [row.id, row]));
@@ -716,13 +841,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
         this.externalUrlProblems.delete(path);
       }
     }
-    // A break of a check set to Off is kept, so it lists again once the check is back on, but never announced.
-    const reportedProblems = newProblems.filter((problem) => this.isReported(problem));
-    this.trigger('changed', { newProblems: reportedProblems, sourcePaths: paths } satisfies LinkEngineChange);
-    if (reportedProblems.length === 0) {
-      return;
-    }
-    this.notify(reportedProblems);
+    return newProblems;
   }
 
   private removeIndexes(sourcePath: string): void {

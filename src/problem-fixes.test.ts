@@ -20,6 +20,7 @@ import {
 } from 'vitest';
 
 import type { LinkProblem } from './link-model.ts';
+import type { LinkProblemVerdict } from './link-problem-verification.ts';
 import type { PathRepairScope } from './problem-fixes.ts';
 
 import { AutoRepairComponent } from './auto-repair-component.ts';
@@ -307,6 +308,27 @@ describe('Fix all unambiguous', () => {
     expect(ensureNonNullable(notify.mock.calls[0])[0]).toBe('Applied 2 quick fix(es) in 1 note(s).');
     await ensureNonNullable(notify.mock.calls[0])[1]();
     expect(await app.vault.read(source)).toBe(content);
+  });
+
+  it('offers and plans no fix for a link problem the disk contradicts, and has its note judged again', async () => {
+    const content = '---\ntitle: "open\ntags: [a]\n---\n\n[[Missing|Label]]\n';
+    const { app, caches, engine, notify, problem, repairs, source } = await fixture(content);
+    const renamed = await app.vault.create('Renamed.md', '');
+    caches.set(renamed.path, { frontmatter: { aliases: ['Missing'] } });
+    const onStaleProblem = vi.fn();
+    const verifyLinkProblem = vi.fn((): Promise<LinkProblemVerdict> => Promise.resolve('link-changed'));
+    const service = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, onStaleProblem, repairs, verifyLinkProblem });
+    expect(await service.getFixes(problem)).toEqual([]);
+    expect(onStaleProblem).toHaveBeenCalledWith(problem, 'link-changed');
+    const plan = await service.planUnambiguousFixes([...engine.getAllProblems(), syntaxProblem(source.path, content)]);
+    // The syntax fix is judged by its own check, never by the link verification.
+    expect(plan.fixes.map((fix) => fix.label)).toEqual(['Close the quote at the end of line 2']);
+    expect(onStaleProblem).toHaveBeenCalledTimes(2);
+    verifyLinkProblem.mockResolvedValue('current');
+    const currentFixes = await service.getFixes(problem);
+    expect(currentFixes.length).toBeGreaterThan(0);
+    const currentPlan = await service.planUnambiguousFixes(engine.getAllProblems());
+    expect(currentPlan.fixes).toHaveLength(1);
   });
 
   it('quotes every bare frontmatter wikilink of a note as one edit with one undo', async () => {
