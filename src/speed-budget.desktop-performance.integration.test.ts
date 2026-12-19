@@ -50,6 +50,8 @@ const POLL_INTERVAL_IN_MILLISECONDS = 1000;
 const STABLE_POLLS_REQUIRED = 3;
 const PHASE_TIMEOUT_IN_MILLISECONDS = 540_000;
 const TEST_TIMEOUT_IN_MILLISECONDS = 600_000;
+// Before the run modes were split per group, each run-mode change restarted every check: 4-5 minutes on this vault.
+const RECHECK_TEST_TIMEOUT_IN_MILLISECONDS = 3_600_000;
 /*
 After the outside batch Obsidian queues about 1.15 million link resolutions (every note about 33 times) and works
 through them at 210-340 a second: about an hour per direction, measured on 2026-12-18. So a phase waits for that queue
@@ -85,11 +87,14 @@ type PhaseKind =
   | 'check'
   | 'disable-reference'
   | 'disable'
+  | 'edit-note'
   | 'enable-reference'
   | 'enable'
   | 'first-start'
   | 'outside-rename-back'
   | 'outside-rename'
+  | 'plugin-update'
+  | 'run-mode'
   | 'settle';
 
 interface PhaseMeasurement {
@@ -133,11 +138,12 @@ const measurements = new Map<string, number>();
  * no scan is pending, for {@link STABLE_POLLS_REQUIRED} polls in a row.
  *
  * @param phaseKind - What the phase starts.
+ * @param phaseArgument - What a `run-mode` phase sets, as `<group>=<mode>`.
  * @returns The phase's measurement; its duration runs to the end of the work or to the last sample with a scan pending.
  */
-async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
+async function measurePhase(phaseKind: PhaseKind, phaseArgument = ''): Promise<PhaseMeasurement> {
   // A marker line in the log, so a profiler attached from outside can start at a phase.
-  console.warn(`Speed budget phase: ${phaseKind}`);
+  console.warn(`Speed budget phase: ${phaseKind} ${phaseArgument}`);
   let stablePolls = 0;
   let lastProgressLogAt = Date.now();
   const isOutsideBatch = phaseKind === 'outside-rename' || phaseKind === 'outside-rename-back';
@@ -145,6 +151,7 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
     input: {
       batchSize: OUTSIDE_BATCH_SIZE,
       batchSuffix: OUTSIDE_BATCH_SUFFIX,
+      phaseArgument,
       phaseKind,
       pluginId: PLUGIN_ID,
       probeKey: PROBE_KEY,
@@ -179,7 +186,7 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
         resolverQueueLength
       };
     },
-    async start({ app, batchSize, batchSuffix, phaseKind: kind, pluginId, probeKey, referencePluginId, sampleIntervalInMilliseconds, syntaxResultStoreId }): Promise<void> {
+    async start({ app, batchSize, batchSuffix, phaseArgument: argument, phaseKind: kind, pluginId, probeKey, referencePluginId, sampleIntervalInMilliseconds, syntaxResultStoreId }): Promise<void> {
       interface ComponentTree {
         readonly _children?: readonly ComponentTree[];
       }
@@ -427,6 +434,22 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
         }
       }
 
+      // Sets one group's run mode from `<group>=<mode>`, as the settings tab saves it.
+      async function setRunMode(assignment: string): Promise<void> {
+        const [group = '', mode = ''] = assignment.split('=', 2);
+        await (app.plugins.getPlugin(pluginId) as Plugin).settingsComponent?.editAndSave((settings) => {
+          const modes: Record<string, string> = { ...settings.checkRunModes };
+          // A group set back to continuous is dropped.
+          if (mode === 'Continuous') {
+            Reflect.deleteProperty(modes, group);
+          } else {
+            modes[group] = mode;
+          }
+          // The enum's values; the callback runs inside Obsidian, where nothing can be imported.
+          Object.assign(settings, { checkRunModes: modes });
+        });
+      }
+
       try {
         switch (kind) {
           case 'check': {
@@ -446,6 +469,16 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
           }
           case 'disable-reference': {
             await app.plugins.disablePlugin(referencePluginId);
+            finish();
+            break;
+          }
+          case 'edit-note': {
+            // One note edited as a user edits it: the change every continuous check follows.
+            const note = app.vault.getMarkdownFiles().filter((file) => file.path.startsWith('big/')).sort((a, b) => a.path.localeCompare(b.path))[0];
+            if (!note) {
+              throw new Error('The generated vault has no note to edit');
+            }
+            await app.vault.process(note, (text) => `${text}\nEdited by the speed budget.\n`);
             finish();
             break;
           }
@@ -471,6 +504,23 @@ async function measurePhase(phaseKind: PhaseKind): Promise<PhaseMeasurement> {
           }
           case 'outside-rename-back': {
             await renameFromOutside(true);
+            finish();
+            break;
+          }
+          case 'plugin-update': {
+            // A plugin update that leaves the syntax checks alone: the next start with a new manifest version.
+            await app.plugins.disablePlugin(pluginId);
+            const manifest = app.plugins.manifests[pluginId];
+            if (!manifest) {
+              throw new Error(`${pluginId} has no manifest`);
+            }
+            manifest.version = `${manifest.version}-speed-budget-update`;
+            probe.restartClock();
+            await enable(pluginId);
+            break;
+          }
+          case 'run-mode': {
+            await setRunMode(argument);
             finish();
             break;
           }
@@ -585,6 +635,31 @@ describe('Speed budget on an owner-sized vault', () => {
     expect(check.durationInMilliseconds).toBeLessThanOrEqual(reference.durationInMilliseconds * SPEED_BUDGET_CHECK_TO_CONSISTENT_ATTACHMENTS_AND_LINKS_RATIO);
     expect(check.heapPeakInBytes).toBeLessThanOrEqual(SPEED_BUDGET_HEAP_PEAK_IN_BYTES);
     expect(check.longestTaskInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS);
+  }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('rechecks only what a plugin update or a run-mode change can change', async () => {
+    const update = await measurePhase('plugin-update');
+    recordPhase('Plugin update scans', update);
+    for (const group of ['syntax', 'paths']) {
+      recordPhase(`Run mode: ${group} on demand`, await measurePhase('run-mode', `${group}=OnDemand`));
+      recordPhase(`Run mode: ${group} continuous`, await measurePhase('run-mode', `${group}=Continuous`));
+    }
+    /*
+    The kept syntax results are keyed by the syntax-check version, so an update that leaves the checks alone reads no note
+    but the one `Consistent Attachments and Links`' check created after the kept results were written.
+    */
+    expect(update.readCount).toBeLessThanOrEqual(1);
+  }, RECHECK_TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('judges one edited note without a main-thread task over budget of its own', async () => {
+    // The reference: Obsidian alone takes the edit in, with the plugin off.
+    await measurePhase('disable');
+    const reference = await measurePhase('edit-note');
+    recordPhase('One edited note, plugin off', reference);
+    await measurePhase('enable');
+    const edit = await measurePhase('edit-note');
+    recordPhase('One edited note', edit);
+    expect(edit.longestTaskInMilliseconds).toBeLessThanOrEqual(Math.max(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS, reference.longestTaskInMilliseconds));
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
   it.runIf(isOutsideBatchEnabled)('judges a batch of 500 renames made outside Obsidian without a main-thread task over budget of its own', async () => {
