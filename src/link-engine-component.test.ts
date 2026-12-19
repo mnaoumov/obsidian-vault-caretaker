@@ -85,9 +85,11 @@ describe('LinkEngineComponent', () => {
       const dropVanishedSources = vi.spyOn(engine, 'dropVanishedSources').mockReturnValue([]);
       const component = new LinkEngineComponent({ app, engine });
       component.load();
+      expect(component.pendingChangeCount).toBe(0);
       for (const file of files) {
         app.vault.trigger('rename', file, `Old/${file.path}`);
       }
+      expect(component.pendingChangeCount).toBe(BURST_EVENT_COUNT + 1);
       app.metadataCache.trigger('resolved');
       app.metadataCache.trigger('changed', ensureNonNullable(files[0]), '', {});
       expect(updateMany).not.toHaveBeenCalled();
@@ -100,6 +102,7 @@ describe('LinkEngineComponent', () => {
       expect(updateManyInSlices).toHaveBeenCalledOnce();
       expect(vi.mocked(updateManyInSlices).mock.calls[0]?.[0]).toHaveLength(BURST_EVENT_COUNT + 2);
       expect(dropVanishedSources).toHaveBeenCalledOnce();
+      expect(component.pendingChangeCount).toBe(0);
       // After the burst, edits go straight to the engine again.
       app.metadataCache.trigger('changed', ensureNonNullable(files[0]), '', {});
       expect(update).toHaveBeenCalledOnce();

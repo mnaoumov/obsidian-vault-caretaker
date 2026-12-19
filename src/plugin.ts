@@ -175,6 +175,14 @@ export class Plugin extends PluginBase {
   }
 
   /**
+  How many vault and metadata events the link engine has yet to compare; zero once it has caught up, for a caller that
+  waits for a batch of outside changes to be judged.
+  */
+  public get pendingLinkChangeCount(): number {
+    return this.linkEngineComponent?.pendingChangeCount ?? 0;
+  }
+
+  /**
   How many whole-vault scans are queued or running; `0` once the startup scans have ended. The speed benchmark waits on it.
   */
   public get pendingScanCount(): number {
@@ -191,6 +199,7 @@ export class Plugin extends PluginBase {
   private autoFixComponent: AutoFixComponent | null = null;
   private checkFixer: CheckFixer | null = null;
   private incompatiblePathFixer: IncompatiblePathFixer | null = null;
+  private linkEngineComponent: LinkEngineComponent | null = null;
   private readonly pathRuleCache = new PathRuleCache();
   private readonly sharedPathRuleCache = new PathRuleCache();
   private startupScanScheduler: null | StartupScanScheduler = null;
@@ -384,7 +393,7 @@ export class Plugin extends PluginBase {
     // One queue for every whole-vault scan, so they run after Obsidian's indexing and one after another, not side by side.
     const scheduler = new StartupScanScheduler({ app: this.app });
     this.startupScanScheduler = scheduler;
-    this.addChild(new LinkEngineComponent({ app: this.app, engine: this.linkEngine, scheduler }));
+    this.linkEngineComponent = this.addChild(new LinkEngineComponent({ app: this.app, engine: linkEngine, scheduler }));
     this.addChild(new RenameHandlerBatchComponent({ app: this.app, engine: this.linkEngine }));
     this.addChild(new NoteSeverityComponent({ app: this.app, engine: this.linkEngine }));
     const syntaxCheckComponent = this.addChild(

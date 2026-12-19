@@ -1,7 +1,7 @@
 import type {
   App,
   CachedMetadata,
-  ReferenceCache,
+  Pos,
   TFile
 } from 'obsidian';
 
@@ -29,6 +29,14 @@ What reading a link problem's note and target again found.
 */
 export type LinkProblemVerdict = 'current' | 'link-changed' | 'source-gone' | 'target-exists';
 
+/**
+A reference of a cache with a place in the note's text.
+*/
+interface PositionedReference {
+  readonly link: string;
+  readonly position: Pos;
+}
+
 type PositionedRowKind = 'embed' | 'link' | 'reference';
 
 const VERIFIED_ROW_KINDS = new Set<LinkRow['kind']>(['embed', 'frontmatter', 'link', 'reference']);
@@ -36,7 +44,7 @@ const VERIFIED_ROW_KINDS = new Set<LinkRow['kind']>(['embed', 'frontmatter', 'li
 /**
 The references of a cache that a row of each positioned kind comes from.
 */
-const REFERENCE_READERS: Readonly<Record<PositionedRowKind, (cache: CachedMetadata) => readonly ReferenceCache[] | undefined>> = {
+const REFERENCE_READERS: Readonly<Record<PositionedRowKind, (cache: CachedMetadata) => readonly PositionedReference[] | undefined>> = {
   embed: (cache) => cache.embeds,
   link: (cache) => cache.links,
   reference: (cache) => cache.referenceLinks

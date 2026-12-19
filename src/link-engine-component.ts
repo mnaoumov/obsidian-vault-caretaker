@@ -46,6 +46,14 @@ queue is compared once, in time-sized slices, after the events have been quiet f
 comparing in the middle of a batch claims links as broken that the rest of the batch repairs.
 */
 export class LinkEngineComponent extends ComponentEx {
+  /**
+  How many changes wait to be compared, plus one while a burst lasts and one per sliced comparison running; zero once
+  the engine has caught up with the vault's events.
+  */
+  public get pendingChangeCount(): number {
+    return this.pending.length + (this.isInBurst ? 1 : 0) + this.slicedComparisonCount;
+  }
+
   private active = false;
   private readonly app: App;
   private readonly engine: LinkEngine;
@@ -54,6 +62,7 @@ export class LinkEngineComponent extends ComponentEx {
   private readonly pending: LinkChange[] = [];
   private quietTimeoutId: null | number = null;
   private readonly scheduler: StartupScanScheduler;
+  private slicedComparisonCount = 0;
 
   public constructor(params: LinkEngineComponentConstructorParams) {
     super();
@@ -138,10 +147,15 @@ export class LinkEngineComponent extends ComponentEx {
     // The timer is armed only with a change queued, and a resolved event that takes the queue clears it.
     const changes = this.pending.splice(0);
     if (wasInBurst) {
+      this.slicedComparisonCount++;
       invokeAsyncSafely(async () => {
-        await this.engine.updateManyInSlices(changes);
-        // A delete event missed or still queued by Obsidian leaves rows of a note that is gone.
-        this.engine.dropVanishedSources();
+        try {
+          await this.engine.updateManyInSlices(changes);
+          // A delete event missed or still queued by Obsidian leaves rows of a note that is gone.
+          this.engine.dropVanishedSources();
+        } finally {
+          this.slicedComparisonCount--;
+        }
       });
       return;
     }
