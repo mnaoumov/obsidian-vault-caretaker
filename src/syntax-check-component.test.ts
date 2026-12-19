@@ -111,6 +111,29 @@ describe('SyntaxCheckComponent', () => {
     component.unload();
   });
 
+  it('judges only the changed note on a metadata change, reading no note and leaving the others alone', async () => {
+    const { app, engine, file } = await fixture();
+    const original = app.asOriginalType__();
+    const other = await original.vault.create('Other.md', 'a `b\n');
+    let ready: (() => void) | undefined;
+    vi.spyOn(original.workspace, 'onLayoutReady').mockImplementation((callback) => {
+      ready = callback;
+    });
+    const component = new SyntaxCheckComponent({ app: original, engine });
+    component.load();
+    ensureNonNullable(ready)();
+    await vi.waitFor(() => {
+      expect(engine.getProblems(other.path)).toHaveLength(1);
+    });
+    const read = vi.spyOn(original.vault, 'cachedRead');
+    const setSyntaxIssues = vi.spyOn(engine, 'setSyntaxIssues');
+    original.metadataCache.trigger('changed', file, '---\ntitle: "Closed"\n---\n', {});
+    expect(setSyntaxIssues.mock.calls.map(([path]) => path)).toEqual([file.path]);
+    expect(read).not.toHaveBeenCalled();
+    expect(engine.getProblems(other.path)).toHaveLength(1);
+    component.unload();
+  });
+
   it('reads only the notes changed since the kept results, prunes deleted ones, and keeps the new results', async () => {
     const { app, engine, file } = await fixture();
     const original = app.asOriginalType__();
