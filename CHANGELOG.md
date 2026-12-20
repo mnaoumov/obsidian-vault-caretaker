@@ -1,5 +1,33 @@
 # CHANGELOG
 
+## 3.1.0
+
+This release has 2 new features, 2 fixes, 4 improvements and 4 documentation changes. 4 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- readable block ids, renamed with their links
+- check notes' properties against JSON Schemas kept in the vault
+
+### Fixed
+
+- **links:** queue a repeated change of one note once while an outside batch waits
+- **links:** judge outside batches once quiet and re-read a link before announcing or fixing it
+
+### Improved
+
+- **links:** compare the changes of one task together and find backlinks in one pass
+- **benchmark:** time a plugin update, a run-mode change and one edited note
+- recheck only what a plugin update, a run-mode change or a file event can change
+- **scans:** keep asynchronous scan batches and the check loop within a 50 ms slice
+
+### Documentation
+
+- **demo:** open the readable block ids note with its H1
+- **benchmark:** attribute the task renamed back to the misplaced-attachment publishes
+- **benchmark:** record the drained outside batch and its 82.5 s task renamed back
+- **benchmark:** time the recheck triggers on the owner vault
+
 ## 3.0.0
 
 This release has 1 breaking change, 1 fix, 1 improvement and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
