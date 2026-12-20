@@ -92,7 +92,12 @@ interface Fixture {
 }
 
 interface PlacementCall {
+  readonly attachmentFile: PlacementCallFile;
   readonly notePath: string;
+}
+
+interface PlacementCallFile {
+  readonly path: string;
 }
 
 interface PlacementResult {
@@ -308,7 +313,7 @@ describe('On-demand mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
     caches.set('Folder/Broken.md', linkCache('Image.png'));
     let owner = 'Other.md';
     getAttachmentPlacement.mockImplementation(({ notePath }) => Promise.resolve({ isInProperFolder: notePath === owner, properAttachmentFolderPath: 'Assets' }));
-    app.metadataCache.getBacklinksForFile = (): CustomArrayDict<Reference> => castTo({ keys: () => ['Folder/Broken.md', 'Folder/Syntax.md', 'Other.md'] });
+    app.metadataCache.resolvedLinks = { 'Folder/Broken.md': { 'Image.png': 1 }, 'Folder/Syntax.md': { 'Image.png': 1 }, 'Other.md': { 'Image.png': 1 } };
     await plugin.runCheck({ kind: 'file', path: 'Folder/Broken.md' });
     expect(kinds(plugin, 'Folder/Broken.md')).toEqual([]);
     expect(kinds(plugin, 'Other.md')).toEqual([]);
@@ -375,12 +380,42 @@ describe('Misplaced attachments on demand', { timeout: TIMEOUT_IN_MILLISECONDS }
     caches.set('Folder/Syntax.md', linkCache('Image.png'));
     await app.vault.modify(ensureNonNullable(app.vault.getFileByPath('Folder/Syntax.md')), '');
     getAttachmentPlacement.mockImplementation(({ notePath }) => Promise.resolve({ isInProperFolder: notePath === 'Other.md', properAttachmentFolderPath: 'Assets' }));
-    app.metadataCache.getBacklinksForFile = (): CustomArrayDict<Reference> => castTo({ keys: () => ['Other.md'] });
+    app.metadataCache.resolvedLinks = { 'Other.md': { 'Image.png': 1 } };
     await plugin.runCheck({ kind: 'folder', path: 'Folder' });
     app.metadataCache.trigger('changed', ensureNonNullable(app.vault.getFileByPath('Folder/Broken.md')), '', {});
     await settle();
     expect(kinds(plugin, 'Folder/Broken.md')).toEqual(['link']);
     expect(kinds(plugin, 'Folder/Syntax.md')).toEqual([]);
+    plugin.unload();
+  });
+
+  it('finds the owners of every attachment from one pass over the resolved links per check', async () => {
+    const { app, caches, plugin } = await fixture({ checkMode: CheckMode.OnDemand, externalAttachmentLinkMode: ExternalAttachmentLinkMode.ReportUnowned });
+    await app.vault.create('A.png', '');
+    await app.vault.create('B.png', '');
+    const links = [...(linkCache('A.png').links ?? []), ...(linkCache('B.png').links ?? [])];
+    caches.set('Folder/Broken.md', { links });
+    caches.set('Folder/Syntax.md', { links });
+    await app.vault.modify(ensureNonNullable(app.vault.getFileByPath('Folder/Syntax.md')), '');
+    getAttachmentPlacement.mockImplementation(({ attachmentFile, notePath }) => Promise.resolve({ isInProperFolder: notePath === 'Other.md' && attachmentFile.path === 'A.png', properAttachmentFolderPath: 'Assets' }));
+    const resolvedLinks = { 'Folder/Broken.md': { 'A.png': 1, 'B.png': 1 }, 'Folder/Syntax.md': { 'A.png': 1, 'B.png': 1 }, 'Other.md': { 'A.png': 1, 'B.png': 1 } };
+    let readCount = 0;
+    Object.defineProperty(app.metadataCache, 'resolvedLinks', {
+      configurable: true,
+      get: () => {
+        readCount++;
+        return resolvedLinks;
+      }
+    });
+    await plugin.runCheck({ kind: 'folder', path: 'Folder' });
+    expect(readCount).toBe(1);
+    expect(app.metadataCache.getBacklinksForFile).not.toHaveBeenCalled();
+    // A.png is homed by Other.md; B.png has no home, so both notes list it.
+    const misplaced = plugin.getProblems().filter((problem) => problem.row.kind === 'misplaced-attachment').map((problem) => `${problem.row.sourcePath} ${problem.row.link}`);
+    expect(misplaced.sort()).toEqual(['Folder/Broken.md B.png', 'Folder/Syntax.md B.png']);
+    // The next check reads them afresh.
+    await plugin.runCheck({ kind: 'folder', path: 'Folder' });
+    expect(readCount).toBe(2);
     plugin.unload();
   });
 
