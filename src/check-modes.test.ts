@@ -323,8 +323,10 @@ describe('On-demand mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
     // The note is listed, so an edit of it is judged by itself.
     owner = 'Folder/Broken.md';
     app.metadataCache.trigger('changed', ensureNonNullable(app.vault.getFileByPath('Folder/Broken.md')), '', {});
-    await settle();
-    expect(kinds(plugin, 'Folder/Broken.md')).toEqual([]);
+    // Published within the throttle after the check's own publish.
+    await vi.waitFor(() => {
+      expect(kinds(plugin, 'Folder/Broken.md')).toEqual([]);
+    });
     owner = 'Nobody.md';
     await settings.editAndSave((value) => {
       value.externalAttachmentLinkMode = ExternalAttachmentLinkMode.Report;
@@ -354,8 +356,10 @@ describe('On-demand mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
       return await cachedRead(file);
     });
     await plugin.runCheck({ kind: 'folder', path: 'Folder' });
-    await settle();
-    expect(kinds(plugin, broken.path)).toContain('misplaced-attachment');
+    // Published within the throttle after the check's own publish.
+    await vi.waitFor(() => {
+      expect(kinds(plugin, broken.path)).toContain('misplaced-attachment');
+    });
     plugin.unload();
   });
 });

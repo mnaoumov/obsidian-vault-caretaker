@@ -33,7 +33,10 @@ import type { PathRepairScope } from './problem-fixes.ts';
 import { AutoRepairComponent } from './auto-repair-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
-import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
+import {
+  ExternalAttachmentLinkMode,
+  MisplacedAttachmentIndex
+} from './misplaced-attachment.ts';
 import { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import { PROBLEM_KIND_LABELS } from './problem-filter.ts';
 import {
@@ -494,6 +497,40 @@ describe('MisplacedAttachmentComponent', () => {
     await vi.waitFor(() => {
       expect(kindProblems(engine, 'misplaced-attachment')).toEqual([]);
     });
+    component.unload();
+  });
+
+  it('rebuilds the index once for many notes judged again back to back, and publishes a later change after the throttle', async () => {
+    const NOTE_COUNT = 50;
+    const files: Record<string, string> = { 'Elsewhere/image.png': '', 'photo.png': '' };
+    const notePaths = Array.from({ length: NOTE_COUNT }, (_, index) => `Note ${String(index)}.md`);
+    for (const path of notePaths) {
+      files[path] = '![[photo.png]]';
+    }
+    const { app, caches, engine, ready } = await fixture(files);
+    const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report });
+    component.load();
+    await ready();
+    const rebuilds = vi.spyOn(MisplacedAttachmentIndex.prototype, 'getReported');
+    await vi.waitFor(() => {
+      expect(rebuilds).toHaveBeenCalledTimes(1);
+    });
+    rebuilds.mockClear();
+    for (const path of notePaths) {
+      caches.set(path, metadata('![[Elsewhere/image.png]]'));
+    }
+    engine.updateMany(notePaths.map((path) => ({ kind: 'changed', path })));
+    await vi.waitFor(() => {
+      expect(kindProblems(engine, 'misplaced-attachment')).toHaveLength(NOTE_COUNT);
+    });
+    expect(rebuilds).toHaveBeenCalledTimes(1);
+    const [firstPath = ''] = notePaths;
+    caches.set(firstPath, metadata('![[photo.png]]'));
+    engine.update({ kind: 'changed', path: firstPath });
+    await vi.waitFor(() => {
+      expect(kindProblems(engine, 'misplaced-attachment')).toHaveLength(NOTE_COUNT - 1);
+    });
+    expect(rebuilds).toHaveBeenCalledTimes(2);
     component.unload();
   });
 
