@@ -16,6 +16,7 @@ import { PluginDataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 import { LocalDataStore } from '@mnaoumov/obsidian-lib/data-stores/local-data-store';
 import { appendCodeBlock } from '@mnaoumov/obsidian-lib/html-element';
 import { confirm } from '@mnaoumov/obsidian-lib/modals/confirm';
+import { selectItem } from '@mnaoumov/obsidian-lib/modals/select-item';
 import {
   getCurrentPathCompatibilityPlatform,
   PATH_COMPATIBILITY_PLATFORMS,
@@ -51,6 +52,8 @@ import type {
   PathRepairScope,
   UnambiguousFixPlan
 } from './problem-fixes.ts';
+import type { RenameBlockIdsResult } from './readable-block-id-component.ts';
+import type { BlockIdRename } from './readable-block-id.ts';
 import type { UnicodeNormalizationOutcome } from './unicode-name-normalizer.ts';
 import type {
   VaultCheck,
@@ -59,6 +62,10 @@ import type {
 
 import { AutoFixComponent } from './auto-fix-component.ts';
 import { AutoRepairComponent } from './auto-repair-component.ts';
+import {
+  BlockIdRenameError,
+  parseBlockIdRenameList
+} from './block-id-renamer.ts';
 import { BrokenLinkNoticeComponent } from './broken-link-notice-component.ts';
 import {
   CheckFixMode,
@@ -74,6 +81,11 @@ import {
   isInScope,
   VAULT_SCOPE
 } from './check-scope.ts';
+import {
+  CopyLinkToBlockCommandHandler,
+  RenameBlockIdCommandHandler,
+  RenameBlockIdsFromListCommandHandler
+} from './command-handlers/block-id-command-handlers.ts';
 import {
   CheckFileCommandHandler,
   CheckFileInEditorCommandHandler,
@@ -126,6 +138,7 @@ import {
   ProblemsView,
   renderFixPreview
 } from './problems-view.ts';
+import { ReadableBlockIdComponent } from './readable-block-id-component.ts';
 import { RenameHandlerBatchComponent } from './rename-handler-batch-component.ts';
 import { showRepairNotice } from './repair-notice.ts';
 import { StartupScanScheduler } from './startup-scan-scheduler.ts';
@@ -233,6 +246,7 @@ export class Plugin extends PluginBase {
   private incompatiblePathFixer: IncompatiblePathFixer | null = null;
   private linkEngineComponent: LinkEngineComponent | null = null;
   private readonly pathRuleCache = new PathRuleCache();
+  private readableBlockIdComponent: null | ReadableBlockIdComponent = null;
   private readonly sharedPathRuleCache = new PathRuleCache();
   private startupScanScheduler: null | StartupScanScheduler = null;
   private vaultChecker: null | VaultChecker = null;
@@ -338,6 +352,44 @@ export class Plugin extends PluginBase {
         settings.pathCompatibilityExcludePaths = [...settings.pathCompatibilityExcludePaths, entry];
       }
     });
+  }
+
+  /**
+  Renames a reviewed list of block ids, each with every link to it, as one step with one Undo; for scripts. Throws
+  {@link BlockIdRenameError} naming every entry at fault, and changes nothing then.
+  */
+  public async renameBlockIds(renames: readonly BlockIdRename[]): Promise<RenameBlockIdsResult> {
+    return ensureNonNullable(this.readableBlockIdComponent).renameBlockIds(renames);
+  }
+
+  /**
+  Asks for a JSON file in the vault holding a reviewed list of block id renames, previews it and renames them.
+  */
+  public async renameBlockIdsFromList(): Promise<void> {
+    const file = await selectItem({
+      app: this.app,
+      items: this.app.vault.getFiles().filter((candidate) => candidate.extension === 'json').sort((left, right) => left.path.localeCompare(right.path)),
+      itemTextFunction: (item) => item.path,
+      placeholder: 'Choose the JSON list of { "note", "oldId", "newId" } renames'
+    });
+    if (!file) {
+      return;
+    }
+    try {
+      const renames = parseBlockIdRenameList(await this.app.vault.read(file));
+      const notes = new Set(renames.map((rename) => rename.path));
+      const isConfirmed = await confirm({
+        app: this.app,
+        message: `Rename ${String(renames.length)} block id(s) in ${String(notes.size)} note(s), with every link to them? One Undo reverts them all.`,
+        okButtonText: 'Rename',
+        title: `Rename the block ids listed in ${file.name}`
+      });
+      if (isConfirmed) {
+        await this.renameBlockIds(renames);
+      }
+    } catch (error) {
+      this.showProblemError(error instanceof BlockIdRenameError ? error.message : error);
+    }
   }
 
   /**
@@ -524,6 +576,18 @@ export class Plugin extends PluginBase {
     );
     // Obsidian's CJS declarations and CodeMirror's ESM declarations have distinct private type identities.
     this.registerEditorExtension(castTo(repairs.extension));
+    const readableBlockIdComponent = this.addChild(
+      new ReadableBlockIdComponent({
+        app: this.app,
+        applyEdits: (edits): Promise<void> => repairs.applyEdits(edits),
+        isOfferEnabled: (): boolean => this.pluginSettings.shouldOfferReadableBlockIdRename,
+        notify: showRepairNotice.bind(undefined, this.pluginNoticeComponent),
+        pluginNoticeComponent: this.pluginNoticeComponent,
+        undoEdits: (edits): Promise<void> => repairs.undo(edits)
+      })
+    );
+    this.readableBlockIdComponent = readableBlockIdComponent;
+    this.registerEditorExtension(castTo(readableBlockIdComponent.extension));
     this.problemFixes = new ProblemFixes({
       addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern),
       app: this.app,
@@ -639,9 +703,12 @@ export class Plugin extends PluginBase {
       new CheckSelectedFolderCommandHandler(this.app, runCheck),
       new CheckVaultCommandHandler(runCheck),
       new CheckVaultForErrorsCommandHandler(() => this.runErrorCheck()),
+      new CopyLinkToBlockCommandHandler(readableBlockIdComponent),
       new ExportProblemsCommandHandler(() => this.exportProblems()),
       new FixIncompatiblePathsCommandHandler(() => this.fixIncompatiblePaths()),
       new ForgetSyntaxResultsCommandHandler(() => this.forgetSyntaxResults(syntaxCheckComponent)),
+      new RenameBlockIdCommandHandler(readableBlockIdComponent),
+      new RenameBlockIdsFromListCommandHandler(() => this.renameBlockIdsFromList()),
       new StopCheckCommandHandler(() => this.vaultChecker),
       new UndoBulkOperationCommandHandler({ bulkOperationCommitComponent, isEnabled: isBulkOperationCommitEnabled })
     ]);

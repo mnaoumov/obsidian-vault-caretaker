@@ -47,6 +47,8 @@ A heading or block id edited in place, or a heading or block cut from one note a
 
 <!-- markdownlint-enable MD033 -->
 
+Block ids are written from the block's own words, such as `^call-the-bank-about-the-loan` rather than Obsidian's random `^3f9a1c`, and an id is renamed with every link to it, one block at a time or from a reviewed list.
+
 More: [Automatic repairs](https://mnaoumov.dev/obsidian-vault-caretaker/guides/automatic-repairs/)
 
 ### Problems view and quick fixes

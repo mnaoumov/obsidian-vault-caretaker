@@ -185,6 +185,10 @@ export class PluginSettings {
   */
   public shouldNormalizeUnicodeNames = true;
   /**
+  Whether a notice offers readable words for the random block id Obsidian's `Copy link to block` writes.
+  */
+  public shouldOfferReadableBlockIdRename = true;
+  /**
   Whether a broken link's candidates include the renames in the `git` history of the repository the vault lives in, on
   desktop. The strongest evidence of where a missing file went; it costs one `git log` when fixes are asked for.
   */

@@ -104,6 +104,15 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         },
         visible: () => this.pluginSettingsComponent.settings.checkMode === CheckMode.Continuous
       }),
+      this.settingEx({
+        desc: 'After Obsidian\'s Copy link to block writes a random block id, show a notice that renames it to words from the block, with every link to it.',
+        name: 'Offer readable block ids',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldOfferReadableBlockIdRename', valueComponent: toggle });
+          });
+        }
+      }),
       ...RUN_MODE_GROUPS.map((group) =>
         this.settingEx({
           desc: getRunModeDescription(group),
