@@ -68,6 +68,12 @@ How many notes the outside batch renames, with every link to them rewritten: the
 reported as broken links minutes later.
 */
 const OUTSIDE_BATCH_SIZE = 500;
+/*
+The plugin-off reference renames the first set of notes and the plugin-on half the second, both forward, so both
+halves time the same work. Until 2026-12-20 the plugin-on half renamed the reference's notes back, a different change.
+*/
+const OUTSIDE_BATCH_REFERENCE_SET = '0';
+const OUTSIDE_BATCH_PLUGIN_SET = '1';
 const OUTSIDE_BATCH_SUFFIX = '-renamed';
 
 /**
@@ -91,7 +97,6 @@ type PhaseKind =
   | 'enable-reference'
   | 'enable'
   | 'first-start'
-  | 'outside-rename-back'
   | 'outside-rename'
   | 'plugin-update'
   | 'run-mode'
@@ -138,7 +143,8 @@ const measurements = new Map<string, number>();
  * no scan is pending, for {@link STABLE_POLLS_REQUIRED} polls in a row.
  *
  * @param phaseKind - What the phase starts.
- * @param phaseArgument - What a `run-mode` phase sets, as `<group>=<mode>`.
+ * @param phaseArgument - What a `run-mode` phase sets, as `<group>=<mode>`, or the set of notes an `outside-rename`
+ *   phase renames.
  * @returns The phase's measurement; its duration runs to the end of the work or to the last sample with a scan pending.
  */
 async function measurePhase(phaseKind: PhaseKind, phaseArgument = ''): Promise<PhaseMeasurement> {
@@ -146,7 +152,7 @@ async function measurePhase(phaseKind: PhaseKind, phaseArgument = ''): Promise<P
   console.warn(`Speed budget phase: ${phaseKind} ${phaseArgument}`);
   let stablePolls = 0;
   let lastProgressLogAt = Date.now();
-  const isOutsideBatch = phaseKind === 'outside-rename' || phaseKind === 'outside-rename-back';
+  const isOutsideBatch = phaseKind === 'outside-rename';
   const status = await pollInObsidian({
     input: {
       batchSize: OUTSIDE_BATCH_SIZE,
@@ -383,13 +389,14 @@ async function measurePhase(phaseKind: PhaseKind, phaseArgument = ''): Promise<P
 
       /**
       Renames notes and rewrites every link to them straight on disk, as a script or a sync outside Obsidian does, so
-      Obsidian learns of them from its file watcher. The batch picks the first notes with backlinks once, and the
-      rename back undoes it.
+      Obsidian learns of them from its file watcher. The notes with backlinks are listed once, in path order, and set
+      `setIndex` is the `setIndex`-th run of `batchSize` of them, so two sets never share a note.
       */
-      async function renameFromOutside(isBack: boolean): Promise<void> {
-        const batchKey = `${probeKey}:outsideBatch`;
-        let batch = Reflect.get(window, batchKey) as ReadonlyMap<string, readonly string[]> | undefined;
-        if (!batch) {
+      async function renameFromOutside(setIndex: number): Promise<void> {
+        const candidatesKey = `${probeKey}:outsideCandidates`;
+        const renamedKey = `${probeKey}:outsideRenamed`;
+        let candidates = Reflect.get(window, candidatesKey) as [target: string, sources: string[]][] | undefined;
+        if (!candidates) {
           const sources = new Map<string, string[]>();
           for (const [source, destinations] of Object.entries(app.metadataCache.resolvedLinks)) {
             for (const destination of Object.keys(destinations)) {
@@ -401,9 +408,16 @@ async function measurePhase(phaseKind: PhaseKind, phaseArgument = ''): Promise<P
               sources.set(destination, list);
             }
           }
-          batch = new Map([...sources].sort(([a], [b]) => a.localeCompare(b)).slice(0, batchSize));
-          Reflect.set(window, batchKey, batch);
+          candidates = [...sources].sort(([a], [b]) => a.localeCompare(b));
+          Reflect.set(window, candidatesKey, candidates);
         }
+        const batch = new Map(candidates.slice(setIndex * batchSize, (setIndex + 1) * batchSize));
+        if (batch.size < batchSize) {
+          throw new Error(`Only ${String(batch.size)} notes with backlinks are left for set ${String(setIndex)}`);
+        }
+        // The notes an earlier set renamed: a source among them is read at its new path.
+        const renamedPaths = (Reflect.get(window, renamedKey) as Set<string> | undefined) ?? new Set<string>();
+        Reflect.set(window, renamedKey, renamedPaths);
         const fsPromises = (window.require('fs') as FileSystemModule).promises;
         const adapter = app.vault.adapter as FileSystemAdapter;
         function renamed(path: string): string {
@@ -414,13 +428,15 @@ async function measurePhase(phaseKind: PhaseKind, phaseArgument = ''): Promise<P
           return `(../${path.slice('big/'.length)})`;
         }
         const rewrites = new Map<string, [from: string, to: string][]>();
+        for (const target of batch.keys()) {
+          await fsPromises.rename(adapter.getFullPath(target), adapter.getFullPath(renamed(target)));
+          renamedPaths.add(target);
+        }
         for (const [target, linkSources] of batch) {
-          const [from, to] = isBack ? [renamed(target), target] : [target, renamed(target)];
-          await fsPromises.rename(adapter.getFullPath(from), adapter.getFullPath(to));
           for (const source of linkSources) {
-            const sourcePath = batch.has(source) && !isBack ? renamed(source) : source;
+            const sourcePath = renamedPaths.has(source) ? renamed(source) : source;
             const list = rewrites.get(sourcePath) ?? [];
-            list.push([linkOf(from), linkOf(to)]);
+            list.push([linkOf(target), linkOf(renamed(target))]);
             rewrites.set(sourcePath, list);
           }
         }
@@ -498,12 +514,7 @@ async function measurePhase(phaseKind: PhaseKind, phaseArgument = ''): Promise<P
             break;
           }
           case 'outside-rename': {
-            await renameFromOutside(false);
-            finish();
-            break;
-          }
-          case 'outside-rename-back': {
-            await renameFromOutside(true);
+            await renameFromOutside(Number(argument));
             finish();
             break;
           }
@@ -665,10 +676,10 @@ describe('Speed budget on an owner-sized vault', () => {
   it.runIf(isOutsideBatchEnabled)('judges a batch of 500 renames made outside Obsidian without a main-thread task over budget of its own', async () => {
     // The reference: Obsidian alone takes the batch in, with the plugin off.
     await measurePhase('disable');
-    const reference = await measurePhase('outside-rename');
+    const reference = await measurePhase('outside-rename', OUTSIDE_BATCH_REFERENCE_SET);
     recordPhase('Outside batch, plugin off', reference);
     await measurePhase('enable');
-    const batch = await measurePhase('outside-rename-back');
+    const batch = await measurePhase('outside-rename', OUTSIDE_BATCH_PLUGIN_SET);
     recordPhase('Outside batch, plugin on', batch);
     record('Outside batch: plugin long tasks (ms)', batch.longTaskTotalInMilliseconds - reference.longTaskTotalInMilliseconds);
     // Obsidian's own indexing of the batch can hold the thread longer than the budget; the plugin must add no longer task.
