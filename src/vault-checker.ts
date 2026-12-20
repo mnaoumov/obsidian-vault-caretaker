@@ -8,7 +8,6 @@ import { loop } from '@mnaoumov/obsidian-lib/loop';
 import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { abortSignalAny } from '@mnaoumov/typescript-lib/abort-controller';
 import { sleep } from '@mnaoumov/typescript-lib/async';
-import { noop } from '@mnaoumov/typescript-lib/function';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { MarkdownView } from 'obsidian';
 
@@ -33,6 +32,7 @@ import {
 } from './check-scope.ts';
 import { ProblemSeverity } from './problem-severity.ts';
 import { STARTUP_SCAN_BATCH_SIZE } from './startup-scan-scheduler.ts';
+import { StepWatchdog } from './step-watchdog.ts';
 import {
   isNoteGone,
   isVanishedNoteFailure
@@ -173,6 +173,7 @@ export class VaultChecker {
   private cancelController: AbortController | null = null;
   private readonly params: VaultCheckerConstructorParams;
   private running: null | RunningVaultCheck = null;
+  private watchdog: null | StepWatchdog = null;
 
   private get stepTimeoutInMilliseconds(): number {
     return this.params.stepTimeoutInMilliseconds ?? NOTE_STEP_TIMEOUT_IN_MILLISECONDS;
@@ -210,6 +211,9 @@ export class VaultChecker {
     const cancelController = new AbortController();
     this.cancelController = cancelController;
     const abortSignal = abortSignalAny(this.params.abortSignal, cancelController.signal);
+    const watchdog = new StepWatchdog({ abortSignal, timeoutInMilliseconds: this.stepTimeoutInMilliseconds });
+    this.watchdog = watchdog;
+    watchdog.start();
     try {
       const isFinished = await this.checkScope(scope, options.shouldStopAtFirstError ?? false, abortSignal);
       if (cancelController.signal.aborted) {
@@ -224,6 +228,8 @@ export class VaultChecker {
       // Whatever ended the check, the next call starts a fresh one.
       this.running = null;
       this.cancelController = null;
+      watchdog.stop();
+      this.watchdog = null;
     }
   }
 
@@ -237,7 +243,7 @@ export class VaultChecker {
   /**
   Runs every per-note step on one note. A note deleted or moved since the scope was listed, before its turn or while it was read, is `changed`: there is nothing left to judge at that path, which is not a failure.
   */
-  private async checkNote(note: TFile, abortSignal: AbortSignal): Promise<StepOutcome> {
+  private async checkNote(note: TFile): Promise<StepOutcome> {
     const { app, frontmatterSchemaComponent, htmlCheckComponent, misplacedAttachmentComponent, syntaxCheckComponent } = this.params;
     if (isNoteGone(app, note)) {
       return 'changed';
@@ -248,7 +254,7 @@ export class VaultChecker {
         await frontmatterSchemaComponent?.check(note.path);
         await htmlCheckComponent.check(note.path);
         await misplacedAttachmentComponent.check(note.path);
-      }, abortSignal);
+      });
       return outcome === 'timed-out' && isNoteGone(app, note) ? 'changed' : outcome;
     } catch (error) {
       if (isVanishedNoteFailure(app, note, error)) {
@@ -290,7 +296,7 @@ export class VaultChecker {
               await this.flushSyntaxResults();
             }
           }
-          const outcome = await this.checkNote(note, abortSignal);
+          const outcome = await this.checkNote(note);
           if (outcome === 'aborted') {
             return;
           }
@@ -329,7 +335,7 @@ export class VaultChecker {
   private async checkScope(scope: CheckScope, shouldStopAtFirstError: boolean, abortSignal: AbortSignal): Promise<boolean> {
     const { app, communityPluginComponent, engine, pathCompatibilityComponent } = this.params;
     // A check stopped while saving finds its signal aborted in the loop, which then judges nothing.
-    await this.saveOpenNotes(scope, abortSignal);
+    await this.saveOpenNotes(scope);
     // A check started while Obsidian indexes, such as right after a restart, would judge links against a half-built cache.
     await ensureMetadataCacheReady(app);
     const notes = app.vault.getMarkdownFiles().filter((note) => isInScope(note.path, scope)).sort((left, right) => left.path.localeCompare(right.path));
@@ -409,42 +415,22 @@ export class VaultChecker {
   }
 
   /**
-  Runs one step of a check, giving up on it after the time limit or when the check is stopped; the step itself may go on in the background, since nothing can stop a pending read.
+  Runs one step of a check under the check's watchdog.
   */
-  private async runStep(step: () => Promise<void>, abortSignal: AbortSignal): Promise<StepOutcome> {
-    // An `abort` listener added after the abort never fires, so a step that would start after it hung until its timeout.
-    if (abortSignal.aborted) {
-      return 'aborted';
-    }
-    let endLimit: (outcome: StepOutcome) => void = noop;
-    const limit = new Promise<StepOutcome>((resolve) => {
-      endLimit = resolve;
-    });
-    function onAbort(): void {
-      endLimit('aborted');
-    }
-    const timeoutId = window.setTimeout(() => {
-      endLimit('timed-out');
-    }, this.stepTimeoutInMilliseconds);
-    abortSignal.addEventListener('abort', onAbort, { once: true });
-    try {
-      return await Promise.race([step().then((): StepOutcome => 'done'), limit]);
-    } finally {
-      window.clearTimeout(timeoutId);
-      abortSignal.removeEventListener('abort', onAbort);
-    }
+  private async runStep(step: () => Promise<void>): Promise<StepOutcome> {
+    return await ensureNonNullable(this.watchdog).run(step);
   }
 
   /**
   Writes what is still only in an editor, so the check judges what the user sees.
   */
-  private async saveOpenNotes(scope: CheckScope, abortSignal: AbortSignal): Promise<void> {
+  private async saveOpenNotes(scope: CheckScope): Promise<void> {
     for (const leaf of this.params.app.workspace.getLeavesOfType('markdown')) {
       const { view } = leaf;
       if (!(view instanceof MarkdownView) || !view.file || !isInScope(view.file.path, scope)) {
         continue;
       }
-      const outcome = await this.runStep(() => view.save(), abortSignal);
+      const outcome = await this.runStep(() => view.save());
       if (outcome === 'aborted') {
         return;
       }
