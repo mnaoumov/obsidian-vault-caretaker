@@ -36,6 +36,13 @@ The note-shaped files that travel as attachments, as `Consistent Attachments and
 const DEFAULT_TREAT_AS_ATTACHMENT_EXTENSIONS: readonly string[] = ['.excalidraw.md'];
 
 /**
+The shortest time between two publishes of re-judged notes. A publish rebuilds the index from every verdict held (about
+28 ms on a 37,750-note vault), and a batch of outside renames re-judges about a thousand notes back to back, which held
+one task of 31-89 s when each judgement published by itself.
+*/
+export const MISPLACED_ATTACHMENT_PUBLISH_THROTTLE_IN_MILLISECONDS = 250;
+
+/**
 Lifecycle dependencies for misplaced-attachment checks.
 */
 export interface MisplacedAttachmentComponentConstructorParams {
@@ -85,7 +92,8 @@ Feeds the engine misplaced-attachment problems.
 In continuous mode a note is judged again whenever the engine recomputes its rows, which covers an edit of the note, its rename, and a
 rename or delete of a file it links. Whether a reference is reported can depend on the OTHER notes that use the same
 attachment, so every publish rebuilds the index from all the verdicts held, which needs no further question to the
-attachment-path seam.
+attachment-path seam. Re-judged notes are therefore published together, at most once per
+{@link MISPLACED_ATTACHMENT_PUBLISH_THROTTLE_IN_MILLISECONDS}.
 
 On demand, only the checked notes are judged, so the notes that could own an attachment are found through its backlinks
 instead, from one pass over Obsidian's resolved links per check (or per attachment outside a check), never through a
@@ -108,6 +116,10 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   private isReady = false;
   private readonly isSharedAttachmentPath: (path: string) => boolean;
   private readonly judgedRows = new Map<string, readonly LinkRow[]>();
+  private lastPublishAt = -Infinity;
+  private readonly pendingAttachmentPaths = new Set<string>();
+  private readonly pendingNotePaths = new Set<string>();
+  private pendingPublishTimeoutId: null | number = null;
   private releaseFileIndex: () => void = noop;
   private scanGeneration = 0;
   private readonly scheduler: StartupScanScheduler;
@@ -189,6 +201,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     this.register(() => {
       this.active = false;
       this.engine.offref(ref);
+      this.cancelPendingPublish();
     });
     this.registerEvent(this.app.metadataCache.on('resolve', () => {
       this.checkBacklinkIndex = null;
@@ -225,6 +238,14 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   public reset(): void {
     this.verdicts.clear();
     this.judgedRows.clear();
+  }
+
+  private cancelPendingPublish(): void {
+    if (this.pendingPublishTimeoutId === null) {
+      return;
+    }
+    window.clearTimeout(this.pendingPublishTimeoutId);
+    this.pendingPublishTimeoutId = null;
   }
 
   /**
@@ -318,7 +339,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
       return;
     }
     this.setVerdicts(notePath, verdicts);
-    this.publish([notePath], [...previous, ...verdicts].map((verdict) => verdict.attachmentPath));
+    this.queuePublish(notePath, [...previous, ...verdicts].map((verdict) => verdict.attachmentPath));
   }
 
   /**
@@ -326,6 +347,13 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   {@link ExternalAttachmentLinkMode.ReportUnowned} one note's verdict decides whether another's reference is reported.
   */
   private publish(notePaths: readonly string[], attachmentPaths: readonly string[]): void {
+    // A direct publish takes the queued notes along, so the timer has nothing left to do.
+    this.cancelPendingPublish();
+    const allNotePaths = [...notePaths, ...this.pendingNotePaths];
+    const allAttachmentPaths = [...attachmentPaths, ...this.pendingAttachmentPaths];
+    this.pendingNotePaths.clear();
+    this.pendingAttachmentPaths.clear();
+    this.lastPublishAt = Date.now();
     const index = new MisplacedAttachmentIndex(this.getMode());
     const rowsByReference = new Map<Reference, LinkRow>();
     for (const [notePath, verdicts] of this.verdicts) {
@@ -343,8 +371,8 @@ export class MisplacedAttachmentComponent extends ComponentEx {
         index.add(notePath, { attachmentPath: verdict.attachmentPath, properAttachmentFolderPath: verdict.properAttachmentFolderPath, reference });
       }
     }
-    const affected = new Set(notePaths);
-    for (const attachmentPath of new Set(attachmentPaths)) {
+    const affected = new Set(allNotePaths);
+    for (const attachmentPath of new Set(allAttachmentPaths)) {
       for (const notePath of index.getOtherUserNotePaths(attachmentPath, '')) {
         if (this.isFollowed(notePath)) {
           affected.add(notePath);
@@ -359,6 +387,27 @@ export class MisplacedAttachmentComponent extends ComponentEx {
       }));
       this.engine.setMisplacedAttachments(notePath, entries);
     }
+  }
+
+  /**
+  Queues a re-judged note for the next publish: at the end of the current task after a quiet window, otherwise
+  {@link MISPLACED_ATTACHMENT_PUBLISH_THROTTLE_IN_MILLISECONDS} after the last one, so judgments that resolve back to
+  back share one rebuild of the index.
+  */
+  private queuePublish(notePath: string, attachmentPaths: readonly string[]): void {
+    this.pendingNotePaths.add(notePath);
+    for (const attachmentPath of attachmentPaths) {
+      this.pendingAttachmentPaths.add(attachmentPath);
+    }
+    if (this.pendingPublishTimeoutId !== null) {
+      return;
+    }
+    const wait = Math.max(0, this.lastPublishAt + MISPLACED_ATTACHMENT_PUBLISH_THROTTLE_IN_MILLISECONDS - Date.now());
+    this.pendingPublishTimeoutId = window.setTimeout(() => {
+      // Unloading clears the timer, so it fires only while the component is loaded.
+      this.pendingPublishTimeoutId = null;
+      this.publish([], []);
+    }, wait);
   }
 
   /**
