@@ -47,11 +47,11 @@ comparing in the middle of a batch claims links as broken that the rest of the b
 */
 export class LinkEngineComponent extends ComponentEx {
   /**
-  How many changes wait to be compared, plus one while a burst lasts and one per sliced comparison running; zero once
+  How many changes wait to be compared, plus one while a burst lasts and one per sliced comparison running, the engine's own included; zero once
   the engine has caught up with the vault's events.
   */
   public get pendingChangeCount(): number {
-    return this.deferred.length + this.pending.length + (this.isInBurst ? 1 : 0) + this.slicedComparisonCount;
+    return this.deferred.length + this.pending.length + (this.isInBurst ? 1 : 0) + this.slicedComparisonCount + this.engine.slicedComparisonCount;
   }
 
   private active = false;

@@ -11,7 +11,10 @@ import {
   PATH_COMPATIBILITY_PLATFORM_LABELS,
   PathCompatibilityViolationType
 } from '@mnaoumov/obsidian-lib/path-compatibility';
-import { sleep } from '@mnaoumov/typescript-lib/async';
+import {
+  invokeAsyncSafely,
+  sleep
+} from '@mnaoumov/typescript-lib/async';
 import { AsyncEventsBase } from '@mnaoumov/typescript-lib/async-events';
 import {
   assertNever,
@@ -38,7 +41,10 @@ import type {
 import type { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
 
-import { AdaptiveBatchSize } from './adaptive-batch-size.ts';
+import {
+  AdaptiveBatchSize,
+  BATCH_TIME_SLICE_IN_MILLISECONDS
+} from './adaptive-batch-size.ts';
 import { isFollowedBy } from './check-run-mode.ts';
 import { SCHEMA_FAILURE_KEYWORD } from './frontmatter-schema.ts';
 import {
@@ -93,6 +99,12 @@ export interface LinkEngineConstructorParams {
   */
   readonly isContinuous?: (group: CheckGroup) => boolean;
   readonly notify: (problems: readonly LinkProblem[]) => void;
+  /**
+  The clock that times a synchronous comparison against {@link BATCH_TIME_SLICE_IN_MILLISECONDS}.
+
+  @default `performance.now`
+  */
+  readonly now?: () => number;
 }
 
 /**
@@ -117,6 +129,14 @@ When checks run on demand, nothing is scanned and only the paths that already li
 problem disappears and nothing else costs anything. {@link LinkEngine.checkLinks} then fills the snapshot.
 */
 export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
+  /**
+  How many comparisons that outgrew one task are still judging their notes in slices.
+  */
+  public get slicedComparisonCount(): number {
+    return this._slicedComparisonCount;
+  }
+
+  private _slicedComparisonCount = 0;
   private readonly app: App;
   private batchDepth = 0;
   private readonly communityPluginProblems = new Map<string, readonly LinkProblem[]>();
@@ -133,6 +153,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   private readonly misplacedProblems = new Map<string, readonly LinkProblem[]>();
   private readonly names = new Map<string, Set<string>>();
   private readonly notify: (problems: readonly LinkProblem[]) => void;
+  private readonly now: () => number;
   private readonly pathProblems = new Map<string, readonly LinkProblem[]>();
   private readonly pending: LinkChange[] = [];
   private readonly problems = new Map<string, readonly LinkProblem[]>();
@@ -147,6 +168,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     this.isContinuousCallback = params.isContinuous ?? ((): boolean => true);
     this.getSeverityCallback = params.getSeverity ?? ((problem): ProblemSeverity => getProblemSeverity(problem, DEFAULT_SEVERITY_SETTINGS));
     this.notify = params.notify;
+    this.now = params.now ?? ((): number => performance.now());
   }
 
   /**
@@ -608,31 +630,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     if (!prepared) {
       return;
     }
-    const generation = this.initializeGeneration;
-    const batchSize = new AdaptiveBatchSize({ maxSize: SLICED_RECOMPUTE_MAX_SIZE });
-    const newProblems: LinkProblem[] = [];
-    let index = 0;
-    while (index < prepared.paths.length) {
-      // A reset owns the snapshot from then on.
-      if (this.initializeGeneration !== generation) {
-        return;
-      }
-      const slice = prepared.paths.slice(index, index + batchSize.size);
-      index += slice.length;
-      await batchSize.measure(() => {
-        const sliceProblems = this.recomputePaths(slice, prepared.cause);
-        newProblems.push(...sliceProblems);
-        this.trigger('changed', { newProblems: sliceProblems.filter((problem) => this.isReported(problem)), sourcePaths: slice } satisfies LinkEngineChange);
-      });
-      if (index < prepared.paths.length) {
-        await sleep({ milliseconds: 0 });
-      }
-    }
-    // A later change may have repaired a break of an earlier slice; announce only what is still listed.
-    const reportedProblems = newProblems.filter((problem) => this.isReported(problem) && this.getLinkProblems(problem.row.sourcePath).includes(problem));
-    if (reportedProblems.length > 0) {
-      this.notify(reportedProblems);
-    }
+    await this.recomputeInSlices(prepared.paths, prepared.cause, []);
   }
 
   /**
@@ -660,11 +658,43 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     }
   }
 
+  /**
+  Compares a set of changes in this task while it fits {@link BATCH_TIME_SLICE_IN_MILLISECONDS}, and judges the notes
+  left over in time-sized slices of later tasks, announcing what broke once, at the end. The notes judged at once are
+  published at once, so a small change still lists its problems before the call returns. Renaming 500 notes back from
+  outside Obsidian made one task of `resolve` events touch enough notes to hold the main thread for 2.2 s here.
+  */
   private applyChanges(changes: readonly LinkChange[]): void {
     const prepared = this.prepareChanges(changes);
-    if (prepared) {
-      this.recompute(prepared.paths, prepared.cause);
+    if (!prepared) {
+      return;
     }
+    const { cause, paths } = prepared;
+    const startedAt = this.now();
+    const newProblems: LinkProblem[] = [];
+    let index = 0;
+    while (index < paths.length) {
+      newProblems.push(...this.recomputePaths([ensureNonNullable(paths[index])], cause));
+      index++;
+      if (this.now() - startedAt > BATCH_TIME_SLICE_IN_MILLISECONDS) {
+        break;
+      }
+    }
+    const judgedPaths = paths.slice(0, index);
+    if (index === paths.length) {
+      this.publish(judgedPaths, newProblems);
+      return;
+    }
+    this.trigger('changed', { newProblems: newProblems.filter((problem) => this.isReported(problem)), sourcePaths: judgedPaths } satisfies LinkEngineChange);
+    this._slicedComparisonCount++;
+    invokeAsyncSafely(async () => {
+      try {
+        await sleep({ milliseconds: 0 });
+        await this.recomputeInSlices(paths.slice(index), cause, newProblems);
+      } finally {
+        this._slicedComparisonCount--;
+      }
+    });
   }
 
   private clearStore(store: Map<string, readonly LinkProblem[]>, isCleared: (path: string) => boolean): readonly string[] {
@@ -765,6 +795,19 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     return { cause: getCause(changes), paths: [...affected] };
   }
 
+  /**
+  Publishes notes judged again and announces what broke.
+  */
+  private publish(paths: readonly string[], newProblems: readonly LinkProblem[]): void {
+    // A break of a check set to Off is kept, so it lists again once the check is back on, but never announced.
+    const reportedProblems = newProblems.filter((problem) => this.isReported(problem));
+    this.trigger('changed', { newProblems: reportedProblems, sourcePaths: paths } satisfies LinkEngineChange);
+    if (reportedProblems.length === 0) {
+      return;
+    }
+    this.notify(reportedProblems);
+  }
+
   private readRows(sourcePath: string, cache: CachedMetadata): LinkRow[] {
     const rows: LinkRow[] = [];
     const counts = new Map<string, number>();
@@ -812,14 +855,42 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   private recompute(paths: readonly string[], cause: LinkChange | null): void {
-    const newProblems = this.recomputePaths(paths, cause);
-    // A break of a check set to Off is kept, so it lists again once the check is back on, but never announced.
-    const reportedProblems = newProblems.filter((problem) => this.isReported(problem));
-    this.trigger('changed', { newProblems: reportedProblems, sourcePaths: paths } satisfies LinkEngineChange);
-    if (reportedProblems.length === 0) {
-      return;
+    this.publish(paths, this.recomputePaths(paths, cause));
+  }
+
+  /**
+  Judges notes again in time-sized slices that give the main thread back, publishing each slice, and announces once, at
+  the end, what broke and is still listed.
+
+  @param paths - The notes to judge.
+  @param cause - The cause to give what broke.
+  @param newProblems - What already broke with this cause in notes judged before; it collects the slices' breaks too.
+  */
+  private async recomputeInSlices(paths: readonly string[], cause: LinkChange | null, newProblems: LinkProblem[]): Promise<void> {
+    const generation = this.initializeGeneration;
+    const batchSize = new AdaptiveBatchSize({ maxSize: SLICED_RECOMPUTE_MAX_SIZE });
+    let index = 0;
+    while (index < paths.length) {
+      // A reset owns the snapshot from then on.
+      if (this.initializeGeneration !== generation) {
+        return;
+      }
+      const slice = paths.slice(index, index + batchSize.size);
+      index += slice.length;
+      await batchSize.measure(() => {
+        const sliceProblems = this.recomputePaths(slice, cause);
+        newProblems.push(...sliceProblems);
+        this.trigger('changed', { newProblems: sliceProblems.filter((problem) => this.isReported(problem)), sourcePaths: slice } satisfies LinkEngineChange);
+      });
+      if (index < paths.length) {
+        await sleep({ milliseconds: 0 });
+      }
     }
-    this.notify(reportedProblems);
+    // A later change may have repaired a break of an earlier slice; announce only what is still listed.
+    const reportedProblems = newProblems.filter((problem) => this.isReported(problem) && this.getLinkProblems(problem.row.sourcePath).includes(problem));
+    if (reportedProblems.length > 0) {
+      this.notify(reportedProblems);
+    }
   }
 
   /**
