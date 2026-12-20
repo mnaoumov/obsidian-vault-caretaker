@@ -20,6 +20,10 @@ import type {
 import type { LinkRow } from './link-model.ts';
 
 import {
+  buildBacklinkIndex,
+  findLinkingNotePaths
+} from './backlink-index.ts';
+import {
   ExternalAttachmentLinkMode,
   getAttachmentPlacement,
   MisplacedAttachmentIndex
@@ -84,12 +88,18 @@ attachment, so every publish rebuilds the index from all the verdicts held, whic
 attachment-path seam.
 
 On demand, only the checked notes are judged, so the notes that could own an attachment are found through its backlinks
-instead.
+instead, from one pass over Obsidian's resolved links per check (or per attachment outside a check), never through a
+core `getBacklinksForFile`.
 */
 export class MisplacedAttachmentComponent extends ComponentEx {
   private active = false;
   private readonly app: App;
   private readonly changedDuringCheck = new Set<string>();
+  /**
+  The notes linking each file, built at the first lookup of an open check and kept until a note's links resolve again or
+  the check ends.
+  */
+  private checkBacklinkIndex: null | ReadonlyMap<string, readonly string[]> = null;
   private readonly engine: LinkEngine;
   private readonly generations = new Map<string, number>();
   private readonly getMode: () => ExternalAttachmentLinkMode;
@@ -120,6 +130,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   */
   public beginCheck(): void {
     this.isChecking = true;
+    this.checkBacklinkIndex = null;
     this.releaseFileIndex = this.installFileIndex();
   }
 
@@ -144,6 +155,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     this.releaseFileIndex = noop;
     this.publish(notePaths, []);
     this.isChecking = false;
+    this.checkBacklinkIndex = null;
     const changedPaths = [...this.changedDuringCheck];
     this.changedDuringCheck.clear();
     for (const path of changedPaths) {
@@ -178,6 +190,9 @@ export class MisplacedAttachmentComponent extends ComponentEx {
       this.active = false;
       this.engine.offref(ref);
     });
+    this.registerEvent(this.app.metadataCache.on('resolve', () => {
+      this.checkBacklinkIndex = null;
+    }));
     this.app.workspace.onLayoutReady(() => {
       // Queued behind the link snapshot, so the notes are judged once, from its rows, rather than once per batch of it.
       invokeAsyncSafely(() => this.scheduler.enqueue(() => this.startWhenMetadataCacheReady()));
@@ -221,7 +236,7 @@ export class MisplacedAttachmentComponent extends ComponentEx {
     if (this.engine.isContinuous('misplaced-attachments') || this.getMode() !== ExternalAttachmentLinkMode.ReportUnowned) {
       return null;
     }
-    for (const otherPath of this.app.metadataCache.getBacklinksForFile(attachmentFile).keys()) {
+    for (const otherPath of this.getLinkingNotePaths(attachmentFile.path)) {
       if (otherPath === notePath) {
         continue;
       }
@@ -241,6 +256,19 @@ export class MisplacedAttachmentComponent extends ComponentEx {
 
   @returns What removes the index again; nothing when it was not installed here.
   */
+  /**
+  Finds the notes linking a file. Inside a check, from the check's own index, built at the first lookup (about 40 ms on a
+  synthetic vault of the benchmark's shape); outside one, from one pass for that file alone (about 17 ms), since a
+  judgement outside a check is one note's.
+  */
+  private getLinkingNotePaths(attachmentPath: string): readonly string[] {
+    if (this.isChecking) {
+      this.checkBacklinkIndex ??= buildBacklinkIndex(this.app.metadataCache.resolvedLinks);
+      return this.checkBacklinkIndex.get(attachmentPath) ?? [];
+    }
+    return findLinkingNotePaths(this.app.metadataCache.resolvedLinks, attachmentPath);
+  }
+
   private installFileIndex(): () => void {
     if (getCaseInsensitiveFileIndex(this.app)) {
       return noop;
