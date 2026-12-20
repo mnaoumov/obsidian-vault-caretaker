@@ -10,6 +10,7 @@ import {
 } from '@mnaoumov/obsidian-lib/link';
 import { parseLink } from '@mnaoumov/obsidian-lib/parse-link';
 import { readSafe } from '@mnaoumov/obsidian-lib/vault';
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { encodeUrl } from '@mnaoumov/typescript-lib/url';
 import { parseLinktext } from 'obsidian';
 
@@ -42,6 +43,11 @@ interface EditedLinks {
   readonly linkCount: number;
 }
 
+interface RenamedLink {
+  readonly subpath: string;
+  readonly target: TFile;
+}
+
 /**
 Refuses a list of renames as a whole, naming every entry at fault.
 */
@@ -61,7 +67,8 @@ export function parseBlockIdRenameList(json: string): BlockIdRename[] {
   try {
     parsed = JSON.parse(json);
   } catch (error) {
-    throw new BlockIdRenameError([`The list is not valid JSON: ${error instanceof Error ? error.message : String(error)}`]);
+    // `JSON.parse` throws only a `SyntaxError`.
+    throw new BlockIdRenameError([`The list is not valid JSON: ${(error as SyntaxError).message}`]);
   }
   if (!Array.isArray(parsed)) {
     throw new BlockIdRenameError(['The list must be a JSON array of { "note", "oldId", "newId" } entries.']);
@@ -115,8 +122,11 @@ export async function planBlockIdRenames(
   let linkCount = 0;
   for (const path of collectSourcePaths(app, byPath, transforms)) {
     const file = app.vault.getFileByPath(path);
-    const before = file ? contents.get(path) ?? await readSafe(app, file) : null;
-    if (!file || before === null) {
+    if (!file) {
+      continue;
+    }
+    const before = contents.get(path) ?? await readSafe(app, file);
+    if (before === null) {
       continue;
     }
     const edited = await editLinks(app, file, before, byPath);
@@ -167,8 +177,8 @@ async function editLinks(
     app,
     content,
     referenceConverter: (reference) => {
-      const newSubpath = findRenamedSubpath(app, file, reference.link, byPath);
-      if (newSubpath === null) {
+      const renamed = findRenamedLink(app, file, reference.link, byPath);
+      if (renamed === null) {
         return;
       }
       counter.linkCount++;
@@ -178,14 +188,14 @@ async function editLinks(
         isSingleSubpathAllowed: true,
         originalLink: reference.original,
         sourcePathOrFile: file,
-        subpath: newSubpath,
-        targetPathOrFile: resolveTarget(app, file, reference.link) ?? file,
+        subpath: renamed.subpath,
+        targetPathOrFile: renamed.target,
         ...(original?.alias !== undefined && { alias: original.alias })
       });
     },
     referenceDefinitionConverter: (definition) => {
-      const newSubpath = findRenamedSubpath(app, file, definition.link, byPath);
-      if (newSubpath === null) {
+      const renamed = findRenamedLink(app, file, definition.link, byPath);
+      if (renamed === null) {
         return null;
       }
       counter.linkCount++;
@@ -197,11 +207,11 @@ async function editLinks(
         originalLink: `[reference](<${definition.link}>)`,
         shouldUseAngleBrackets: false,
         sourcePathOrFile: file,
-        subpath: newSubpath,
-        targetPathOrFile: resolveTarget(app, file, definition.link) ?? file
+        subpath: renamed.subpath,
+        targetPathOrFile: renamed.target
       });
-      const parsed = parseLink(generated);
-      return parsed ? encodeUrl(parsed.url, true) : null;
+      // A Markdown link generated here always parses.
+      return encodeUrl(ensureNonNullable(parseLink(generated)).url, true);
     }
   });
   return { content: edited, linkCount: counter.linkCount };
@@ -222,9 +232,12 @@ function findNoteProblems(path: string, content: string, newIds: ReadonlyMap<str
   return problems;
 }
 
-function findRenamedSubpath(app: App, source: TFile, link: string, byPath: ReadonlyMap<string, ReadonlyMap<string, string>>): null | string {
+function findRenamedLink(app: App, source: TFile, link: string, byPath: ReadonlyMap<string, ReadonlyMap<string, string>>): null | RenamedLink {
   const target = resolveTarget(app, source, link);
-  const newIds = target && byPath.get(target.path);
+  if (!target) {
+    return null;
+  }
+  const newIds = byPath.get(target.path);
   if (!newIds) {
     return null;
   }
@@ -233,7 +246,7 @@ function findRenamedSubpath(app: App, source: TFile, link: string, byPath: Reado
     return null;
   }
   const newId = newIds.get(subpath.slice('#^'.length).toLowerCase());
-  return newId === undefined ? null : `#^${newId}`;
+  return newId === undefined ? null : { subpath: `#^${newId}`, target };
 }
 
 /**

@@ -355,9 +355,6 @@ export class Plugin extends PluginBase {
   }
 
   /**
-  Checks a scope and shows the result in the Problems view, narrowed to that scope.
-  */
-  /**
   Renames a reviewed list of block ids, each with every link to it, as one step with one Undo; for scripts. Throws
   {@link BlockIdRenameError} naming every entry at fault, and changes nothing then.
   */
@@ -395,6 +392,9 @@ export class Plugin extends PluginBase {
     }
   }
 
+  /**
+  Checks a scope and shows the result in the Problems view, narrowed to that scope.
+  */
   public async runCheck(scope: CheckScope): Promise<void> {
     if (!await this.vaultChecker?.check(scope)) {
       return;

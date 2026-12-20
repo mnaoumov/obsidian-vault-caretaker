@@ -1,3 +1,4 @@
+// Cspell:words лист
 import type {
   App as AppOriginal,
   CachedMetadata,
@@ -62,7 +63,18 @@ function parseLinks(content: string): CachedMetadata {
       position: { end: { col: end, line: 0, offset: end }, start: { col: start, line: 0, offset: start } }
     });
   }
-  return { links };
+  const referenceLinks: NonNullable<CachedMetadata['referenceLinks']> = [];
+  for (const match of content.matchAll(/^\[(?<id>[^\]]+)\]: (?<url>\S+)$/gmu)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const line = content.slice(0, start).split('\n').length - 1;
+    referenceLinks.push({
+      id: match.groups?.['id'] ?? '',
+      link: match.groups?.['url'] ?? '',
+      position: { end: { col: match[0].length, line, offset: end }, start: { col: 0, line, offset: start } }
+    });
+  }
+  return { links, referenceLinks };
 }
 
 describe('planBlockIdRenames', () => {
@@ -70,15 +82,15 @@ describe('planBlockIdRenames', () => {
     const { app } = await createNotes({
       'Other.md': 'Nothing here\n',
       'Source.md': 'See [[Target#^k3x9q2|the photo]], [[Target#^K3X9Q2]], [x](Target.md#^k3x9q2) and [[Target#^abc]].\n',
-      'Target.md': 'Ivette photo ^k3x9q2\r\nOther block ^abc\r\nBack to [[#^k3x9q2]]\r\n'
+      'Target.md': 'House photo ^k3x9q2\r\nOther block ^abc\r\nBack to [[#^k3x9q2]]\r\n'
     });
-    const plan = await planBlockIdRenames(app, [{ newId: 'ivette-photo', oldId: 'k3x9q2', path: 'Target.md' }]);
+    const plan = await planBlockIdRenames(app, [{ newId: 'house-photo', oldId: 'k3x9q2', path: 'Target.md' }]);
     expect(plan.linkCount).toBe(4);
     expect(Object.fromEntries(plan.edits.map((edit) => [edit.path, edit.after]))).toEqual({
-      'Source.md': 'See [[Target#^ivette-photo|the photo]], [[Target#^ivette-photo]], [x](Target.md#^ivette-photo) and [[Target#^abc]].\n',
-      'Target.md': 'Ivette photo ^ivette-photo\r\nOther block ^abc\r\nBack to [[#^ivette-photo]]\r\n'
+      'Source.md': 'See [[Target#^house-photo|the photo]], [[Target#^house-photo]], [x](Target.md#^house-photo) and [[Target#^abc]].\n',
+      'Target.md': 'House photo ^house-photo\r\nOther block ^abc\r\nBack to [[#^house-photo]]\r\n'
     });
-    expect(plan.edits.find((edit) => edit.path === 'Target.md')?.before).toBe('Ivette photo ^k3x9q2\r\nOther block ^abc\r\nBack to [[#^k3x9q2]]\r\n');
+    expect(plan.edits.find((edit) => edit.path === 'Target.md')?.before).toBe('House photo ^k3x9q2\r\nOther block ^abc\r\nBack to [[#^k3x9q2]]\r\n');
   });
 
   it('renames several ids at once, including one taking an id another frees', async () => {
@@ -91,6 +103,33 @@ describe('planBlockIdRenames', () => {
       { newId: 'photo-2', oldId: 'new', path: 'Target.md' }
     ]);
     expect(plan.edits.map((edit) => edit.after)).toEqual(['A ^photo-1\nB ^photo-2\n', '[[Target#^photo-1]] [[Target#^photo-2]]\n']);
+  });
+
+  it('rewrites a reference definition, and leaves other notes, headings and undecodable links alone', async () => {
+    const { app } = await createNotes({
+      'Other.md': 'Heading\n',
+      'Source.md': 'See [the photo][ref], [[Other]], [[Target#Heading]], [[Missing#^x]] and [[Target#^%E0]].\n\n[ref]: Target.md#^k3x9q2\n[other]: Other.md\n',
+      'Target.md': '# Heading\n\nPhoto ^k3x9q2\n',
+      'Unchanged.md': '[[Target#Heading]]\n'
+    });
+    const plan = await planBlockIdRenames(app, [{ newId: 'photo', oldId: 'k3x9q2', path: 'Target.md' }]);
+    expect(plan.linkCount).toBe(1);
+    expect(plan.edits.find((edit) => edit.path === 'Source.md')?.after)
+      .toBe('See [the photo][ref], [[Other]], [[Target#Heading]], [[Missing#^x]] and [[Target#^%E0]].\n\n[ref]: Target.md#^photo\n[other]: Other.md\n');
+    expect(plan.edits.map((edit) => edit.path)).not.toContain('Unchanged.md');
+  });
+
+  it('skips a linking note that left the vault or cannot be read', async () => {
+    const { app } = await createNotes({
+      'Deleted.md': '[[Target#^k3x9q2]]\n',
+      'Target.md': 'Photo ^k3x9q2\n'
+    });
+    app.metadataCache.resolvedLinks['Ghost.md'] = { 'Target.md': 1 };
+    const deleted = app.vault.getFileByPath('Deleted.md');
+    // The flag Obsidian sets on a file it removed while a reference to it is still held.
+    Object.defineProperty(deleted, 'deleted', { value: true });
+    const plan = await planBlockIdRenames(app, [{ newId: 'photo', oldId: 'k3x9q2', path: 'Target.md' }]);
+    expect(plan.edits.map((edit) => edit.path)).toEqual(['Target.md']);
   });
 
   it('applies a transform to a note after its renames', async () => {

@@ -89,7 +89,8 @@ async function fixture(): Promise<Fixture> {
   const problem: LinkProblem = { cause: null, message: 'Missing', row: { id: 'one', key: null, kind: 'link', link: 'Missing', position: { end: { col: 11, line: 0, offset: 11 }, start: { col: 0, line: 0, offset: 0 } }, sourcePath: file.path, target: null, targetPath: null }, status: 'standing' };
   const engine = ensureNonNullable(plugin.linkEngine);
   vi.spyOn(engine, 'getProblems').mockReturnValue([problem]);
-  const extension = castTo<Extension>(ensureNonNullable(extensions.mock.calls[1])[0]);
+  // The diagnostics extension is the last one `onload` registers.
+  const extension = castTo<Extension>(ensureNonNullable(extensions.mock.calls.at(-1))[0]);
   const view = new EditorView({ parent: document.body, state: EditorState.create({ doc: '[[Missing]]', extensions: [extension, castTo<StateField<MarkdownFileInfo>>(editorInfoField).init(() => castTo({ file }))] }) });
   const editor = castTo<Editor>({ cm: view });
   const command = ensureNonNullable(PluginHost.fromOriginalType2__(plugin).commands__.get('quick-fixes-at-cursor')?.editorCheckCallback);

@@ -1,3 +1,4 @@
+// Cspell:words Ekho Lyst Shchastia Yaroshenko Yevhen Yizhak Yosyp Yuliia Zghorany lyst miach mylo piat résumé sezd yolka Євген Їжак Згорани Йосип Лист Щастя Юлія Ярошенко лист мыло съезд ёлка
 import {
   describe,
   expect,
@@ -53,10 +54,12 @@ describe('proposeBlockIdWords', () => {
     expect(proposeBlockIdWords('- See [[Court/Reply.md|court reply]] and [[Other]]')).toBe('court-reply');
     expect(proposeBlockIdWords('See [[Court reply]] for details')).toBe('court-reply');
     expect(proposeBlockIdWords('See [](Court%20reply.md) here')).toBe('court-reply');
+    expect(proposeBlockIdWords('[[Second|second]] after [first](First.md)')).toBe('second');
+    expect(proposeBlockIdWords('[first](First.md) before [[Second|second]]')).toBe('first');
   });
 
   it('takes the line text when the link shows no words, never an attachment file name', () => {
-    expect(proposeBlockIdWords('![](h7r2k9m4x1q6.pdf) Ivette photo')).toBe('ivette-photo');
+    expect(proposeBlockIdWords('![](h7r2k9m4x1q6.pdf) House photo')).toBe('house-photo');
     expect(proposeBlockIdWords('![](h7r2k9m4x1q6.pdf)')).toBe('');
   });
 

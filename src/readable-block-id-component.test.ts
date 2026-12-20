@@ -1,9 +1,12 @@
+// Cspell:words lyst tablytsia tsin Лист Таблиця
+import type { StateField } from '@codemirror/state';
 import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import type {
   App as AppOriginal,
   CachedMetadata,
   Editor,
   EditorPosition,
+  MarkdownFileInfo,
   TFile
 } from 'obsidian';
 
@@ -11,8 +14,11 @@ import {
   EditorState,
   Transaction
 } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { prompt } from '@mnaoumov/obsidian-lib/modals/prompt';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
+import { editorInfoField } from 'obsidian';
 import { App } from 'obsidian-test-mocks/obsidian';
 import {
   beforeEach,
@@ -42,9 +48,15 @@ interface Fixture {
   readonly applyEdits: ReturnType<typeof vi.fn<(edits: readonly RepairFileEdit[]) => Promise<void>>>;
   readonly component: ReadableBlockIdComponent;
   readonly file: TFile;
+  readonly isOfferEnabled: ReturnType<typeof vi.fn<() => boolean>>;
   readonly notify: ReturnType<typeof vi.fn>;
   readonly showNotice: ReturnType<typeof vi.fn>;
+  readonly undoEdits: ReturnType<typeof vi.fn>;
   readonly writeClipboard: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
+}
+
+interface FixtureOptions {
+  readonly hasClipboardWriter?: boolean;
 }
 
 function createEditor(content: string, cursorLine: number): FakeEditor {
@@ -63,7 +75,7 @@ function createEditor(content: string, cursorLine: number): FakeEditor {
   return { editor, lines };
 }
 
-async function createFixture(content: string, cache: CachedMetadata = {}): Promise<Fixture> {
+async function createFixture(content: string, cache: CachedMetadata | null, options: FixtureOptions = {}): Promise<Fixture> {
   const app = App.createConfigured__().asOriginalType__();
   const file = await app.vault.create('Note.md', content);
   vi.spyOn(app.metadataCache, 'getFileCache').mockImplementation(() => cache);
@@ -73,18 +85,20 @@ async function createFixture(content: string, cache: CachedMetadata = {}): Promi
   app.fileManager.generateMarkdownLink = (target, _sourcePath, subpath = ''): string => `[[${target.basename}${subpath}]]`;
   const applyEdits = vi.fn<(edits: readonly RepairFileEdit[]) => Promise<void>>().mockResolvedValue();
   const notify = vi.fn();
-  const showNotice = vi.fn();
+  const showNotice = vi.fn().mockReturnValue({ hide: vi.fn() });
   const writeClipboard = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+  const isOfferEnabled = vi.fn<() => boolean>().mockReturnValue(true);
+  const undoEdits = vi.fn();
   const component = new ReadableBlockIdComponent({
     app,
     applyEdits,
-    isOfferEnabled: (): boolean => true,
+    isOfferEnabled,
     notify,
     pluginNoticeComponent: castTo<PluginNoticeComponent>({ showNotice }),
-    undoEdits: vi.fn(),
-    writeClipboard
+    undoEdits,
+    ...(options.hasClipboardWriter !== false && { writeClipboard })
   });
-  return { app, applyEdits, component, file, notify, showNotice, writeClipboard };
+  return { app, applyEdits, component, file, isOfferEnabled, notify, showNotice, undoEdits, writeClipboard };
 }
 
 function listItem(start: number, end: number): NonNullable<CachedMetadata['listItems']>[number] {
@@ -171,7 +185,7 @@ describe('Copy link to block with a readable id', () => {
 describe('Rename block id', () => {
   it('proposes words from the block and refuses an id another block has', async () => {
     const content = '![Лист від 2026-10-02](a.pdf) ^k3x9q2\nOther ^lyst-vid-2026-10-02-x';
-    const { applyEdits, component, file, notify } = await createFixture(content);
+    const { applyEdits, component, file, notify } = await createFixture(content, {});
     vi.mocked(prompt).mockImplementation(async (params) => {
       expect(await params.valueValidator?.('lyst-vid-2026-10-02-x')).toBe('^lyst-vid-2026-10-02-x is already the id of another block in this note.');
       expect(await params.valueValidator?.('!!')).toBe('Write words in Latin or Cyrillic letters, or digits.');
@@ -184,7 +198,7 @@ describe('Rename block id', () => {
   });
 
   it('says so when the block under the cursor has no id', async () => {
-    const { component, file, showNotice } = await createFixture('Plain');
+    const { component, file, showNotice } = await createFixture('Plain', {});
     await component.renameBlockIdAtCursor(createEditor('Plain', 0).editor, file);
     expect(showNotice).toHaveBeenCalledWith('The block under the cursor has no id to rename.');
   });
@@ -210,5 +224,185 @@ describe('findBlockWordsLine', () => {
     expect(findBlockWordsLine('Text ^abc', 'ABC')).toBe('Text ^abc');
     expect(findBlockWordsLine('Intro\n\n> Quote one\n> two\n\n^abc', 'abc')).toBe('> Quote one');
     expect(findBlockWordsLine('Text', 'abc')).toBe('');
+  });
+});
+
+describe('Copy link to block with a readable id, other blocks', () => {
+  it('links a heading by its text, and gives a heading the cache does not list an id of its own line', async () => {
+    const content = '# Plan\n\nText';
+    const listed = await createFixture(content, { headings: [{ heading: 'Plan', level: 1, position: section('heading', 0).position }], sections: [section('heading', 0)] });
+    await listed.component.copyLinkToBlock(createEditor(content, 0).editor, listed.file);
+    expect(prompt).not.toHaveBeenCalled();
+    expect(listed.writeClipboard).toHaveBeenCalledWith('[[Note#Plan]]');
+    vi.mocked(prompt).mockResolvedValue('plan');
+    const unlisted = await createFixture(content, { sections: [section('heading', 0)] });
+    const { editor, lines } = createEditor(content, 0);
+    await unlisted.component.copyLinkToBlock(editor, unlisted.file);
+    expect(lines).toEqual(['# Plan', '', '^plan', '', 'Text']);
+  });
+
+  it('refuses a note the metadata cache has not read yet', async () => {
+    const { component, file, showNotice } = await createFixture('Text', null);
+    await component.copyLinkToBlock(createEditor('Text', 0).editor, file);
+    expect(showNotice).toHaveBeenCalledWith('Put the cursor on a block to link it.');
+  });
+
+  it('copies the link of a block whose id the cache lists on a later line', async () => {
+    const content = '| A |\n| - |\n\n^prices';
+    const { component, file, writeClipboard } = await createFixture(content, {
+      blocks: { prices: { id: 'prices', position: section('table', 0, 1).position } },
+      sections: [section('table', 0, 1)]
+    });
+    await component.copyLinkToBlock(createEditor(content, 0).editor, file);
+    expect(writeClipboard).toHaveBeenCalledWith('[[Note#^prices]]');
+  });
+
+  it('allows empty words for a random id, and refuses words with no letters or digits', async () => {
+    const { component, file } = await createFixture('Text', { sections: [section('paragraph', 0)] });
+    vi.mocked(prompt).mockImplementation(async (params) => {
+      expect(await params.valueValidator?.('  ')).toBeNull();
+      expect(await params.valueValidator?.('!!')).toBe('Write words in Latin or Cyrillic letters, or digits.');
+      expect(await params.valueValidator?.('Fresh words')).toBeNull();
+      return null;
+    });
+    await component.copyLinkToBlock(createEditor('Text', 0).editor, file);
+    expect(prompt).toHaveBeenCalledOnce();
+  });
+
+  it('writes the id on a line of its own after a list the cache lists no items of, and after a quote followed by a blank line', async () => {
+    const list = await createFixture('- A', { sections: [section('list', 0)] });
+    vi.mocked(prompt).mockResolvedValue('items');
+    const listEditor = createEditor('- A', 0);
+    await list.component.copyLinkToBlock(listEditor.editor, list.file);
+    expect(listEditor.lines).toEqual(['- A', '', '^items']);
+    const quote = await createFixture('> Q\n\nNext', { sections: [section('blockquote', 0), section('paragraph', 2)] });
+    const quoteEditor = createEditor('> Q\n\nNext', 0);
+    await quote.component.copyLinkToBlock(quoteEditor.editor, quote.file);
+    expect(quoteEditor.lines).toEqual(['> Q', '', '^items', '', 'Next']);
+  });
+
+  it('refuses to number the new id when the note changed on disk while the words were chosen', async () => {
+    const editorContent = 'Photo of the house ^photo\n\nPhoto';
+    vi.mocked(prompt).mockImplementation((params) => Promise.resolve(params.defaultValue ?? null));
+    for (const diskContent of ['Photo of the house ^photo\n\nChanged ^other', 'Photo of the house ^photo']) {
+      const { component, file } = await createFixture(diskContent, { sections: [section('paragraph', 0), section('paragraph', 2)] });
+      await expect(component.copyLinkToBlock(createEditor(editorContent, 2).editor, file)).rejects.toThrow('Cannot write ^photo-2: Note.md changed while the id was chosen.');
+    }
+  });
+
+  it('writes to the system clipboard when no writer is given', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+    Object.defineProperty(activeWindow.navigator, 'clipboard', { configurable: true, value: castTo<Clipboard>({ writeText }) });
+    const { component, file } = await createFixture('Text ^id', { sections: [section('paragraph', 0)] }, { hasClipboardWriter: false });
+    await component.copyLinkToBlock(createEditor('Text ^id', 0).editor, file);
+    expect(writeText).toHaveBeenCalledWith('[[Note#^id]]');
+  });
+});
+
+describe('Rename block id, other cases', () => {
+  it('does nothing for a note that left the vault, a cancelled prompt or the same id', async () => {
+    const { app, applyEdits, component, file } = await createFixture('^abc', {});
+    const gone = await app.vault.create('Gone.md', 'Text ^abc');
+    await app.vault.delete(gone);
+    expect(await component.renameBlockIdInteractively(gone, 'abc')).toBeNull();
+    vi.mocked(prompt).mockResolvedValueOnce(null);
+    expect(await component.renameBlockIdInteractively(file, 'abc')).toBeNull();
+    vi.mocked(prompt).mockImplementationOnce((params) => Promise.resolve(params.defaultValue ?? null));
+    expect(await component.renameBlockIdInteractively(file, 'abc')).toBeNull();
+    expect(vi.mocked(prompt).mock.calls[1]?.[0].defaultValue).toBe('abc');
+    expect(applyEdits).not.toHaveBeenCalled();
+  });
+
+  it('numbers the new id 2 and renames the unnumbered block to 1', async () => {
+    const content = 'A ^k3x9q2\nB ^photo';
+    const { applyEdits, component, file } = await createFixture(content, {});
+    vi.mocked(prompt).mockResolvedValue('photo-2');
+    expect(await component.renameBlockIdInteractively(file, 'k3x9q2')).toBe('photo-2');
+    expect(applyEdits.mock.calls[0]?.[0]).toEqual([{ after: 'A ^photo-2\nB ^photo-1', before: content, path: 'Note.md' }]);
+  });
+
+  it('renames a list, naming the first three renames in the notice', async () => {
+    const content = 'A ^a\nB ^b\nC ^c\nD ^d';
+    const { component, notify, undoEdits } = await createFixture(content, {});
+    const result = await component.renameBlockIds(['a', 'b', 'c', 'd'].map((id) => ({ newId: `${id}-new`, oldId: id, path: 'Note.md' })));
+    expect(result).toEqual({ linkCount: 0, noteCount: 1, renameCount: 4 });
+    expect(notify.mock.calls[0]?.[0]).toBe('Renamed ^a → ^a-new, ^b → ^b-new, ^c → ^c-new, and 1 more; updated 0 link(s).');
+    await castTo<() => Promise<void>>(notify.mock.calls[0]?.[1])();
+    expect(undoEdits).toHaveBeenCalledOnce();
+    await component.renameBlockIds([]);
+    expect(notify.mock.calls[1]?.[0]).toBe('updated 0 link(s).');
+  });
+});
+
+describe('The offer after Obsidian writes a random id', () => {
+  function createView(fixture: Fixture, content: string, hasFile = true): EditorView {
+    const fields = hasFile ? [castTo<StateField<MarkdownFileInfo>>(editorInfoField).init(() => castTo({ file: fixture.file }))] : [];
+    return new EditorView({ parent: document.body, state: EditorState.create({ doc: content, extensions: [fixture.component.extension, ...fields] }) });
+  }
+
+  function clickRename(fixture: Fixture): void {
+    const fragment = castTo<DocumentFragment>(fixture.showNotice.mock.calls.at(-1)?.[0]);
+    ensureNonNullable(fragment.querySelector('button')).click();
+  }
+
+  it('offers the rename, renames the id and copies the link', async () => {
+    const fixture = await createFixture('House photo ^k3x9q2', {});
+    const view = createView(fixture, 'House photo');
+    view.dispatch({ selection: { anchor: 1 } });
+    view.dispatch({ changes: { from: 0, insert: 'x' } });
+    view.dispatch({ changes: { from: 0, to: 1 } });
+    view.dispatch({ changes: { from: 'House photo'.length, insert: ' ^k3x9q2' } });
+    expect(fixture.showNotice).toHaveBeenCalledOnce();
+    vi.mocked(prompt).mockImplementation((params) => Promise.resolve(params.defaultValue ?? null));
+    clickRename(fixture);
+    await vi.waitFor(() => {
+      expect(fixture.writeClipboard).toHaveBeenCalledWith('[[Note#^house-photo]]');
+    });
+  });
+
+  it('copies nothing when the rename is cancelled, and does nothing for a note gone from the vault', async () => {
+    const fixture = await createFixture('Text ^k3x9q2', {});
+    const view = createView(fixture, 'Text');
+    view.dispatch({ changes: { from: 4, insert: ' ^k3x9q2' } });
+    vi.mocked(prompt).mockResolvedValue(null);
+    clickRename(fixture);
+    await vi.waitFor(() => {
+      expect(prompt).toHaveBeenCalledOnce();
+    });
+    view.dispatch({ changes: { from: 0, insert: ' ^ab12cd' } });
+    await fixture.app.vault.delete(fixture.file);
+    clickRename(fixture);
+    await new Promise<void>((resolve) => {
+      window.setTimeout(resolve, 0);
+    });
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(fixture.writeClipboard).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet for its own ids, when the setting is off, and in an editor with no note', async () => {
+    const fixture = await createFixture('Text', { sections: [section('paragraph', 0)] });
+    const { editor } = createEditor('Text', 0);
+    vi.mocked(prompt).mockResolvedValue('');
+    await fixture.component.copyLinkToBlock(editor, fixture.file);
+    const id = ensureNonNullable(/\^(?<id>[\da-z]{6})/u.exec(ensureNonNullable(fixture.writeClipboard.mock.calls[0])[0])?.groups?.['id']);
+    const view = createView(fixture, 'Text');
+    view.dispatch({ changes: { from: 4, insert: ` ^${id}` } });
+    fixture.isOfferEnabled.mockReturnValue(false);
+    view.dispatch({ changes: { from: 0, insert: ' ^ab12cd' } });
+    createView(fixture, 'Text', false).dispatch({ changes: { from: 4, insert: ' ^ab12cd' } });
+    expect(fixture.showNotice.mock.calls.filter(([message]) => typeof message !== 'string')).toEqual([]);
+  });
+});
+
+describe('findInsertedRandomBlockId, several changes', () => {
+  it('ignores a transaction with more than one change', () => {
+    const state = EditorState.create({ doc: 'One\nTwo' });
+    expect(findInsertedRandomBlockId(state.update({ changes: [{ from: 3, insert: ' ^k3x9q2' }, { from: 7, insert: ' ^ab12cd' }] }))).toBeNull();
+  });
+});
+
+describe('findBlockWordsLine, an id line with no block before it', () => {
+  it('reads nothing', () => {
+    expect(findBlockWordsLine('^abc', 'abc')).toBe('');
   });
 });

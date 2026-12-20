@@ -1,6 +1,9 @@
+// Cspell:words shch
 /**
 Readable block ids: words that say what the block is, in the only characters Obsidian accepts in a block id.
 */
+
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 
 /**
 The most words a proposed id keeps, so a long line does not become a long id.
@@ -205,9 +208,10 @@ function readFirstLink(line: string): FirstLink | null {
   if (!first) {
     return null;
   }
-  const groups = first.groups ?? {};
-  const rawTarget = (groups['target'] ?? '').replaceAll(/^<|>$/gu, '');
-  let target = rawTarget.split('#', 1)[0] ?? '';
+  // Both patterns always capture their named groups, and `split` always gives a first part.
+  const groups = ensureNonNullable(first.groups);
+  const rawTarget = ensureNonNullable(groups['target']).replaceAll(/^<|>$/gu, '');
+  let target = ensureNonNullable(rawTarget.split('#', 1)[0]);
   try {
     target = decodeURIComponent(target);
   } catch {
@@ -217,7 +221,7 @@ function readFirstLink(line: string): FirstLink | null {
   return {
     notePath: isNote ? target : null,
     raw: first[0],
-    text: first === wikilink ? groups['alias'] ?? '' : groups['text'] ?? ''
+    text: first === wikilink ? groups['alias'] ?? '' : ensureNonNullable(groups['text'])
   };
 }
 

@@ -8,6 +8,7 @@ import type {
   CachedMetadata,
   Editor,
   MarkdownFileInfo,
+  SectionCache,
   TFile
 } from 'obsidian';
 
@@ -17,6 +18,7 @@ import { prompt } from '@mnaoumov/obsidian-lib/modals/prompt';
 import { readSafe } from '@mnaoumov/obsidian-lib/vault';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { editorInfoField } from 'obsidian';
 
 import type { RepairFileEdit } from './auto-repair-component.ts';
@@ -37,14 +39,14 @@ import {
 } from './readable-block-id.ts';
 
 /**
-What Obsidian's `Copy link to block` inserts: a space and the id at the end of a line, or the id on a line of its own
-after a block such as a table or a quote.
-*/
-/**
 How many renames a notice names before it counts the rest.
 */
 const NOTICE_RENAME_LIMIT = 3;
 
+/**
+What Obsidian's `Copy link to block` inserts: a space and the id at the end of a line, or the id on a line of its own
+after a block such as a table or a quote.
+*/
 const RANDOM_BLOCK_ID_INSERTION_PATTERN = /^(?:[\t ]|\n\n)\^(?<id>[\da-z]{6})\n?$/u;
 
 /**
@@ -129,12 +131,12 @@ export class ReadableBlockIdComponent extends ComponentEx {
       return;
     }
     const section = cache?.sections?.find((candidate) => candidate.position.start.line <= lineIndex && lineIndex <= candidate.position.end.line);
-    if (!section || section.type === 'yaml' || !editor.getLine(lineIndex).trim()) {
+    if (!cache || !section || section.type === 'yaml' || !editor.getLine(lineIndex).trim()) {
       this.params.pluginNoticeComponent.showNotice('Put the cursor on a block to link it.');
       return;
     }
     if (section.type === 'heading') {
-      const heading = cache?.headings?.find((candidate) => candidate.position.start.line === section.position.start.line);
+      const heading = cache.headings?.find((candidate) => candidate.position.start.line === section.position.start.line);
       if (heading) {
         await this.copyLink(file, `#${heading.heading}`);
         return;
@@ -152,7 +154,7 @@ export class ReadableBlockIdComponent extends ComponentEx {
       return;
     }
     const id = newId || createRandomBlockId();
-    const insertion = getInsertion(editor, cache, section.type, lineIndex, id);
+    const insertion = getInsertion(editor, cache, section, lineIndex, id);
     const sibling = planSiblingRename(id, otherIds);
     if (sibling === null) {
       this.ownIds.add(id);
@@ -267,8 +269,11 @@ export class ReadableBlockIdComponent extends ComponentEx {
       notice.hide();
       invokeAsyncSafely(async () => {
         const file = this.params.app.vault.getFileByPath(path);
-        const newId = file && await this.renameBlockIdInteractively(file, id);
-        if (file && newId) {
+        if (!file) {
+          return;
+        }
+        const newId = await this.renameBlockIdInteractively(file, id);
+        if (newId !== null) {
           await this.copyLink(file, `#^${newId}`);
         }
       });
@@ -304,18 +309,19 @@ export function findBlockWordsLine(content: string, id: string): string {
   if (index < 0) {
     return '';
   }
-  const line = lines[index] ?? '';
+  // Every index read below is within the lines.
+  const line = ensureNonNullable(lines[index]);
   if (line.replace(/\^[\dA-Za-z-]*\s*$/u, '').trim()) {
     return line;
   }
   index--;
-  while (index >= 0 && !lines[index]?.trim()) {
+  while (index >= 0 && !ensureNonNullable(lines[index]).trim()) {
     index--;
   }
-  while (index > 0 && lines[index - 1]?.trim()) {
+  while (index > 0 && ensureNonNullable(lines[index - 1]).trim()) {
     index--;
   }
-  return index >= 0 ? lines[index] ?? '' : '';
+  return index >= 0 ? ensureNonNullable(lines[index]) : '';
 }
 
 /**
@@ -330,8 +336,13 @@ export function findInsertedRandomBlockId(transaction: Transaction): null | stri
   transaction.changes.iterChanges((fromA, toA, _fromB, _toB, text) => {
     changes.push({ deleted: toA - fromA, inserted: text.toString() });
   });
-  const change = changes.length === 1 ? changes[0] : undefined;
-  return (change?.deleted === 0 ? RANDOM_BLOCK_ID_INSERTION_PATTERN.exec(change.inserted)?.groups?.['id'] : undefined) ?? null;
+  const [change] = changes;
+  if (changes.length !== 1 || ensureNonNullable(change).deleted !== 0) {
+    return null;
+  }
+  const match = RANDOM_BLOCK_ID_INSERTION_PATTERN.exec(ensureNonNullable(change).inserted);
+  // The pattern always captures its `id` group.
+  return match === null ? null : ensureNonNullable(ensureNonNullable(match.groups)['id']);
 }
 
 function findCachedBlockId(cache: CachedMetadata | null, lineIndex: number): null | string {
@@ -343,17 +354,17 @@ function findCachedBlockId(cache: CachedMetadata | null, lineIndex: number): nul
 Where the id goes: at the end of a paragraph or of the list item under the cursor, as Obsidian writes it, or on a line
 of its own after any other block, with a blank line before it and after it.
 */
-function getInsertion(editor: Editor, cache: CachedMetadata | null, sectionType: string, lineIndex: number, id: string): BlockIdInsertion {
-  const section = cache?.sections?.find((candidate) => candidate.position.start.line <= lineIndex && lineIndex <= candidate.position.end.line);
-  const endLine = section?.position.end.line ?? lineIndex;
-  if (sectionType === 'paragraph') {
+function getInsertion(editor: Editor, cache: CachedMetadata, section: SectionCache, lineIndex: number, id: string): BlockIdInsertion {
+  const endLine = section.position.end.line;
+  if (section.type === 'paragraph') {
     return { line: endLine, text: ` ^${id}` };
   }
-  if (sectionType === 'list') {
-    const items = (cache?.listItems ?? []).filter((item) => item.position.start.line <= lineIndex).sort((left, right) => right.position.start.line - left.position.start.line);
+  if (section.type === 'list') {
+    const listItems = cache.listItems ?? [];
+    const items = listItems.filter((item) => item.position.start.line <= lineIndex).sort((left, right) => right.position.start.line - left.position.start.line);
     const item = items[0];
     if (item) {
-      const nextStart = Math.min(...(cache?.listItems ?? []).map((candidate) => candidate.position.start.line).filter((line) => line > item.position.start.line));
+      const nextStart = Math.min(...listItems.map((candidate) => candidate.position.start.line).filter((line) => line > item.position.start.line));
       const itemEnd = Math.min(item.position.end.line, nextStart - 1);
       return { line: Math.max(item.position.start.line, itemEnd), text: ` ^${id}` };
     }

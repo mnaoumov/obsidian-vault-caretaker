@@ -30,6 +30,8 @@ Open [10 Community plugin check](<./10 Community plugin check.md>) for enabled c
 
 Open [12 Property schemas](<./12 Property schemas.md>) to hold notes' properties to JSON Schema files kept in the vault.
 
+Open [13 Readable block ids](<./13 Readable block ids.md>) to give blocks ids made of their own words, and rename an id with every link to it.
+
 Open [11 Moving from other plugins](<./11 Moving from other plugins.md>) if you used `Vault Problems` or `Consistent Attachments and Links`.
 
 ## Materials
