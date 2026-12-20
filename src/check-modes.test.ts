@@ -398,7 +398,8 @@ describe('Misplaced attachments on demand', { timeout: TIMEOUT_IN_MILLISECONDS }
     caches.set('Folder/Syntax.md', { links });
     await app.vault.modify(ensureNonNullable(app.vault.getFileByPath('Folder/Syntax.md')), '');
     getAttachmentPlacement.mockImplementation(({ attachmentFile, notePath }) => Promise.resolve({ isInProperFolder: notePath === 'Other.md' && attachmentFile.path === 'A.png', properAttachmentFolderPath: 'Assets' }));
-    const resolvedLinks = { 'Folder/Broken.md': { 'A.png': 1, 'B.png': 1 }, 'Folder/Syntax.md': { 'A.png': 1, 'B.png': 1 }, 'Other.md': { 'A.png': 1, 'B.png': 1 } };
+    // No note links B.png in the resolved links, so its lookup finds nobody.
+    const resolvedLinks = { 'Folder/Broken.md': { 'A.png': 1 }, 'Folder/Syntax.md': { 'A.png': 1 }, 'Other.md': { 'A.png': 1 } };
     let readCount = 0;
     Object.defineProperty(app.metadataCache, 'resolvedLinks', {
       configurable: true,
@@ -416,6 +417,17 @@ describe('Misplaced attachments on demand', { timeout: TIMEOUT_IN_MILLISECONDS }
     // The next check reads them afresh.
     await plugin.runCheck({ kind: 'folder', path: 'Folder' });
     expect(readCount).toBe(2);
+    // A note's links resolving again during a check makes the next lookup read them afresh too.
+    let shouldResolve = true;
+    getAttachmentPlacement.mockImplementation(({ attachmentFile, notePath }) => {
+      if (shouldResolve && notePath === 'Other.md') {
+        shouldResolve = false;
+        app.metadataCache.trigger('resolve', ensureNonNullable(app.vault.getFileByPath('Other.md')));
+      }
+      return Promise.resolve({ isInProperFolder: notePath === 'Other.md' && attachmentFile.path === 'A.png', properAttachmentFolderPath: 'Assets' });
+    });
+    await plugin.runCheck({ kind: 'folder', path: 'Folder' });
+    expect(readCount).toBe(4);
     plugin.unload();
   });
 
