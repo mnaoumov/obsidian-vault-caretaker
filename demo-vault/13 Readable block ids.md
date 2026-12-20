@@ -1,5 +1,3 @@
-<!-- cspell:words Лист lyst -->
-
 # Readable block ids
 
 Obsidian's **Copy link to block** gives a block a random id, such as `^3f9a1c`, and a link to it then says nothing about what it points to. `Vault Caretaker` writes block ids from the block's own words instead: lowercase Latin letters, digits and dashes, with Cyrillic transliterated, so `Лист від 2026-10-02` becomes `^lyst-vid-2026-10-02`. When the words fit several blocks of the note, the ids are numbered from 1: the second block named `photo` gets `^photo-2`, and the first one is renamed `^photo-1` with its links, in the same step.
