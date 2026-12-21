@@ -12,6 +12,7 @@ import {
   noopAsync
 } from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { resolveSubpath } from 'obsidian';
 import { App } from 'obsidian-test-mocks/obsidian';
 import {
@@ -248,6 +249,28 @@ describe('LinkEngine', () => {
     engine.update({ kind: 'changed', path: created.path });
     expect(getFileCache.mock.calls.map(([file]) => file.path)).toContain(namesake.path);
     expect(engine.getProblems(namesake.path)).toEqual([]);
+  });
+
+  it('leaves a link resolved elsewhere to the resolve event when a new note takes its name or a namesake goes', async () => {
+    const { app, caches, engine, source } = await fixture();
+    // The source's `[[Target]]` resolves to `Target.md`; a namesake in a folder neither wins it here nor loses it.
+    engine.initialize();
+    const getFileCache = vi.mocked(app.metadataCache.getFileCache);
+    await app.vault.createFolder('Sub');
+    const created = await app.vault.create('Sub/Target.md', '');
+    caches.set(created.path, {});
+    getFileCache.mockClear();
+    engine.update({ kind: 'changed', path: created.path });
+    expect(getFileCache.mock.calls.map(([file]) => file.path)).not.toContain(source.path);
+    await app.vault.rename(created, 'Sub/Renamed.md');
+    getFileCache.mockClear();
+    engine.update({ kind: 'rename', oldPath: created.path, path: 'Sub/Renamed.md' });
+    expect(getFileCache.mock.calls.map(([file]) => file.path)).not.toContain(source.path);
+    await app.fileManager.trashFile(ensureNonNullable(app.vault.getFileByPath('Sub/Renamed.md')));
+    getFileCache.mockClear();
+    engine.update({ kind: 'delete', path: 'Sub/Renamed.md' });
+    expect(getFileCache.mock.calls.map(([file]) => file.path)).not.toContain(source.path);
+    expect(engine.getProblems(source.path)).toEqual([]);
   });
 
   it('uses the old target index after deletion, removes deleted sources and can repair a recreated target', async () => {

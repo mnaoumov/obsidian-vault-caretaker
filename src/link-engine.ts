@@ -151,7 +151,6 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   private readonly isContinuousCallback: (group: CheckGroup) => boolean;
   private isInitializing = false;
   private readonly misplacedProblems = new Map<string, readonly LinkProblem[]>();
-  private readonly names = new Map<string, Set<string>>();
   private readonly notify: (problems: readonly LinkProblem[]) => void;
   private readonly now: () => number;
   private readonly pathProblems = new Map<string, readonly LinkProblem[]>();
@@ -161,6 +160,14 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   private readonly schemaProblems = new Map<string, readonly LinkProblem[]>();
   private readonly syntaxProblems = new Map<string, readonly LinkProblem[]>();
   private readonly targets = new Map<string, Set<string>>();
+  /**
+  The notes holding a link that resolves to no file, by the name the link ends in. Only such a link can change when a
+  file takes that name without the engine being told about the note: Obsidian re-resolves every note with a link ending
+  in a name that a file takes or gives up (`updateRelatedLinks`) and fires `resolve` for each, which judges a note whose
+  resolved link moves to the new file. Indexing every link here made a new note named after a name 2,400 notes of the
+  benchmark vault link to judge them all at its create, beside the `resolve` events that judge them again.
+  */
+  private readonly unresolvedNames = new Map<string, Set<string>>();
 
   public constructor(params: LinkEngineConstructorParams) {
     super();
@@ -395,7 +402,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   */
   public reset(): void {
     const sourcePaths = new Set([...this.rows.keys(), ...this.getStoredProblems().map((problem) => problem.row.sourcePath)]);
-    for (const store of [this.problems, this.rows, this.names, this.targets, ...this.getTextStores()]) {
+    for (const store of [this.problems, this.rows, this.targets, this.unresolvedNames, ...this.getTextStores()]) {
       store.clear();
     }
     this.initialized = false;
@@ -653,8 +660,9 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     for (const row of this.getRows(sourcePath)) {
       if (row.targetPath) {
         addIndex(this.targets, row.targetPath, sourcePath);
+      } else {
+        addIndex(this.unresolvedNames, nameKey(parseLinktext(decodeLink(row.link)).path), sourcePath);
       }
-      addIndex(this.names, nameKey(parseLinktext(decodeLink(row.link)).path), sourcePath);
     }
   }
 
@@ -740,10 +748,13 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     const changedPaths = new Set<string>();
     for (const change of changes) {
       /*
-      A name decides what a link resolves to only when a file takes it or gives it up: a create, a rename or a delete.
-      An edit of a note the snapshot already holds keeps its name, so the notes that merely link to that name are left
-      alone. On the speed benchmark vault, whose 37,750 notes share 30 names, they were about 2,400 notes for one edit,
-      judged again in one task of about 54 s.
+      A name decides what a link resolves to only when a file takes it: a create or a rename's new path. An edit of a
+      note the snapshot already holds keeps its name (on the speed benchmark vault, whose 37,750 notes share 30 names,
+      the notes linking to that name were about 2,400 for one edit, judged again in one task of about 54 s). A file
+      giving a name up (a delete, a rename's old path) changes only the links that resolved to it, which `targets`
+      holds: Obsidian ranks the files of a name by folder and path, so dropping one that no link chose moves no link.
+      Of the notes linking to a name a file takes, only an unresolved link is looked up here; a resolved one that the
+      new file now wins is judged by the `resolve` event Obsidian fires for its note.
       */
       const isEditOfKnownNote = (change.kind === 'changed' || change.kind === 'resolved') && this.rows.has(change.path);
       for (const path of [change.path, change.oldPath]) {
@@ -755,10 +766,10 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
         for (const source of this.targets.get(path) ?? []) {
           affected.add(source);
         }
-        if (isEditOfKnownNote) {
+        if (isEditOfKnownNote || change.kind === 'delete' || path === change.oldPath) {
           continue;
         }
-        for (const source of this.names.get(nameKey(path)) ?? []) {
+        for (const source of this.unresolvedNames.get(nameKey(path)) ?? []) {
           affected.add(source);
         }
       }
@@ -960,8 +971,9 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     for (const row of this.getRows(sourcePath)) {
       if (row.targetPath) {
         removeIndex(this.targets, row.targetPath, sourcePath);
+      } else {
+        removeIndex(this.unresolvedNames, nameKey(parseLinktext(decodeLink(row.link)).path), sourcePath);
       }
-      removeIndex(this.names, nameKey(parseLinktext(decodeLink(row.link)).path), sourcePath);
     }
   }
 
