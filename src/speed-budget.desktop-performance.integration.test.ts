@@ -670,7 +670,12 @@ describe('Speed budget on an owner-sized vault', () => {
     await measurePhase('enable');
     const edit = await measurePhase('edit-note');
     recordPhase('One edited note', edit);
-    expect(edit.longestTaskInMilliseconds).toBeLessThanOrEqual(Math.max(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS, reference.longestTaskInMilliseconds));
+    // The first edit after the startup scans and a later one cost alike.
+    const secondEdit = await measurePhase('edit-note');
+    recordPhase('One edited note, second edit', secondEdit);
+    const budget = Math.max(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS, reference.longestTaskInMilliseconds);
+    expect(edit.longestTaskInMilliseconds).toBeLessThanOrEqual(budget);
+    expect(secondEdit.longestTaskInMilliseconds).toBeLessThanOrEqual(budget);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
 
   it.runIf(isOutsideBatchEnabled)('judges a batch of 500 renames made outside Obsidian without a main-thread task over budget of its own', async () => {
