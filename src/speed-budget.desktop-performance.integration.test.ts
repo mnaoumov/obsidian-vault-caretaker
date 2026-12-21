@@ -79,6 +79,9 @@ halves time the same work. Until 2026-12-20 the plugin-on half renamed the refer
 const OUTSIDE_BATCH_REFERENCE_SET = '0';
 const OUTSIDE_BATCH_PLUGIN_SET = '1';
 const OUTSIDE_BATCH_SUFFIX = '-renamed';
+// The folders of the note that takes the most linked name, with the plugin off and on; each is deleted after its phase.
+const NAMESAKE_REFERENCE_FOLDER = 'speed-budget-namesake-reference';
+const NAMESAKE_FOLDER = 'speed-budget-namesake';
 
 /**
 Obsidian's queue of notes whose links it resolves again (`metadataCache.linkResolverQueue`), not in the typings.
@@ -101,6 +104,7 @@ type PhaseKind =
   | 'enable-reference'
   | 'enable'
   | 'first-start'
+  | 'namesake'
   | 'outside-rename'
   | 'plugin-update'
   | 'run-mode'
@@ -470,6 +474,39 @@ async function measurePhase(phaseKind: PhaseKind, phaseArgument = ''): Promise<P
         });
       }
 
+      /*
+      `create:<folder>` makes a note that takes the name the most notes link to, in a folder of its own: Obsidian
+      resolves every note with a link ending in that name again, and until 2026-12-21 the plugin judged them all at the
+      create as well. `delete:<folder>` deletes that folder and its note.
+      */
+      async function toggleNamesake(namesakeArgument: string): Promise<void> {
+        const [action, folderPath = ''] = namesakeArgument.split(':', 2);
+        if (action === 'delete') {
+          const folder = app.vault.getFolderByPath(folderPath);
+          if (!folder) {
+            throw new Error(`The speed budget made no folder ${folderPath}`);
+          }
+          await app.vault.delete(folder, true);
+          return;
+        }
+        const counts = new Map<string, number>();
+        for (const destinations of Object.values(app.metadataCache.resolvedLinks)) {
+          for (const destination of Object.keys(destinations)) {
+            if (!destination.endsWith('.md')) {
+              continue;
+            }
+            const name = destination.slice(destination.lastIndexOf('/') + 1).toLowerCase();
+            counts.set(name, (counts.get(name) ?? 0) + 1);
+          }
+        }
+        const [name] = [...counts].sort(([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b))[0] ?? [];
+        if (!name) {
+          throw new Error('The generated vault has no linked note');
+        }
+        await app.vault.createFolder(folderPath);
+        await app.vault.create(`${folderPath}/${name}`, 'Created by the speed budget.\n');
+      }
+
       try {
         switch (kind) {
           case 'check': {
@@ -515,6 +552,11 @@ async function measurePhase(phaseKind: PhaseKind, phaseArgument = ''): Promise<P
             await deleteKeptSyntaxResults();
             probe.restartClock();
             await enable(pluginId);
+            break;
+          }
+          case 'namesake': {
+            await toggleNamesake(argument);
+            finish();
             break;
           }
           case 'outside-rename': {
@@ -697,6 +739,22 @@ describe('Speed budget on an owner-sized vault', () => {
     expect(edit.longestTaskInMilliseconds).toBeLessThanOrEqual(budget);
     expect(secondEdit.longestTaskInMilliseconds).toBeLessThanOrEqual(budget);
   }, TEST_TIMEOUT_IN_MILLISECONDS);
+
+  it('judges a new note taking a name many notes link to without a main-thread task over budget of its own', async () => {
+    // The reference: Obsidian alone takes the note in and resolves the notes linking to its name again, with the plugin off.
+    await measurePhase('disable');
+    const reference = await measurePhase('namesake', `create:${NAMESAKE_REFERENCE_FOLDER}`);
+    recordPhase('New namesake note, plugin off', reference);
+    const referenceDeletion = await measurePhase('namesake', `delete:${NAMESAKE_REFERENCE_FOLDER}`);
+    recordPhase('Namesake note deleted, plugin off', referenceDeletion);
+    await measurePhase('enable');
+    const creation = await measurePhase('namesake', `create:${NAMESAKE_FOLDER}`);
+    recordPhase('New namesake note', creation);
+    const deletion = await measurePhase('namesake', `delete:${NAMESAKE_FOLDER}`);
+    recordPhase('Namesake note deleted', deletion);
+    expect(creation.longestTaskInMilliseconds).toBeLessThanOrEqual(Math.max(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS, reference.longestTaskInMilliseconds));
+    expect(deletion.longestTaskInMilliseconds).toBeLessThanOrEqual(Math.max(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS, referenceDeletion.longestTaskInMilliseconds));
+  }, RECHECK_TEST_TIMEOUT_IN_MILLISECONDS);
 
   it.runIf(isOutsideBatchEnabled)('judges a batch of 500 renames made outside Obsidian without a main-thread task over budget of its own', async () => {
     // The reference: Obsidian alone takes the batch in, with the plugin off.
