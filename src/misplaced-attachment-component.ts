@@ -233,11 +233,29 @@ export class MisplacedAttachmentComponent extends ComponentEx {
   }
 
   /**
-  Forgets every verdict, when the engine starts over.
+  Forgets every verdict and stops following the engine, when it starts over, until {@link restart} judges the vault again.
+
+  Following it meanwhile would judge every note of the engine's reset and of each batch of its new snapshot, one by one,
+  and then every note again in the scan: on a 37,750-note vault that restart took ten times a start.
   */
   public reset(): void {
+    this.isReady = false;
+    this.scanGeneration++;
+    this.cancelPendingPublish();
+    this.pendingNotePaths.clear();
+    this.pendingAttachmentPaths.clear();
     this.verdicts.clear();
     this.judgedRows.clear();
+  }
+
+  /**
+  Judges the vault again after {@link reset}, queued behind the scans already queued, the link snapshot first, as at start.
+  */
+  public restart(): void {
+    if (!this.active) {
+      return;
+    }
+    invokeAsyncSafely(() => this.scheduler.enqueue(() => this.startWhenMetadataCacheReady()));
   }
 
   private cancelPendingPublish(): void {

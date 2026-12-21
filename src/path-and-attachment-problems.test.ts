@@ -584,6 +584,33 @@ describe('MisplacedAttachmentComponent', () => {
     expect(kindProblems(engine, 'misplaced-attachment')).toEqual([]);
   });
 
+  it('stops following on reset, judges again on restart, and queues nothing once unloaded', async () => {
+    const { app, caches, engine, ready } = await fixture({ 'Elsewhere/image.png': '', 'Elsewhere/other.png': '', 'Note.md': '![[Elsewhere/image.png]]' });
+    const { scheduler } = watchScheduler(app);
+    const component = new MisplacedAttachmentComponent({ app, engine, getMode: (): ExternalAttachmentLinkMode => ExternalAttachmentLinkMode.Report, scheduler });
+    component.load();
+    await ready();
+    await vi.waitFor(() => {
+      expect(kindProblems(engine, 'misplaced-attachment')).toHaveLength(1);
+    });
+    component.reset();
+    engine.reset();
+    caches.set('Note.md', metadata('![[Elsewhere/image.png]] ![[Elsewhere/other.png]]'));
+    engine.initialize();
+    await new Promise((resolve) => {
+      window.setTimeout(resolve, 50);
+    });
+    expect(kindProblems(engine, 'misplaced-attachment')).toEqual([]);
+    component.restart();
+    await vi.waitFor(() => {
+      expect(kindProblems(engine, 'misplaced-attachment')).toHaveLength(2);
+    });
+    component.unload();
+    const enqueue = vi.spyOn(scheduler, 'enqueue');
+    component.restart();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
   it('judges nothing when it is unloaded before the metadata cache is ready', async () => {
     const { app, engine, ready } = await fixture({ 'Elsewhere/image.png': '', 'Note.md': '![[Elsewhere/image.png]]' });
     app.metadataCache.inProgressTaskCount = 1;

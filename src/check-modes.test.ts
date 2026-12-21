@@ -738,6 +738,25 @@ describe('Run mode per check group', { timeout: TIMEOUT_IN_MILLISECONDS }, () =>
     plugin.unload();
   });
 
+  it('judges each attachment reference once when a links mode change restarts every check, as at start', async () => {
+    const { app, caches, plugin } = await fixture({ checkMode: CheckMode.Continuous, checkRunModes: { links: CheckMode.OnDemand }, pathCompatibilityPlatforms: [] });
+    await app.vault.create('Image.png', '');
+    caches.set('Other.md', linkCache('Image.png'));
+    getAttachmentPlacement.mockClear();
+    getAttachmentPlacement.mockResolvedValue({ isInProperFolder: false, properAttachmentFolderPath: 'Assets' });
+    const settings = ensureNonNullable(plugin.settingsComponent);
+    await settings.editAndSave((value) => {
+      value.checkRunModes = {};
+    });
+    await vi.waitFor(() => {
+      expect(kinds(plugin, 'Other.md')).toEqual(['misplaced-attachment']);
+    });
+    await settle();
+    expect(plugin.pendingScanCount).toBe(0);
+    expect(getAttachmentPlacement.mock.calls.filter(([call]) => call.notePath === 'Other.md')).toHaveLength(1);
+    plugin.unload();
+  });
+
   it('loads the frontmatter schemas again when their setting changes, and only then', async () => {
     const { plugin } = await fixture({ checkMode: CheckMode.Continuous });
     const refresh = vi.spyOn(FrontmatterSchemaComponent.prototype, 'refresh');
