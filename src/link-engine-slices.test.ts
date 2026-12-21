@@ -30,7 +30,7 @@ interface Fixture {
   readonly notify: ReturnType<typeof vi.fn>;
 }
 
-async function fixture(paths: readonly string[]): Promise<Fixture> {
+async function fixture(paths: readonly string[], now: () => number = (): number => performance.now()): Promise<Fixture> {
   const app = App.createConfigured__().asOriginalType__();
   const caches = new Map<string, CachedMetadata>();
   for (const path of paths) {
@@ -42,7 +42,7 @@ async function fixture(paths: readonly string[]): Promise<Fixture> {
   const backlinkLookups = vi.fn((): CustomArrayDict<Reference> => castTo({ keys: () => [] }));
   app.metadataCache.getBacklinksForFile = backlinkLookups;
   const notify = vi.fn();
-  return { app, backlinkLookups, caches, engine: new LinkEngine({ app, notify }), notify };
+  return { app, backlinkLookups, caches, engine: new LinkEngine({ app, notify, now }), notify };
 }
 
 function linkTo(target: string): CachedMetadata {
@@ -169,6 +169,51 @@ describe('LinkEngine.updateManyInSlices over many notes', () => {
     await engine.updateManyInSlices([{ kind: 'delete', path: 'Gone.md' }]);
     expect(recompute).toHaveBeenCalledOnce();
     expect(notify).not.toHaveBeenCalled();
+  });
+});
+
+describe('LinkEngine.updateMany over its time slice', () => {
+  const COUNT = 20;
+  // Every reading of the clock is this much later, so the 50 ms slice ends after the second note.
+  const CLOCK_STEP_IN_MILLISECONDS = 30;
+
+  it('judges what fits the slice at once and the rest in later tasks, announcing once at the end', async () => {
+    let clock = 0;
+    const sources = Array.from({ length: COUNT }, (_, index) => `Source ${String(index)}.md`);
+    const { app, caches, engine, notify } = await fixture([...sources, 'Target.md'], (): number => {
+      clock += CLOCK_STEP_IN_MILLISECONDS;
+      return clock;
+    });
+    for (const source of sources) {
+      caches.set(source, linkTo('Target'));
+    }
+    engine.initialize();
+    await app.vault.delete(castTo(app.vault.getFileByPath('Target.md')));
+    const published: (readonly string[])[] = [];
+    engine.onChanged((change) => {
+      published.push(change.sourcePaths);
+    });
+    engine.updateMany([{ kind: 'delete', path: 'Target.md' }]);
+    expect(published).toHaveLength(1);
+    expect(published[0]?.length).toBeLessThan(COUNT);
+    expect(engine.slicedComparisonCount).toBe(1);
+    expect(notify).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(engine.slicedComparisonCount).toBe(0);
+    });
+    expect(new Set(published.flat())).toEqual(new Set([...sources, 'Target.md']));
+    expect(notify).toHaveBeenCalledOnce();
+    expect(vi.mocked(notify).mock.calls[0]?.[0]).toHaveLength(COUNT);
+  });
+
+  it('judges a change that fits the slice before it returns', async () => {
+    const { app, caches, engine, notify } = await fixture(['Source.md', 'Target.md'], () => 0);
+    caches.set('Source.md', linkTo('Target'));
+    engine.initialize();
+    await app.vault.delete(castTo(app.vault.getFileByPath('Target.md')));
+    engine.updateMany([{ kind: 'delete', path: 'Target.md' }]);
+    expect(engine.slicedComparisonCount).toBe(0);
+    expect(notify).toHaveBeenCalledOnce();
   });
 });
 
