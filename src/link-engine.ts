@@ -762,9 +762,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
       }
       return null;
     }
-    const first = ensureNonNullable(changes[0]);
-    const cause: LinkChange = changes.length === 1 ? first : { changes, kind: 'batch', path: first.path };
-    return { cause, paths: [...affected] };
+    return { cause: getCause(changes), paths: [...affected] };
   }
 
   private readRows(sourcePath: string, cache: CachedMetadata): LinkRow[] {
@@ -1025,6 +1023,18 @@ function describeHtmlDiagnostic(diagnostic: HtmlFinding): string {
       return `Obsidian's sanitizer changes or removes ${html} when it renders this note`;
     }
   }
+}
+
+/**
+The cause to give what a comparison of `changes` broke. Obsidian follows an edit of a note with a `resolve` event of
+that note in the same task, and the component compares one task's changes together, so a `resolved` change of a path
+that also has a `changed` change says nothing more and is left out: one edited note stays a `changed` cause.
+*/
+function getCause(changes: readonly LinkChange[]): LinkChange {
+  const editedPaths = new Set(changes.filter((change) => change.kind === 'changed').map((change) => change.path));
+  const causes = changes.filter((change) => change.kind !== 'resolved' || !editedPaths.has(change.path));
+  const first = ensureNonNullable(causes[0]);
+  return causes.length === 1 ? first : { changes: causes, kind: 'batch', path: first.path };
 }
 
 function nameKey(path: string): string {

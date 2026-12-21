@@ -353,6 +353,23 @@ describe('LinkEngine', () => {
     expect(notify).toHaveBeenCalledOnce();
   });
 
+  it('gives an edit compared together with its own resolve event the changed cause, and a batch cause to two notes', async () => {
+    const { caches, engine, notify, source, target } = await fixture();
+    caches.set(source.path, { links: [{ link: 'Target#Heading', original: '[[Target#Heading]]', position }] });
+    caches.set(target.path, { headings: [{ heading: 'Heading', level: 1, position }] });
+    engine.initialize();
+    caches.set(target.path, {});
+    engine.updateMany([{ kind: 'changed', path: target.path }, { kind: 'resolved', path: target.path }]);
+    expect(engine.getProblems(source.path)[0]).toMatchObject({ cause: { kind: 'changed', path: target.path }, status: 'new' });
+    expect(notify).toHaveBeenCalledOnce();
+    caches.set(target.path, { headings: [{ heading: 'Heading', level: 1, position }] });
+    engine.update({ kind: 'changed', path: target.path });
+    expect(engine.getProblems(source.path)).toEqual([]);
+    caches.set(target.path, {});
+    engine.updateMany([{ kind: 'changed', path: target.path }, { kind: 'resolved', path: source.path }]);
+    expect(engine.getProblems(source.path)[0]?.cause).toMatchObject({ kind: 'batch', path: target.path });
+  });
+
   it('preserves known rows while metadata is temporarily unavailable', async () => {
     const { caches, engine, notify, source, target } = await fixture();
     engine.initialize();
