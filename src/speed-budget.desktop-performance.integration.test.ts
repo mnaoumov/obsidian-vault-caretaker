@@ -666,6 +666,22 @@ describe('Speed budget on an owner-sized vault', () => {
     expect(update.readCount).toBeLessThanOrEqual(1);
   }, RECHECK_TEST_TIMEOUT_IN_MILLISECONDS);
 
+  it('restarts every check after a links run-mode change no slower than a later start', async () => {
+    /*
+    A links change still restarts every check. Until 2026-12-20 the misplaced-attachment check followed the restarted
+    link snapshot batch by batch, then scanned again: 285 s on this vault, against 26 s for a start.
+    */
+    const onDemand = await measurePhase('run-mode', 'links=OnDemand');
+    recordPhase('Run mode: links on demand', onDemand);
+    const continuous = await measurePhase('run-mode', 'links=Continuous');
+    recordPhase('Run mode: links continuous', continuous);
+    for (const phase of [onDemand, continuous]) {
+      expect(phase.durationInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_WARM_SCAN_IN_MILLISECONDS);
+      expect(phase.heapPeakInBytes).toBeLessThanOrEqual(SPEED_BUDGET_HEAP_PEAK_IN_BYTES);
+      expect(phase.longestTaskInMilliseconds).toBeLessThanOrEqual(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS);
+    }
+  }, RECHECK_TEST_TIMEOUT_IN_MILLISECONDS);
+
   it('judges one edited note without a main-thread task over budget of its own', async () => {
     // The reference: Obsidian alone takes the edit in, with the plugin off.
     await measurePhase('disable');

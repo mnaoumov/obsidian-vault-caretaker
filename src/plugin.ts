@@ -866,7 +866,8 @@ export class Plugin extends PluginBase {
     checks.pathCompatibilityComponent.refresh();
     checks.communityPluginComponent.refresh();
     checks.htmlCheckComponent.refreshAll();
-    checks.misplacedAttachmentComponent.refresh();
+    // Behind the link snapshot, so the notes are judged once, from its rows, as at start.
+    checks.misplacedAttachmentComponent.restart();
     this.renderProblemsViews();
   }
 
