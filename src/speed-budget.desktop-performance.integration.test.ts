@@ -683,11 +683,19 @@ describe('Speed budget on an owner-sized vault', () => {
     const check = await measurePhase('check');
     recordPhase('Check the entire vault', check);
 
+    /*
+    The reference runs with this plugin off. With it on, the reference's time ran until this plugin had followed the
+    report note the reference writes, so it timed this plugin too: 40.5-62.1 s with a 19-23 s longest task before an
+    edited note stopped judging every note sharing a name with its links (2026-12-20), and 1.1 s after, which read as a
+    broken reference.
+    */
+    await measurePhase('disable');
     await measurePhase('enable-reference');
     await waitForIndexing();
     const reference = await measurePhase('check-reference');
     recordPhase('Consistent Attachments and Links check', reference);
     await measurePhase('disable-reference');
+    await measurePhase('enable');
 
     expect(check.durationInMilliseconds).toBeLessThanOrEqual(reference.durationInMilliseconds * SPEED_BUDGET_CHECK_TO_CONSISTENT_ATTACHMENTS_AND_LINKS_RATIO);
     expect(check.heapPeakInBytes).toBeLessThanOrEqual(SPEED_BUDGET_HEAP_PEAK_IN_BYTES);
@@ -703,7 +711,8 @@ describe('Speed budget on an owner-sized vault', () => {
     }
     /*
     The kept syntax results are keyed by the syntax-check version, so an update that leaves the checks alone reads no note
-    but the one `Consistent Attachments and Links`' check created after the kept results were written.
+    but one created after the kept results were written; the report `Consistent Attachments and Links`' check writes is
+    read when this plugin is enabled again after that check, so the update usually reads none.
     */
     expect(update.readCount).toBeLessThanOrEqual(1);
   }, RECHECK_TEST_TIMEOUT_IN_MILLISECONDS);
