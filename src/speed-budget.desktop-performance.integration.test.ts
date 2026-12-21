@@ -55,11 +55,15 @@ const RECHECK_TEST_TIMEOUT_IN_MILLISECONDS = 3_600_000;
 /*
 After the outside batch Obsidian queues about 1.15 million link resolutions (every note about 33 times) and works
 through them at 210-340 a second: about an hour per direction, measured on 2026-12-18. So a phase waits for that queue
-too, and the line runs only when asked for, with `SPEED_BUDGET_OUTSIDE_BATCH=1`.
+too, and the line runs only when asked for, with `SPEED_BUDGET_OUTSIDE_BATCH=1`. Both halves take about 3 hours, longer
+than a bulk session lives, so `SPEED_BUDGET_OUTSIDE_BATCH=plugin` runs the plugin-on half alone (about 90 minutes), held
+to the budget only, to compare with the plugin-off reference of an earlier run.
 */
 const OUTSIDE_BATCH_TEST_TIMEOUT_IN_MILLISECONDS = 18_000_000;
 const OUTSIDE_BATCH_PHASE_TIMEOUT_IN_MILLISECONDS = 7_200_000;
-const isOutsideBatchEnabled = process.env['SPEED_BUDGET_OUTSIDE_BATCH'] === '1';
+const outsideBatchMode = process.env['SPEED_BUDGET_OUTSIDE_BATCH'];
+const isOutsideBatchEnabled = outsideBatchMode === '1' || outsideBatchMode === 'plugin';
+const isOutsideBatchReferenceSkipped = outsideBatchMode === 'plugin';
 // How often a long phase logs what it still waits on.
 const PROGRESS_LOG_INTERVAL_IN_MILLISECONDS = 15_000;
 
@@ -681,14 +685,18 @@ describe('Speed budget on an owner-sized vault', () => {
   it.runIf(isOutsideBatchEnabled)('judges a batch of 500 renames made outside Obsidian without a main-thread task over budget of its own', async () => {
     // The reference: Obsidian alone takes the batch in, with the plugin off.
     await measurePhase('disable');
-    const reference = await measurePhase('outside-rename', OUTSIDE_BATCH_REFERENCE_SET);
-    recordPhase('Outside batch, plugin off', reference);
+    const reference = isOutsideBatchReferenceSkipped ? null : await measurePhase('outside-rename', OUTSIDE_BATCH_REFERENCE_SET);
+    if (reference) {
+      recordPhase('Outside batch, plugin off', reference);
+    }
     await measurePhase('enable');
     const batch = await measurePhase('outside-rename', OUTSIDE_BATCH_PLUGIN_SET);
     recordPhase('Outside batch, plugin on', batch);
-    record('Outside batch: plugin long tasks (ms)', batch.longTaskTotalInMilliseconds - reference.longTaskTotalInMilliseconds);
+    if (reference) {
+      record('Outside batch: plugin long tasks (ms)', batch.longTaskTotalInMilliseconds - reference.longTaskTotalInMilliseconds);
+    }
     // Obsidian's own indexing of the batch can hold the thread longer than the budget; the plugin must add no longer task.
-    expect(batch.longestTaskInMilliseconds).toBeLessThanOrEqual(Math.max(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS, reference.longestTaskInMilliseconds));
+    expect(batch.longestTaskInMilliseconds).toBeLessThanOrEqual(Math.max(SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS, reference?.longestTaskInMilliseconds ?? 0));
     expect(batch.heapPeakInBytes).toBeLessThanOrEqual(SPEED_BUDGET_HEAP_PEAK_IN_BYTES);
   }, OUTSIDE_BATCH_TEST_TIMEOUT_IN_MILLISECONDS);
 });
