@@ -77,7 +77,9 @@ Measured on 2026-12-19 on the benchmark vault in the bulk runner's idle window, 
 | `paths` run mode on demand, then continuous | not reached (the same restart) | 3 ms, then 2.0 s, no long task |
 | One edited note | 54.7 s longest task, 104.8 s of long tasks; plugin off: none | 50.6-54.1 s longest task over three runs, 100.2-103.2 s of long tasks; plugin off: none |
 
-The restart a links or master run-mode change still runs costs about ten times a plugin start (285.5 s against 25.9 s in the same run), and the freeze after one edited note predates `d10a727`; both are open defects.
+The restart a links or master run-mode change still runs costs about ten times a plugin start (285.5 s against 25.9 s in the same run), an open defect.
+
+The freeze after one edited note was the link engine's name index. The generated vault names its prose notes `big/dir-<n>/file-<0..29>.md`, so its 37,750 notes share 30 names, and `LinkEngine.prepareChanges` judged again every note with a link ending in the edited note's name: about 2,400 notes for an edit of `big/dir-0/file-0.md`, each link through Obsidian's 2 ms `getFirstLinkpathDest`, in one task. A name decides what a link resolves to only when a file takes it or gives it up, so a `changed` or `resolved` change of a note the snapshot already holds now skips that lookup, and a create, rename or delete still makes it. Measured on 2026-12-20 in the bulk runner's idle window: with the plugin on, the first edit after the startup scans and a second one each made no long task (0 ms, 18-20 ms until done), as with the plugin off. The benchmark's edited-note line now times both edits. A new note that takes a name hundreds of notes link to still judges them all in one task.
 
 ### On the owner vault
 
@@ -89,7 +91,7 @@ Measured on 2026-12-19 inside the owner's running Obsidian (38,104 notes, 3.0.0 
 | `syntax` run mode set on demand | 414.5 s, every check restarted: 404 s of long tasks, 162 over 200 ms, longest 7,981 ms, renderer heap peak 3.2 GB of 4.4 GB | 0 s, no long task |
 | `syntax` run mode set back to continuous | not run (the same restart, and the heap peak above was already past the renderer's safe line) | 0.9 s, 0 notes read, longest task 66 ms |
 | `paths` run mode on demand, then continuous | not run (the same restart) | 0 s with one 533 ms task, then 2.9 s with none |
-| One edited note | not run: it would write to the owner's synced notes, and its freeze is open on its own | not run |
+| One edited note | not run: it would write to the owner's synced notes | not run |
 
 The longest tasks of a start, 1.0-1.6 s on both builds, are the vault's other plugins, as the Measurements paragraph above says; the before restart's 8 s tasks are this plugin's own restart. A first start of each bundle read every note once (19.7-27.1 s), because the kept syntax results were keyed by another version.
 

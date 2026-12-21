@@ -231,6 +231,25 @@ describe('LinkEngine', () => {
     expect(engine.getProblems('Unknown.md')).toEqual([]);
   });
 
+  it('leaves the notes linking only to the name of an edited note alone, and judges them when a new note takes it', async () => {
+    const { app, caches, engine, target } = await fixture();
+    // Its link shares the target's name but not its folder, so it is unresolved and keyed by the same name.
+    const namesake = await app.vault.create('Namesake.md', '');
+    caches.set(namesake.path, { links: [{ link: 'Sub/Target', original: '[[Sub/Target]]', position }] });
+    engine.initialize();
+    const getFileCache = vi.mocked(app.metadataCache.getFileCache);
+    getFileCache.mockClear();
+    engine.updateMany([{ kind: 'changed', path: target.path }, { kind: 'resolved', path: target.path }]);
+    expect(getFileCache.mock.calls.map(([file]) => file.path)).not.toContain(namesake.path);
+    await app.vault.createFolder('Sub');
+    const created = await app.vault.create('Sub/Target.md', '');
+    caches.set(created.path, {});
+    getFileCache.mockClear();
+    engine.update({ kind: 'changed', path: created.path });
+    expect(getFileCache.mock.calls.map(([file]) => file.path)).toContain(namesake.path);
+    expect(engine.getProblems(namesake.path)).toEqual([]);
+  });
+
   it('uses the old target index after deletion, removes deleted sources and can repair a recreated target', async () => {
     const { app, caches, engine, notify, source, target } = await fixture();
     engine.initialize();
