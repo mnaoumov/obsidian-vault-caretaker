@@ -49,7 +49,7 @@ A heading or block id edited in place, or a heading or block cut from one note a
 
 Block ids are written from the block's own words, such as `^call-the-bank-about-the-loan` rather than Obsidian's random `^3f9a1c`, and an id is renamed with every link to it, one block at a time or from a reviewed list.
 
-More: [Automatic repairs](https://mnaoumov.dev/obsidian-vault-caretaker/guides/automatic-repairs/)
+More: [Automatic repairs](https://mnaoumov.dev/obsidian-vault-caretaker/guides/automatic-repairs/), [Readable block ids](https://mnaoumov.dev/obsidian-vault-caretaker/guides/readable-block-ids/)
 
 ### Problems view and quick fixes
 
@@ -67,7 +67,7 @@ More: [Problems](https://mnaoumov.dev/obsidian-vault-caretaker/guides/problems/)
 
 Frontmatter that does not parse, repeats a key, swallowed its properties or holds a bare wikilink, and an unclosed link, code span, code block or `%%` comment. Properties that break a JSON Schema file you keep in the vault, such as a note with no `title`. With `Advanced Metadata Cache` installed, HTML tags that Obsidian's sanitizer changes or removes are listed too, and so are images and media whose `src` points at a missing vault file.
 
-More: [Syntax checks](https://mnaoumov.dev/obsidian-vault-caretaker/guides/syntax-checks/), [HTML problems](https://mnaoumov.dev/obsidian-vault-caretaker/guides/html-problems/)
+More: [Syntax checks](https://mnaoumov.dev/obsidian-vault-caretaker/guides/syntax-checks/), [Property schemas](https://mnaoumov.dev/obsidian-vault-caretaker/guides/property-schemas/), [HTML problems](https://mnaoumov.dev/obsidian-vault-caretaker/guides/html-problems/)
 
 ### Path, attachment and web address checks
 
