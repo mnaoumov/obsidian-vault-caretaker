@@ -11,11 +11,9 @@ import {
   PATH_COMPATIBILITY_PLATFORM_LABELS,
   PathCompatibilityViolationType
 } from '@mnaoumov/obsidian-lib/path-compatibility';
-import {
-  invokeAsyncSafely,
-  sleep
-} from '@mnaoumov/typescript-lib/async';
+import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { AsyncEventsBase } from '@mnaoumov/typescript-lib/async-events';
+import { yieldToEventLoop } from '@mnaoumov/typescript-lib/event-loop-turn';
 import {
   assertNever,
   ensureNonNullable
@@ -711,7 +709,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
     this._slicedComparisonCount++;
     invokeAsyncSafely(async () => {
       try {
-        await sleep({ milliseconds: 0 });
+        await yieldToEventLoop();
         await this.recomputeInSlices(paths.slice(index), cause, newProblems);
       } finally {
         this._slicedComparisonCount--;
@@ -908,7 +906,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
         this.trigger('changed', { newProblems: sliceProblems.filter((problem) => this.isReported(problem)), sourcePaths: slice } satisfies LinkEngineChange);
       });
       if (index < paths.length) {
-        await sleep({ milliseconds: 0 });
+        await yieldToEventLoop();
       }
     }
     // A later change may have repaired a break of an earlier slice; announce only what is still listed.
