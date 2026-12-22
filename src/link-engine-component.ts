@@ -97,6 +97,13 @@ export class LinkEngineComponent extends ComponentEx {
       this.isInBurst = false;
       this.clearQuietTimer();
     });
+    // First, so the engine never resolves a link against Obsidian's file lists as they were before the change.
+    const invalidateLinkResolution = (): void => {
+      this.engine.invalidateLinkResolution();
+    };
+    this.registerEvent(this.app.vault.on('create', invalidateLinkResolution));
+    this.registerEvent(this.app.vault.on('delete', invalidateLinkResolution));
+    this.registerEvent(this.app.vault.on('rename', invalidateLinkResolution));
     this.app.workspace.onLayoutReady(() => {
       if (this.active) {
         invokeAsyncSafely(() => this.engine.initializeInBatches(this.scheduler));

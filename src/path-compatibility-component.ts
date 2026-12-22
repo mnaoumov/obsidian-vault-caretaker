@@ -15,10 +15,8 @@ import {
   findPathCompatibilityViolations,
   PathCompatibilityViolationType
 } from '@mnaoumov/obsidian-lib/path-compatibility';
-import {
-  invokeAsyncSafely,
-  sleep
-} from '@mnaoumov/typescript-lib/async';
+import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
+import { yieldToEventLoop } from '@mnaoumov/typescript-lib/event-loop-turn';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 
 import type { LinkEngine } from './link-engine.ts';
@@ -127,7 +125,7 @@ export class PathCompatibilityComponent extends ComponentEx {
     const walker = this.createTreeWalker(root);
     const batchSize = new AdaptiveBatchSize({ maxSize: STARTUP_SCAN_BATCH_SIZE });
     for (let start = 0; start < items.length;) {
-      await sleep({ milliseconds: 0 });
+      await yieldToEventLoop();
       if (abortSignal?.aborted) {
         return false;
       }

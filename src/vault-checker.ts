@@ -7,7 +7,7 @@ import type {
 import { loop } from '@mnaoumov/obsidian-lib/loop';
 import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { abortSignalAny } from '@mnaoumov/typescript-lib/abort-controller';
-import { sleep } from '@mnaoumov/typescript-lib/async';
+import { yieldToEventLoop } from '@mnaoumov/typescript-lib/event-loop-turn';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { MarkdownView } from 'obsidian';
 
@@ -446,17 +446,19 @@ Judges the links of a batch of notes in slices sized by time, giving the main th
 links of 200 notes held it for 450 ms on an owner-sized vault.
 
 Every slice runs in a task of its own, the first and the last included: the walk reaches a batch after up to 100 ms of
-other per-note work in the same task, and a slice added to it made one task of 246 ms.
+other per-note work in the same task, and a slice added to it made one task of 246 ms. A slice yields through a message
+rather than a zero-delay timer, which Chromium holds back at least 4 ms once timers nest: a whole-vault check yields a
+few hundred times.
 */
 async function judgeLinksInSlices(params: JudgeLinksInSlicesParams): Promise<void> {
   const { batchSize, engine, paths } = params;
   for (let start = 0; start < paths.length;) {
-    await sleep({ milliseconds: 0 });
+    await yieldToEventLoop();
     const slice = paths.slice(start, start + batchSize.size);
     start += slice.length;
     await batchSize.measure(() => {
       engine.checkLinks(slice);
     });
   }
-  await sleep({ milliseconds: 0 });
+  await yieldToEventLoop();
 }

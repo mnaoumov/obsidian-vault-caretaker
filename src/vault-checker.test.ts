@@ -183,12 +183,14 @@ describe('VaultChecker', () => {
 
   it('reports its progress while it runs', async () => {
     let release = noop;
-    const { checker } = await fixture((path) =>
-      path === HUNG_NOTE
-        ? new Promise<void>((resolve) => {
-          release = resolve;
-        })
-        : noopAsync()
+    const { checker } = await fixture(
+      (path) =>
+        path === HUNG_NOTE
+          ? new Promise<void>((resolve) => {
+            release = resolve;
+          })
+          : noopAsync(), // The hung note waits for the release below, so the progress is read while it is held.
+      { stepTimeoutInMilliseconds: 60_000 }
     );
     const pendingCheck = checker.check(VAULT_SCOPE);
     await vi.waitFor(() => {
