@@ -5,6 +5,7 @@ import type {
   TFile
 } from 'obsidian';
 
+import { FILE_SYSTEM_TIMEOUT_MESSAGE } from '@mnaoumov/obsidian-lib/file-system-timeout';
 import { ResourceLockComponent } from '@mnaoumov/obsidian-lib/resource-lock';
 import {
   noop,
@@ -14,6 +15,8 @@ import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { App } from 'obsidian-test-mocks/obsidian';
 import {
+  afterEach,
+  beforeEach,
   describe,
   expect,
   it,
@@ -28,9 +31,21 @@ import { AutoRepairComponent } from './auto-repair-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { ProblemFixes } from './problem-fixes.ts';
 import { StartupScanScheduler } from './startup-scan-scheduler.ts';
-import { SyntaxCheckComponent } from './syntax-check-component.ts';
+import {
+  SyntaxCheckComponent,
+  TIMED_OUT_NOTES_DELAY_IN_MILLISECONDS
+} from './syntax-check-component.ts';
 import { findSyntaxIssues } from './syntax-checks.ts';
 import { SyntaxResultCache } from './syntax-result-cache.ts';
+
+interface BusyScanFixture {
+  readonly busyPaths: Set<string>;
+  readonly component: SyntaxCheckComponent;
+  readonly engine: LinkEngine;
+  readonly file: TFile;
+  readonly original: ReturnType<App['asOriginalType__']>;
+  readonly second: TFile;
+}
 
 interface FixesFixture {
   readonly app: App;
@@ -43,6 +58,11 @@ interface Fixture {
   readonly app: App;
   readonly engine: LinkEngine;
   readonly file: TFile;
+}
+
+interface ScanInternals {
+  readonly scan: (generation: number) => Promise<void>;
+  readonly scanGeneration: number;
 }
 
 const SWALLOWED = '---\ntitle: "Unclosed\ntags: [a]\n---\n';
@@ -352,6 +372,91 @@ describe('SyntaxCheckComponent', () => {
     expect(engine.getProblems(file.path)).toEqual([]);
     expect(engine.getProblems(second.path)).toEqual([]);
     expect(reads).toHaveLength(2);
+  });
+});
+
+describe('SyntaxCheckComponent in a vault too busy to read', () => {
+  // Every retry of one read fits in this, and it is well under the delay before the note is scanned again.
+  const RETRIES_IN_MILLISECONDS = TIMED_OUT_NOTES_DELAY_IN_MILLISECONDS / 2;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(noop);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  async function busyScanFixture(): Promise<BusyScanFixture> {
+    const { app, engine, file } = await fixture();
+    const original = app.asOriginalType__();
+    const second = await original.vault.create('Second.md', SWALLOWED);
+    const busyPaths = new Set([file.path]);
+    vi.spyOn(original.workspace, 'onLayoutReady').mockImplementation((callback) => {
+      callback();
+    });
+    vi.spyOn(original.vault, 'cachedRead').mockImplementation((note) => busyPaths.has(note.path) ? Promise.reject(new Error(FILE_SYSTEM_TIMEOUT_MESSAGE)) : Promise.resolve(SWALLOWED));
+    const scheduler = new StartupScanScheduler({ app: original, waitForMetadataCache: noopAsync, yieldToEventLoop: noopAsync });
+    const component = new SyntaxCheckComponent({ app: original, engine, scheduler });
+    component.load();
+    await vi.advanceTimersByTimeAsync(RETRIES_IN_MILLISECONDS);
+    return { busyPaths, component, engine, file, original, second };
+  }
+
+  it('scans the other notes, and the one it could not read a minute later', async () => {
+    const { busyPaths, component, engine, file, second } = await busyScanFixture();
+    expect(engine.getProblems(second.path)).toHaveLength(1);
+    expect(engine.getProblems(file.path)).toEqual([]);
+    busyPaths.clear();
+    await vi.advanceTimersByTimeAsync(TIMED_OUT_NOTES_DELAY_IN_MILLISECONDS);
+    expect(engine.getProblems(file.path)).toHaveLength(1);
+    component.unload();
+  });
+
+  it('skips a note deleted meanwhile', async () => {
+    const { busyPaths, component, engine, file, original } = await busyScanFixture();
+    busyPaths.clear();
+    await original.vault.delete(file);
+    await vi.advanceTimersByTimeAsync(TIMED_OUT_NOTES_DELAY_IN_MILLISECONDS);
+    expect(engine.getProblems(file.path)).toEqual([]);
+    component.unload();
+  });
+
+  it('forgets the note when a new scan starts, which reads it anyway', async () => {
+    const { component, engine, file, original } = await busyScanFixture();
+    const read = vi.mocked(original.vault.cachedRead);
+    read.mockResolvedValue(SWALLOWED);
+    component.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engine.getProblems(file.path)).toHaveLength(1);
+    read.mockClear();
+    await vi.advanceTimersByTimeAsync(TIMED_OUT_NOTES_DELAY_IN_MILLISECONDS);
+    expect(read).not.toHaveBeenCalled();
+    component.unload();
+  });
+
+  it('reads nothing more once unloaded, while waiting or while retrying', async () => {
+    const { component, original } = await busyScanFixture();
+    component.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    component.unload();
+    await vi.advanceTimersByTimeAsync(RETRIES_IN_MILLISECONDS);
+    const read = vi.mocked(original.vault.cachedRead);
+    read.mockClear();
+    await vi.advanceTimersByTimeAsync(TIMED_OUT_NOTES_DELAY_IN_MILLISECONDS);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('ends the scan on any other failure', async () => {
+    const { component, engine, original } = await busyScanFixture();
+    vi.mocked(original.vault.cachedRead).mockRejectedValue(new Error('No permission'));
+    const setSyntaxIssues = vi.spyOn(engine, 'setSyntaxIssues');
+    const { scanGeneration } = castTo<ScanInternals>(component);
+    await expect(castTo<ScanInternals>(component).scan(scanGeneration)).rejects.toThrow('No permission');
+    expect(setSyntaxIssues).not.toHaveBeenCalled();
+    component.unload();
   });
 });
 

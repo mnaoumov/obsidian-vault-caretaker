@@ -6,6 +6,7 @@ import type {
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import { PluginNoticeMode } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
+import { retryOnFileSystemTimeout } from '@mnaoumov/obsidian-lib/file-system-timeout';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { Platform } from 'obsidian';
 
@@ -157,9 +158,14 @@ export class ExternalUrlCheckComponent extends ComponentEx {
     invokeAsyncSafely(async () => {
       for (const path of this.params.engine.getExternalUrlSourcePaths()) {
         const file = this.app.vault.getFileByPath(path);
-        if (file) {
-          this.publishKnown(path, await this.app.vault.cachedRead(file));
+        if (!file) {
+          continue;
         }
+        const content = await retryOnFileSystemTimeout({
+          operationFunction: () => this.app.vault.cachedRead(file),
+          operationName: `Read ${path} to place its web address problems`
+        });
+        this.publishKnown(path, content);
       }
     });
   }

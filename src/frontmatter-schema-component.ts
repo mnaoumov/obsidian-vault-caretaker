@@ -5,6 +5,10 @@ import type {
 } from 'obsidian';
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
+import {
+  isFileSystemTimeoutError,
+  retryOnFileSystemTimeout
+} from '@mnaoumov/obsidian-lib/file-system-timeout';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 
 import type {
@@ -28,6 +32,11 @@ import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 How long a run of schema file events waits for quiet before the schemas are loaded again.
 */
 export const SCHEMA_RELOAD_DELAY_IN_MILLISECONDS = 500;
+
+/**
+How long after a schema file could not be read, because the vault was too busy, the schemas are loaded again.
+*/
+export const TIMED_OUT_SCHEMA_RELOAD_DELAY_IN_MILLISECONDS = 60_000;
 
 /**
 Lifecycle dependencies for frontmatter schema checks.
@@ -225,6 +234,7 @@ export class FrontmatterSchemaComponent extends ComponentEx {
     const assignments = parseFrontmatterSchemaAssignments(this.getSchemaLines());
     const compiled = new Map<string, CompiledFrontmatterSchema | null>();
     const filePaths = new Set<string>();
+    let hasTimedOut = false;
     const texts = new Map<string, unknown>();
     for (const schemaPath of new Set(assignments.map((assignment) => assignment.schemaPath))) {
       try {
@@ -233,10 +243,18 @@ export class FrontmatterSchemaComponent extends ComponentEx {
         this.engine.setSchemaViolations(schemaPath, []);
       } catch (error) {
         compiled.set(schemaPath, null);
+        if (isFileSystemTimeoutError(error)) {
+          // The vault was too busy, which says nothing about the schema, so nothing is listed and the load runs again.
+          hasTimedOut = true;
+          continue;
+        }
         this.engine.setSchemaViolations(schemaPath, [describeSchemaFailure(schemaPath, error)]);
       }
     }
     this.schemaFilePaths = filePaths;
+    if (hasTimedOut && this.active) {
+      this.scheduleReload(TIMED_OUT_SCHEMA_RELOAD_DELAY_IN_MILLISECONDS);
+    }
     return { assignments, compiled };
   }
 
@@ -244,11 +262,7 @@ export class FrontmatterSchemaComponent extends ComponentEx {
     if (!this.active || paths.every((path) => !this.schemaFilePaths.has(path))) {
       return;
     }
-    this.cancelReload();
-    this.reloadTimer = window.setTimeout(() => {
-      this.reloadTimer = null;
-      this.refresh();
-    }, SCHEMA_RELOAD_DELAY_IN_MILLISECONDS);
+    this.scheduleReload(SCHEMA_RELOAD_DELAY_IN_MILLISECONDS);
   }
 
   private async readSchemaFile(path: string, filePaths: Set<string>): Promise<unknown> {
@@ -257,7 +271,10 @@ export class FrontmatterSchemaComponent extends ComponentEx {
     if (!file) {
       throw new Error(`The schema file ${path} does not exist.`);
     }
-    const text = await this.app.vault.cachedRead(file);
+    const text = await retryOnFileSystemTimeout({
+      operationFunction: () => this.app.vault.cachedRead(file),
+      operationName: `Read the schema file ${path}`
+    });
     try {
       return parseSchemaText(text);
     } catch (error) {
@@ -303,5 +320,13 @@ export class FrontmatterSchemaComponent extends ComponentEx {
         }
       }
     });
+  }
+
+  private scheduleReload(delayInMilliseconds: number): void {
+    this.cancelReload();
+    this.reloadTimer = window.setTimeout(() => {
+      this.reloadTimer = null;
+      this.refresh();
+    }, delayInMilliseconds);
   }
 }
