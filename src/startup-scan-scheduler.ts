@@ -1,7 +1,7 @@
 import type { App } from 'obsidian';
 
 import { ensureMetadataCacheReady } from '@mnaoumov/obsidian-lib/metadata-cache';
-import { sleep } from '@mnaoumov/typescript-lib/async';
+import { yieldToEventLoop } from '@mnaoumov/typescript-lib/event-loop-turn';
 import {
   noop,
   noopAsync
@@ -33,7 +33,8 @@ export interface StartupScanSchedulerConstructorParams {
   */
   readonly waitForMetadataCache?: () => Promise<void>;
   /**
-  Gives the main thread back between batches, so rendering and input run.
+  Gives the main thread back between batches, so rendering and input run; a `MessageChannel` message by default, never a
+  zero-delay timer, which Chromium holds back at least 4 ms once timers nest.
   */
   readonly yieldToEventLoop?: () => Promise<void>;
 }
@@ -84,7 +85,7 @@ export class StartupScanScheduler {
     this.batchSize = Math.max(1, params.batchSize ?? STARTUP_SCAN_BATCH_SIZE);
     this.now = params.now;
     this.waitForMetadataCache = params.waitForMetadataCache ?? ((): Promise<void> => ensureMetadataCacheReady(app));
-    this.yieldToEventLoop = params.yieldToEventLoop ?? ((): Promise<void> => sleep({ milliseconds: 0 }));
+    this.yieldToEventLoop = params.yieldToEventLoop ?? yieldToEventLoop;
   }
 
   /**
