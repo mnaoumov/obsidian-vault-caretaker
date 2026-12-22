@@ -4,6 +4,10 @@ import type {
 } from 'obsidian';
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
+import {
+  isFileSystemTimeoutError,
+  retryOnFileSystemTimeout
+} from '@mnaoumov/obsidian-lib/file-system-timeout';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 
 import type { LinkEngine } from './link-engine.ts';
@@ -11,6 +15,11 @@ import type { SyntaxResultCache } from './syntax-result-cache.ts';
 
 import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import { findSyntaxIssues } from './syntax-checks.ts';
+
+/**
+How long after a scan could not read a note, because the vault was too busy, that note is scanned again.
+*/
+export const TIMED_OUT_NOTES_DELAY_IN_MILLISECONDS = 60_000;
 
 /**
 Lifecycle dependencies for syntax checks.
@@ -42,6 +51,11 @@ export class SyntaxCheckComponent extends ComponentEx {
   private resultCachePromise: null | Promise<null | SyntaxResultCache> = null;
   private scanGeneration = 0;
   private readonly scheduler: StartupScanScheduler;
+  /**
+  The notes a scan could not read, because the vault was too busy, until they are scanned again.
+  */
+  private readonly timedOutPaths = new Set<string>();
+  private timedOutTimer: null | number = null;
 
   public constructor(params: SyntaxCheckComponentConstructorParams) {
     super();
@@ -103,6 +117,7 @@ export class SyntaxCheckComponent extends ComponentEx {
     this.active = true;
     this.register(() => {
       this.active = false;
+      this.forgetTimedOutNotes();
       const resultCachePromise = this.resultCachePromise;
       this.resultCachePromise = null;
       invokeAsyncSafely(async () => {
@@ -135,11 +150,21 @@ export class SyntaxCheckComponent extends ComponentEx {
   */
   public refresh(): void {
     this.scanGeneration++;
+    this.forgetTimedOutNotes();
     if (!this.engine.isContinuous('syntax')) {
       return;
     }
     const generation = this.scanGeneration;
     invokeAsyncSafely(() => this.scan(generation));
+  }
+
+  private forgetTimedOutNotes(): void {
+    this.timedOutPaths.clear();
+    if (this.timedOutTimer === null) {
+      return;
+    }
+    window.clearTimeout(this.timedOutTimer);
+    this.timedOutTimer = null;
   }
 
   private getResultCache(): Promise<null | SyntaxResultCache> {
@@ -200,7 +225,22 @@ export class SyntaxCheckComponent extends ComponentEx {
       this.engine.setSyntaxIssues(file.path, keptIssues);
       return;
     }
-    const content = await this.app.vault.cachedRead(file);
+    let content: string;
+    try {
+      content = await retryOnFileSystemTimeout({
+        operationFunction: () => this.app.vault.cachedRead(file),
+        operationName: `Read ${file.path} to check its syntax`
+      });
+    } catch (error) {
+      if (!isFileSystemTimeoutError(error)) {
+        throw error;
+      }
+      // One note that cannot be read now must not end the scan of the others.
+      if (!isCancelled()) {
+        this.scanLater(file.path);
+      }
+      return;
+    }
     // The state is read after the read, so an unload while waiting ends the scan before it publishes, and a change while
     // the read was in flight has already published fresher issues.
     if (isCancelled() || this.changedDuringScan.has(file.path)) {
@@ -209,5 +249,28 @@ export class SyntaxCheckComponent extends ComponentEx {
     const issues = findSyntaxIssues(content);
     resultCache?.set(file, issues);
     this.engine.setSyntaxIssues(file.path, issues);
+  }
+
+  private scanLater(path: string): void {
+    this.timedOutPaths.add(path);
+    this.timedOutTimer ??= window.setTimeout(() => {
+      this.timedOutTimer = null;
+      const paths = [...this.timedOutPaths];
+      this.timedOutPaths.clear();
+      invokeAsyncSafely(() => this.scanTimedOutNotes(paths));
+    }, TIMED_OUT_NOTES_DELAY_IN_MILLISECONDS);
+  }
+
+  private async scanTimedOutNotes(paths: readonly string[]): Promise<void> {
+    const generation = this.scanGeneration;
+    const isCancelled = (): boolean => !this.active || this.scanGeneration !== generation || !this.engine.isContinuous('syntax');
+    const resultCache = await this.getResultCache();
+    for (const path of paths) {
+      const file = this.app.vault.getFileByPath(path);
+      if (file && !isCancelled()) {
+        await this.scanFile(file, resultCache, isCancelled);
+      }
+    }
+    await resultCache?.flush();
   }
 }

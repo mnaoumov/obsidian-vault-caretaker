@@ -1,5 +1,6 @@
 import type { DataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 
+import { FILE_SYSTEM_TIMEOUT_MESSAGE } from '@mnaoumov/obsidian-lib/file-system-timeout';
 import { noopAsync } from '@mnaoumov/typescript-lib/function';
 import {
   describe,
@@ -69,6 +70,34 @@ describe('LegacyDataImportingDataHandler', () => {
     await expect(createSetup(undefined, new Map([[LEGACY_PATH, '[1]']])).handler.loadData()).resolves.toBeUndefined();
     await expect(createSetup(undefined, new Map([[LEGACY_PATH, 'null']])).handler.loadData()).resolves.toBeUndefined();
     await expect(createSetup(undefined, new Map([[LEGACY_PATH, '"text"']])).handler.loadData()).resolves.toBeUndefined();
+  });
+
+  it('fails the load rather than losing the old settings when the vault stays too busy', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const onImported = vi.fn();
+      const read = vi.fn<(path: string) => Promise<string>>().mockRejectedValue(new Error(FILE_SYSTEM_TIMEOUT_MESSAGE));
+      const handler = new LegacyDataImportingDataHandler({
+        adapter: { exists: (): Promise<boolean> => Promise.resolve(true), read },
+        configDirectory: '.obsidian',
+        inner: { loadData: (): Promise<null> => Promise.resolve(null), saveData: noopAsync },
+        legacyPluginId: LEGACY_PLUGIN_ID,
+        onImported
+      });
+      const failed = expect(handler.loadData()).rejects.toThrow(FILE_SYSTEM_TIMEOUT_MESSAGE);
+      await vi.runAllTimersAsync();
+      await failed;
+      expect(onImported).not.toHaveBeenCalled();
+
+      read.mockReset().mockRejectedValueOnce(new Error(FILE_SYSTEM_TIMEOUT_MESSAGE)).mockResolvedValue('{"checkMode":"OnDemand"}');
+      const loaded = handler.loadData();
+      await vi.runAllTimersAsync();
+      await expect(loaded).resolves.toEqual({ checkMode: 'OnDemand' });
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 
   it('skips an old file that does not parse', async () => {

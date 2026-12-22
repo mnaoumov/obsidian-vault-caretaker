@@ -5,6 +5,7 @@ import type {
   Reference
 } from 'obsidian';
 
+import { FILE_SYSTEM_TIMEOUT_MESSAGE } from '@mnaoumov/obsidian-lib/file-system-timeout';
 import { noopAsync } from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
@@ -16,7 +17,10 @@ import {
   vi
 } from 'vitest';
 
-import { FrontmatterSchemaComponent } from './frontmatter-schema-component.ts';
+import {
+  FrontmatterSchemaComponent,
+  TIMED_OUT_SCHEMA_RELOAD_DELAY_IN_MILLISECONDS
+} from './frontmatter-schema-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { describeLocation } from './problem-filter.ts';
 import { StartupScanScheduler } from './startup-scan-scheduler.ts';
@@ -206,6 +210,45 @@ describe('FrontmatterSchemaComponent', () => {
       expect(engine.getProblems('Titled.md')).toEqual([]);
       expect(read).toHaveBeenCalledTimes(3);
     });
+  });
+
+  it('loads the schemas again a minute after the vault was too busy to read one, and lists nothing meanwhile', async () => {
+    const { app, component, engine } = await fixture();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const read = vi.spyOn(app.vault, 'cachedRead').mockRejectedValue(new Error(FILE_SYSTEM_TIMEOUT_MESSAGE));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      component.refresh();
+      const check = component.check('Untitled.md');
+      await vi.advanceTimersByTimeAsync(TIMED_OUT_SCHEMA_RELOAD_DELAY_IN_MILLISECONDS / 2);
+      await check;
+      expect(engine.getAllProblems()).toEqual([]);
+      read.mockRestore();
+      await vi.advanceTimersByTimeAsync(TIMED_OUT_SCHEMA_RELOAD_DELAY_IN_MILLISECONDS);
+      await component.check('Untitled.md');
+      expect(engine.getProblems('Untitled.md')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('plans no other load when it is unloaded while the vault is too busy', async () => {
+    const { app, component } = await fixture();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const read = vi.spyOn(app.vault, 'cachedRead').mockRejectedValue(new Error(FILE_SYSTEM_TIMEOUT_MESSAGE));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      component.refresh();
+      const check = component.check('Untitled.md');
+      component.unload();
+      await vi.advanceTimersByTimeAsync(TIMED_OUT_SCHEMA_RELOAD_DELAY_IN_MILLISECONDS / 2);
+      await check;
+      const readCount = read.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(TIMED_OUT_SCHEMA_RELOAD_DELAY_IN_MILLISECONDS);
+      expect(read).toHaveBeenCalledTimes(readCount);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stops judging once unloaded, whenever the unload comes', async () => {
