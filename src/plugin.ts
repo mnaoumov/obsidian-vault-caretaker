@@ -11,6 +11,7 @@ import { OpenDemoVaultCommandHandler } from '@mnaoumov/obsidian-lib/command-hand
 import { UndoBulkOperationCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/undo-bulk-operation-command-handler';
 import { registerAsyncEvent } from '@mnaoumov/obsidian-lib/components/async-events-component';
 import { BulkOperationCommitComponent } from '@mnaoumov/obsidian-lib/components/bulk-operation-commit-component';
+import { CallbackMetadataCacheReadyComponent } from '@mnaoumov/obsidian-lib/components/metadata-cache-ready-component';
 import { PluginSettingsTabComponent } from '@mnaoumov/obsidian-lib/components/plugin-settings-tab-component';
 import { PluginDataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 import { LocalDataStore } from '@mnaoumov/obsidian-lib/data-stores/local-data-store';
@@ -26,6 +27,7 @@ import { PluginBase } from '@mnaoumov/obsidian-lib/plugin/plugin';
 import { PluginEventSourceImpl } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import { getLoadedViewOfType } from '@mnaoumov/obsidian-lib/view-of-type';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
+import { noop } from '@mnaoumov/typescript-lib/function';
 import {
   castTo,
   isDeepEqual
@@ -75,7 +77,8 @@ import { CheckFixer } from './check-fixer.ts';
 import {
   getProblemGroup,
   isGroupContinuous,
-  planRunModeRefresh
+  planRunModeRefresh,
+  RUN_MODE_GROUPS
 } from './check-run-mode.ts';
 import {
   isInScope,
@@ -477,6 +480,13 @@ export class Plugin extends PluginBase {
     // One queue for every whole-vault scan, so they run after Obsidian's indexing and one after another, not side by side.
     const scheduler = new StartupScanScheduler({ app: this.app });
     this.startupScanScheduler = scheduler;
+    // Every startup scan waits in that queue for Obsidian's indexing, so one component shows the indexing notice for all.
+    this.addChild(
+      new CallbackMetadataCacheReadyComponent(this.app, noop, {
+        pluginNoticeComponent: this.pluginNoticeComponent,
+        shouldShowIndexingNotice: (): boolean => RUN_MODE_GROUPS.some((group) => isContinuous(group))
+      })
+    );
     this.linkEngineComponent = this.addChild(new LinkEngineComponent({ app: this.app, engine: linkEngine, scheduler }));
     this.addChild(new RenameHandlerBatchComponent({ app: this.app, engine: this.linkEngine }));
     this.addChild(new NoteSeverityComponent({ app: this.app, engine: this.linkEngine }));
