@@ -31,6 +31,7 @@ import type { LinkProblem } from './link-model.ts';
 import type { SyntaxResultCache } from './syntax-result-cache.ts';
 
 import { BROKEN_LINK_NOTICE_QUIET_IN_MILLISECONDS } from './broken-link-notice-component.ts';
+import { CheckMode } from './plugin-settings.ts';
 import { Plugin } from './plugin.ts';
 import { SYNTAX_RESULT_STORE_ID } from './syntax-result-cache.ts';
 
@@ -126,6 +127,25 @@ describe('VaultCaretaker', () => {
     const texts = notice.mock.results.map((result) => castTo<Notice>(result.value).messageEl.textContent);
     expect(texts.some((text) => text.includes(`Imported the settings of Vault Problems from ${legacyFolder}/data.json. That plugin can now be uninstalled.`))).toBe(true);
     notice.mockRestore();
+    plugin.unload();
+  });
+
+  it.each([
+    { checkMode: CheckMode.Continuous, expectedNoticeCount: 1 },
+    { checkMode: CheckMode.OnDemand, expectedNoticeCount: 0 }
+  ])('starts $expectedNoticeCount indexing notice(s) when the check mode is $checkMode', async ({ checkMode, expectedNoticeCount }) => {
+    const showNoticeAfterDelay = vi.spyOn(PluginNoticeComponent.prototype, 'showNoticeAfterDelay');
+    const app = App.createConfigured__();
+    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };
+    const plugin = new Plugin(app.asOriginalType__(), manifest);
+    vi.spyOn(plugin, 'loadData').mockResolvedValue({ checkMode });
+    await plugin.onload();
+    app.workspace.setLayoutReady__();
+    await new Promise<void>((resolve) => {
+      window.setTimeout(resolve, 0);
+    });
+    expect(showNoticeAfterDelay).toHaveBeenCalledTimes(expectedNoticeCount);
+    showNoticeAfterDelay.mockRestore();
     plugin.unload();
   });
 
