@@ -105,11 +105,6 @@ const WASM_MODULE_STUB_PATH = fileURLToPath(new URL('wasm-module-stub.ts', impor
  */
 const STYLESHEET_STUB_PATH = fileURLToPath(new URL('stylesheet-stub.ts', import.meta.url));
 
-/**
- * Gives the mock metadata cache the `initialized` flag that the plugin reads before a vault walk.
- */
-const METADATA_CACHE_MOCK_SETUP_PATH = fileURLToPath(new URL('metadata-cache-mock-setup.ts', import.meta.url));
-
 function toArray(value: readonly string[] | string | undefined): readonly string[] {
   if (value === undefined) {
     return [];
@@ -181,7 +176,6 @@ export const config = defineObsidianPluginVitestConfig({
       { find: /^.+\.wasm(?:\?.*)?$/u, replacement: WASM_MODULE_STUB_PATH },
       { find: /^data-url:.+$/u, replacement: WASM_MODULE_STUB_PATH }
     ];
-    context.unitTests.setupFiles = [...toArray(context.unitTests.setupFiles), METADATA_CACHE_MOCK_SETUP_PATH];
     // The speed benchmark measures one owner-sized vault, generated before Obsidian opens it; its suites share that one
     // Obsidian, so they run one at a time. The toolkit's stale-build check stays; only the harness entry is replaced.
     context.desktopPerformance.globalSetup = toArray(context.desktopPerformance.globalSetup).map((entry) => entry === DEFAULT_PERFORMANCE_GLOBAL_SETUP ? SPEED_BUDGET_GLOBAL_SETUP_PATH : entry);
