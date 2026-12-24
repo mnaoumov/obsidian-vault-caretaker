@@ -4,8 +4,12 @@ import type {
   TFile,
   WorkspaceLeaf
 } from 'obsidian';
+import type { MockInstance } from 'vitest';
 
-import { noopAsync } from '@mnaoumov/typescript-lib/function';
+import {
+  noop,
+  noopAsync
+} from '@mnaoumov/typescript-lib/function';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import {
   App,
@@ -13,6 +17,7 @@ import {
   Plugin as PluginHost
 } from 'obsidian-test-mocks/obsidian';
 import {
+  beforeEach,
   describe,
   expect,
   it,
@@ -25,6 +30,7 @@ import type { UnambiguousFixPlan } from './problem-fixes.ts';
 import { Plugin } from './plugin.ts';
 import {
   FIX_PREVIEW_LIMIT,
+  PROBLEMS_CLASSIFY_QUIET_IN_MILLISECONDS,
   PROBLEMS_PAGE_SIZE,
   PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS,
   ProblemsView,
@@ -52,6 +58,13 @@ interface Fixture {
   readonly view: ProblemsView;
 }
 
+// `jsdom` has no layout, so the real `isShown` always answers `false` there.
+const isElementShown = vi.spyOn(HTMLElement.prototype, 'isShown');
+
+beforeEach(() => {
+  isElementShown.mockReturnValue(true);
+});
+
 async function fixture(): Promise<Fixture> {
   const app = App.createConfigured__().asOriginalType__();
   const plugin = new Plugin(app, manifest);
@@ -63,7 +76,7 @@ async function fixture(): Promise<Fixture> {
   vi.spyOn(plugin, 'getProblems').mockImplementation(() => problems);
   const leaf = ensureNonNullable(app.workspace.getRightLeaf(false));
   const view = new ProblemsView(leaf, plugin);
-  view.render();
+  view.refresh();
   view.load();
   await view.onOpen();
   return { app, file, leaf, plugin, problem, problems, view };
@@ -73,6 +86,13 @@ async function settle(): Promise<void> {
   await new Promise<void>((resolve) => {
     window.setTimeout(resolve, 0);
   });
+}
+
+/**
+Counts the renders of an open view: each one empties the list once.
+*/
+function spyOnRender(view: ProblemsView): MockInstance<() => void> {
+  return vi.spyOn(ensureNonNullable(view.contentEl.querySelector<HTMLElement>('[aria-live]')), 'empty');
 }
 
 describe('Problems panel', () => {
@@ -102,7 +122,7 @@ describe('Problems panel', () => {
     folder.dispatchEvent(new Event('input'));
     expect(view.contentEl.textContent).toContain('0 problem(s)');
     view.unload();
-    const render = vi.spyOn(view, 'render');
+    const render = spyOnRender(view);
     plugin.linkEngine?.update({ kind: 'resolved', path: 'Removed.md' });
     expect(render).not.toHaveBeenCalled();
     plugin.unload();
@@ -112,7 +132,7 @@ describe('Problems panel', () => {
     const { plugin, view } = await fixture();
     vi.useFakeTimers();
     try {
-      const render = vi.spyOn(view, 'render');
+      const render = spyOnRender(view);
       const engine = ensureNonNullable(plugin.linkEngine);
       engine.reset();
       engine.reset();
@@ -135,11 +155,97 @@ describe('Problems panel', () => {
     }
   });
 
+  it('indexes the vault once for a long burst of renames and new missing targets, after it ends', async () => {
+    const { app, file, plugin, problem, problems, view } = await fixture();
+    vi.useFakeTimers();
+    try {
+      // Only the index of candidates lists every file.
+      const index = vi.spyOn(app.vault, 'getFiles');
+      const engine = ensureNonNullable(plugin.linkEngine);
+      for (let second = 0; second < 60; second++) {
+        app.vault.trigger('rename', file, `Old ${String(second)}.md`);
+        problems.push({ ...problem, row: { ...problem.row, id: `burst ${String(second)}`, link: `Gone ${String(second)}` } });
+        engine.reset();
+        vi.advanceTimersByTime(1000);
+      }
+      // The rows themselves stay live; only the class of a new missing target waits.
+      expect(view.contentEl.textContent).toContain('61 problem(s)');
+      expect(index).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(PROBLEMS_CLASSIFY_QUIET_IN_MILLISECONDS);
+      expect(index).toHaveBeenCalledOnce();
+
+      // New missing targets with no file event, as a scan publishes them, wait the same way.
+      problems.push({ ...problem, row: { ...problem.row, id: 'scan', link: 'Found by a scan' } });
+      engine.reset();
+      expect(index).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(PROBLEMS_CLASSIFY_QUIET_IN_MILLISECONDS);
+      expect(index).toHaveBeenCalledTimes(2);
+
+      // An alias edit makes the answers outdated; closing the view drops the wait.
+      app.metadataCache.trigger('changed', file, '', { frontmatter: { aliases: ['Missing'] } });
+      view.unload();
+      vi.advanceTimersByTime(PROBLEMS_CLASSIFY_QUIET_IN_MILLISECONDS);
+      expect(index).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      plugin.unload();
+    }
+  });
+
+  it('only marks itself stale while it is not shown, and renders once when it is shown again', async () => {
+    const { app, file, plugin, view } = await fixture();
+    const migrations: ((win: Window) => unknown)[] = [];
+    vi.spyOn(view.contentEl, 'onWindowMigrated').mockImplementation((listener) => {
+      migrations.push(listener);
+      return noop;
+    });
+    await view.onOpen();
+    const isDocumentHidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    vi.useFakeTimers();
+    try {
+      const render = spyOnRender(view);
+      function change(): void {
+        plugin.linkEngine?.reset();
+        app.vault.trigger('rename', file, 'Old.md');
+        vi.advanceTimersByTime(PROBLEMS_CLASSIFY_QUIET_IN_MILLISECONDS);
+      }
+      isElementShown.mockReturnValue(false);
+      change();
+      view.refresh();
+      view.onResize();
+      expect(render).not.toHaveBeenCalled();
+      isElementShown.mockReturnValue(true);
+      view.onResize();
+      view.onResize();
+      expect(render).toHaveBeenCalledTimes(1);
+
+      isDocumentHidden.mockReturnValue(true);
+      change();
+      expect(render).toHaveBeenCalledTimes(1);
+      isDocumentHidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(render).toHaveBeenCalledTimes(2);
+
+      isElementShown.mockReturnValue(false);
+      change();
+      isElementShown.mockReturnValue(true);
+      ensureNonNullable(migrations[0])(window);
+      expect(render).toHaveBeenCalledTimes(3);
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(render).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+      isDocumentHidden.mockRestore();
+      view.unload();
+      plugin.unload();
+    }
+  });
+
   it('shows an HTML problem as a warning without fixes, and says when HTML is not checked', async () => {
     const { plugin, problem, problems, view } = await fixture();
     const html: LinkProblem['html'] = { kind: 'sanitized', range: { html: '<script>', isClosing: false, kind: 'tag', namespace: 'html', position: { end: { col: 8, line: 0, offset: 8 }, start: { col: 0, line: 0, offset: 0 } }, tagName: 'script' } };
     problems.splice(0, problems.length, { ...problem, html, message: 'Sanitized <script>', row: { ...problem.row, kind: 'html', link: '<script>' } });
-    view.render();
+    view.refresh();
     expect(view.contentEl.querySelector('.vault-caretaker-severity.is-warning')?.textContent).toBe('Warning');
     expect(view.contentEl.querySelector('[aria-label^="Quick fixes"]')).toBeNull();
     function status(): null | string {
@@ -162,7 +268,7 @@ describe('Problems panel', () => {
   it('names the location of a path problem as the name itself', async () => {
     const { plugin, problem, problems, view } = await fixture();
     problems.splice(0, problems.length, { ...problem, message: 'Windows reserves this name for a device', row: { ...problem.row, kind: 'path', position: null } });
-    view.render();
+    view.refresh();
     expect(view.contentEl.textContent).toContain('Name: Windows reserves this name for a device');
     plugin.unload();
   });
@@ -170,7 +276,7 @@ describe('Problems panel', () => {
   it('names the location of a community-plugin problem as the plugin id', async () => {
     const { plugin, problem, problems, view } = await fixture();
     problems.splice(0, problems.length, { ...problem, message: 'gone is enabled but not installed', missingCommunityPluginId: 'gone', row: { ...problem.row, key: 'gone', kind: 'community-plugin', link: 'gone', position: null } });
-    view.render();
+    view.refresh();
     expect(view.contentEl.textContent).toContain('Plugin gone: gone is enabled but not installed');
     expect(view.contentEl.querySelector('.vault-caretaker-severity.is-warning')?.textContent).toBe('Warning');
     plugin.unload();
@@ -273,7 +379,7 @@ describe('Problems panel', () => {
     // Another note: the toggles above are remembered for Folder/Source.md.
     const many = Array.from({ length: PROBLEMS_PAGE_SIZE + 5 }, (_, index) => ({ ...problem, row: { ...problem.row, id: String(index), sourcePath: 'Folder/Large.md' } }));
     problems.splice(0, problems.length, ...many);
-    view.render();
+    view.refresh();
     expect(view.contentEl.textContent).toContain(`${String(many.length)} problem(s) in 1 file(s)`);
     expect(header().getAttribute('aria-expanded')).toBe('false');
     expect(rowCount()).toBe(0);
@@ -286,7 +392,7 @@ describe('Problems panel', () => {
 
     const files = Array.from({ length: PROBLEMS_PAGE_SIZE + 1 }, (_, index) => ({ ...problem, row: { ...problem.row, id: String(index), sourcePath: `Note ${String(index).padStart(3, '0')}.md` } }));
     problems.splice(0, problems.length, ...files);
-    view.render();
+    view.refresh();
     expect(view.contentEl.querySelectorAll('.vault-caretaker-group')).toHaveLength(PROBLEMS_PAGE_SIZE);
     button('Show 1 more').click();
     expect(view.contentEl.querySelectorAll('.vault-caretaker-group')).toHaveLength(files.length);
@@ -316,7 +422,7 @@ describe('Problems panel', () => {
     problems.push({ ...problem, message: 'Cannot resolve Sources', row: { ...problem.row, id: '2', link: 'Sources', position: { end: { col: 11, line: 1, offset: 31 }, start: { col: 0, line: 1, offset: 20 } } } });
     // An edit that leaves aliases and titles alone keeps the classes.
     app.metadataCache.trigger('changed', file, '', {});
-    view.render();
+    view.refresh();
     function labels(): (null | string)[] {
       return [...view.contentEl.querySelectorAll('.vault-caretaker-missing-target')].map((label) => label.textContent);
     }
@@ -327,7 +433,11 @@ describe('Problems panel', () => {
     expect(labels()).toEqual(['Near miss']);
     expect(view.contentEl.textContent).toContain('1 problem(s) in 1 file(s), 1 planned note link(s) hidden');
     await app.vault.create('Missing.md', '');
-    expect(labels()).toEqual(['Near miss', 'Near miss']);
+    // The known classes stay until the vault has been quiet for a while.
+    expect(labels()).toEqual(['Near miss']);
+    await vi.waitFor(() => {
+      expect(labels()).toEqual(['Near miss', 'Near miss']);
+    }, { timeout: PROBLEMS_CLASSIFY_QUIET_IN_MILLISECONDS * 2 });
     hidePlanned.checked = false;
     hidePlanned.dispatchEvent(new Event('change'));
     expect(view.contentEl.textContent).not.toContain('hidden');

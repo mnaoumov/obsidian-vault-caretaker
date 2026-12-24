@@ -3,7 +3,6 @@ import type {
   FrontMatterCache
 } from 'obsidian';
 
-import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import {
   normalizePath,
   parseFrontMatterAliases,
@@ -57,6 +56,10 @@ still has a near-miss candidate when its new name is close, so the split stays u
 export class MissingTargetClassifier {
   private readonly classes = new Map<string, MissingTargetClass>();
   /**
+  Whether the vault changed since the answers were found, so the next {@link classify} finds every one again.
+  */
+  private isOutdated = false;
+  /**
   Each note's aliases and title as last indexed, so an edit elsewhere in a note keeps the cache.
   */
   private readonly nameSignatures = new Map<string, string>();
@@ -70,24 +73,17 @@ export class MissingTargetClassifier {
   Returns the class of every problem that is a link to a missing file; other problems are absent.
   */
   public classify(problems: readonly LinkProblem[]): Map<LinkProblem, MissingTargetClass> {
-    const pathsByProblem = new Map<LinkProblem, string>();
-    for (const problem of problems) {
-      const path = getMissingFilePath(problem);
-      if (path !== null) {
-        pathsByProblem.set(problem, path);
-      }
+    if (this.isOutdated) {
+      this.classes.clear();
+      this.isOutdated = false;
     }
-    const unknownPaths = new Set([...pathsByProblem.values()].filter((path) => !this.classes.has(path)));
+    const unknownPaths = new Set(problems.map((problem) => getMissingFilePath(problem)).filter((path) => path !== null).filter((path) => !this.classes.has(path)));
     if (unknownPaths.size > 0) {
       for (const [path, candidates] of new BrokenLinkCandidateFinder(this.collectSnapshot(new Map())).findAll(unknownPaths)) {
         this.classes.set(path, candidates.length > 0 ? 'near-miss' : 'planned');
       }
     }
-    const result = new Map<LinkProblem, MissingTargetClass>();
-    for (const [problem, path] of pathsByProblem) {
-      result.set(problem, ensureNonNullable(this.classes.get(path)));
-    }
-    return result;
+    return this.getKnownClasses(problems);
   }
 
   /**
@@ -114,22 +110,51 @@ export class MissingTargetClassifier {
   }
 
   /**
-  Forgets every answer, after a file is created, deleted or renamed.
+  Returns the classes already found, outdated ones included, without indexing the vault: a link to a file not classified
+  yet is absent.
   */
-  public invalidate(): void {
-    this.classes.clear();
+  public getKnownClasses(problems: readonly LinkProblem[]): Map<LinkProblem, MissingTargetClass> {
+    const result = new Map<LinkProblem, MissingTargetClass>();
+    for (const problem of problems) {
+      const path = getMissingFilePath(problem);
+      const missingTargetClass = path === null ? undefined : this.classes.get(path);
+      if (missingTargetClass) {
+        result.set(problem, missingTargetClass);
+      }
+    }
+    return result;
   }
 
   /**
-  Forgets every answer when a note's aliases or title changed, and keeps them after any other edit.
+  Says whether a problem is a link to a missing file that has no answer yet.
   */
-  public onMetadataChanged(path: string, frontmatter: FrontMatterCache | undefined): void {
+  public hasUnknown(problems: readonly LinkProblem[]): boolean {
+    return problems.some((problem) => {
+      const path = getMissingFilePath(problem);
+      return path !== null && !this.classes.has(path);
+    });
+  }
+
+  /**
+  Marks every answer outdated, after a file is created, deleted or renamed.
+  */
+  public invalidate(): void {
+    this.isOutdated = true;
+  }
+
+  /**
+  Marks every answer outdated when a note's aliases or title changed, and keeps them after any other edit.
+
+  @returns Whether the aliases or the title changed.
+  */
+  public onMetadataChanged(path: string, frontmatter: FrontMatterCache | undefined): boolean {
     const signature = getNameSignature(parseFrontMatterAliases(frontmatter) ?? [], getTitle(frontmatter));
     if (signature === (this.nameSignatures.get(path) ?? '')) {
-      return;
+      return false;
     }
     this.nameSignatures.set(path, signature);
     this.invalidate();
+    return true;
   }
 }
 
