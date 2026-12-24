@@ -8,7 +8,6 @@ import type {
 } from 'obsidian';
 
 import { publishPluginApi } from '@mnaoumov/obsidian-lib/plugin/plugin-api';
-import { sleep } from '@mnaoumov/typescript-lib/async';
 import { noop } from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
@@ -467,10 +466,11 @@ describe('HTML resource tags pointing at a missing file', () => {
       expect(engine.getProblems('Renamed.md')).toHaveLength(1);
     });
     await app.fileManager.trashFile(ensureNonNullable(app.vault.getFileByPath('Renamed.md')));
+    vi.useFakeTimers();
     // The deleted note's tags are forgotten, so a later file resolves nothing again.
     const setHtmlDiagnostics = vi.spyOn(engine, 'setHtmlDiagnostics');
     await app.vault.createBinary('later.png', new ArrayBuffer(0));
-    await sleep({ milliseconds: RESOLVE_AGAIN_SETTLED_IN_MILLISECONDS });
+    await vi.advanceTimersByTimeAsync(RESOLVE_AGAIN_SETTLED_IN_MILLISECONDS);
     expect(setHtmlDiagnostics).not.toHaveBeenCalled();
   });
 
@@ -493,10 +493,11 @@ describe('HTML resource tags pointing at a missing file', () => {
       expect(engine.getProblems('B.md')).toHaveLength(1);
     });
     const setHtmlDiagnostics = vi.spyOn(engine, 'setHtmlDiagnostics');
+    vi.useFakeTimers();
     async function resolvedAfter(action: () => Promise<unknown>): Promise<string[]> {
       setHtmlDiagnostics.mockClear();
       await action();
-      await sleep({ milliseconds: RESOLVE_AGAIN_SETTLED_IN_MILLISECONDS });
+      await vi.advanceTimersByTimeAsync(RESOLVE_AGAIN_SETTLED_IN_MILLISECONDS);
       return setHtmlDiagnostics.mock.calls.map(([path]) => path).sort();
     }
 
