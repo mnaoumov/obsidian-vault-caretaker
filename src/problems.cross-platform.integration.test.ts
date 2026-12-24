@@ -83,6 +83,8 @@ describe('Live Problems view and quick fixes', () => {
             throw new Error('No sidebar leaf');
           }
           await leaf.setViewState({ type: 'vault-caretaker-problems' });
+          // A view that is not shown does not follow changes until it is.
+          await app.workspace.revealLeaf(leaf);
           const view = leaf.view as ProblemsView;
           const folder = view.contentEl.querySelector<HTMLInputElement>('input');
           const kind = view.contentEl.querySelector<HTMLSelectElement>('select');

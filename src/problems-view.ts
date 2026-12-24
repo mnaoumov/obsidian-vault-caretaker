@@ -72,6 +72,14 @@ check quadratic in the vault's size.
 export const PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS = 250;
 
 /**
+How long the vault's names and the missing targets must stay unchanged before the view classifies missing targets again.
+
+Classifying indexes every file of the vault, so doing it per event made a bulk rename of 2,750 files hold the main
+thread for 13 minutes. While a burst lasts, the known classes stay and a new missing target has no label.
+*/
+export const PROBLEMS_CLASSIFY_QUIET_IN_MILLISECONDS = 2000;
+
+/**
 The problems the current filters show, grouped, and the planned-note links they hid.
 */
 interface ShownGroups {
@@ -111,11 +119,16 @@ export class ProblemsView extends ItemView {
   Hides links to a missing file with no candidate, so a vault of intentional unresolved links does not bury the breaks.
   */
   private hidePlanned = false;
+  /**
+  Whether something changed while the view was not shown, so it renders as soon as it is.
+  */
+  private isStale = false;
   private kind = '';
   private lastRenderAt = -Infinity;
   private listEl: HTMLElement | null = null;
   private missingTargetClasses = new Map<LinkProblem, MissingTargetClass>();
   private readonly missingTargetClassifier = new MissingTargetClassifier(this.app, (): readonly string[] => this.owner.pluginSettings.folderNoteFileNames);
+  private pendingClassifyTimeoutId: null | number = null;
   private pendingRenderTimeoutId: null | number = null;
   private readonly rowLimits = new Map<string, number>();
   private readonly rows = this.addChild(new Component());
@@ -123,6 +136,10 @@ export class ProblemsView extends ItemView {
   The one level to show, or every level.
   */
   private severity: '' | ProblemSeverity = '';
+  /**
+  Holds the listener on the document the view is in, which changes when the view moves to another window.
+  */
+  private readonly visibilityListeners = this.addChild(new Component());
 
   public constructor(leaf: WorkspaceLeaf, private readonly owner: Plugin) {
     super(leaf);
@@ -203,13 +220,15 @@ export class ProblemsView extends ItemView {
     const classifier = this.missingTargetClassifier;
     const invalidate = (): void => {
       classifier.invalidate();
-      this.render();
+      this.scheduleClassify();
     };
     this.registerEvent(this.app.vault.on('create', invalidate));
     this.registerEvent(this.app.vault.on('delete', invalidate));
     this.registerEvent(this.app.vault.on('rename', invalidate));
     this.registerEvent(this.app.metadataCache.on('changed', (file, _data, cache) => {
-      classifier.onMetadataChanged(file.path, cache.frontmatter);
+      if (classifier.onMetadataChanged(file.path, cache.frontmatter)) {
+        this.scheduleClassify();
+      }
     }));
     for (const [text, isExpanded] of [['Expand all', true], ['Collapse all', false]] as const) {
       const button = controls.createEl('button', { cls: 'vault-caretaker-toggle-all', text });
@@ -241,68 +260,59 @@ export class ProblemsView extends ItemView {
     });
     this.register(() => {
       this.cancelPendingRender();
+      this.cancelPendingClassify();
     });
     if (subscription) {
       this.register(() => this.owner.linkEngine?.offref(subscription));
     }
+    this.watchVisibility();
+    this.register(this.contentEl.onWindowMigrated(() => {
+      this.watchVisibility();
+      this.renderIfStale();
+    }));
     this.render();
     await noopAsync();
   }
 
-  public render(): void {
-    const list = this.listEl;
-    if (!list) {
-      return;
-    }
-    this.cancelPendingRender();
-    const { groups, plannedProblems } = this.getShownGroups();
-    this.rows.unload();
-    this.rows.load();
-    list.empty();
-    const total = [...groups.values()].reduce((count, problems) => count + problems.length, 0);
-    const unit = this.grouping === 'kind' ? 'kind(s)' : 'file(s)';
-    const hiddenCount = plannedProblems.size;
-    list.createEl('p', {
-      cls: 'vault-caretaker-summary',
-      text: `${String(total)} problem(s) in ${String(groups.size)} ${unit}${hiddenCount > 0 ? `, ${String(hiddenCount)} planned note link(s) hidden` : ''}`
-    });
-    this.renderCheckStatus(list);
-    const htmlStatus = this.owner.htmlCheckComponent?.statusMessage;
-    if (htmlStatus && (this.kind === '' || this.kind === 'html')) {
-      list.createEl('p', { cls: 'vault-caretaker-status', text: htmlStatus });
-    }
-    let shown = 0;
-    for (const [key, problems] of groups) {
-      if (shown === this.groupLimit) {
-        break;
-      }
-      shown++;
-      this.renderGroup(list, key, problems);
-    }
-    this.renderShowMore(list, groups.size - shown, unit, () => {
-      this.groupLimit += PROBLEMS_PAGE_SIZE;
-    });
-    if (groups.size === 0) {
-      list.createEl('p', { text: this.isUnchecked() ? 'Nothing has been checked yet.' : 'No problems match these filters.' });
-    }
-    this.lastRenderAt = Date.now();
+  /**
+  Obsidian calls this when the view gets a size again too: its tab is selected, or its sidebar expands.
+  */
+  public override onResize(): void {
+    super.onResize();
+    this.renderIfStale();
   }
 
   /**
-  Renders now when the last render is old enough, otherwise once at the end of the throttle window.
+  Renders now, or, while the view is not shown, once it is.
+  */
+  public refresh(): void {
+    if (this.isViewShown()) {
+      this.render();
+    } else {
+      this.isStale = true;
+    }
+  }
+
+  /**
+  Renders now when the last render is old enough, otherwise once at the end of the throttle window. While the view is
+  not shown, only marks it stale.
   */
   public scheduleRender(): void {
+    if (!this.isViewShown()) {
+      this.isStale = true;
+      return;
+    }
     if (this.pendingRenderTimeoutId !== null) {
       return;
     }
     const wait = this.lastRenderAt + PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS - Date.now();
     if (wait <= 0) {
-      this.render();
+      this.renderChange();
       return;
     }
     this.pendingRenderTimeoutId = window.setTimeout(() => {
       this.pendingRenderTimeoutId = null;
-      this.render();
+      this.renderChange();
     }, wait);
   }
 
@@ -317,6 +327,14 @@ export class ProblemsView extends ItemView {
     }
     this.groupLimit = PROBLEMS_PAGE_SIZE;
     this.render();
+  }
+
+  private cancelPendingClassify(): void {
+    if (this.pendingClassifyTimeoutId === null) {
+      return;
+    }
+    window.clearTimeout(this.pendingClassifyTimeoutId);
+    this.pendingClassifyTimeoutId = null;
   }
 
   private cancelPendingRender(): void {
@@ -363,7 +381,9 @@ export class ProblemsView extends ItemView {
 
   private getShownGroups(): ShownGroups {
     const allProblems = this.owner.getProblems();
-    this.missingTargetClasses = this.missingTargetClassifier.classify(allProblems);
+    this.missingTargetClasses = this.pendingClassifyTimeoutId === null
+      ? this.missingTargetClassifier.classify(allProblems)
+      : this.missingTargetClassifier.getKnownClasses(allProblems);
     const plannedProblems = this.hidePlanned
       ? new Set([...this.missingTargetClasses].filter(([, missingTargetClass]) => missingTargetClass === 'planned').map(([problem]) => problem))
       : new Set<LinkProblem>();
@@ -373,6 +393,10 @@ export class ProblemsView extends ItemView {
 
   private isUnchecked(): boolean {
     return this.owner.pluginSettings.checkMode === CheckMode.OnDemand && this.owner.lastCheck === null;
+  }
+
+  private isViewShown(): boolean {
+    return this.contentEl.isShown() && !this.contentEl.ownerDocument.hidden;
   }
 
   private async openProblem(problem: LinkProblem): Promise<void> {
@@ -393,6 +417,57 @@ export class ProblemsView extends ItemView {
     const end = position ? { ch: position.end.col, line: position.end.line } : start;
     view.editor.setSelection(start, end);
     view.editor.scrollIntoView({ from: start, to: end }, true);
+  }
+
+  private render(): void {
+    const list = this.listEl;
+    if (!list) {
+      return;
+    }
+    this.cancelPendingRender();
+    this.isStale = false;
+    const { groups, plannedProblems } = this.getShownGroups();
+    this.rows.unload();
+    this.rows.load();
+    list.empty();
+    const total = [...groups.values()].reduce((count, problems) => count + problems.length, 0);
+    const unit = this.grouping === 'kind' ? 'kind(s)' : 'file(s)';
+    const hiddenCount = plannedProblems.size;
+    list.createEl('p', {
+      cls: 'vault-caretaker-summary',
+      text: `${String(total)} problem(s) in ${String(groups.size)} ${unit}${hiddenCount > 0 ? `, ${String(hiddenCount)} planned note link(s) hidden` : ''}`
+    });
+    this.renderCheckStatus(list);
+    const htmlStatus = this.owner.htmlCheckComponent?.statusMessage;
+    if (htmlStatus && (this.kind === '' || this.kind === 'html')) {
+      list.createEl('p', { cls: 'vault-caretaker-status', text: htmlStatus });
+    }
+    let shown = 0;
+    for (const [key, problems] of groups) {
+      if (shown === this.groupLimit) {
+        break;
+      }
+      shown++;
+      this.renderGroup(list, key, problems);
+    }
+    this.renderShowMore(list, groups.size - shown, unit, () => {
+      this.groupLimit += PROBLEMS_PAGE_SIZE;
+    });
+    if (groups.size === 0) {
+      list.createEl('p', { text: this.isUnchecked() ? 'Nothing has been checked yet.' : 'No problems match these filters.' });
+    }
+    this.lastRenderAt = Date.now();
+  }
+
+  /**
+  Renders a change of the engine. A scan publishes new missing targets batch after batch, so they are classified once it
+  is quiet rather than on every render.
+  */
+  private renderChange(): void {
+    if (this.missingTargetClassifier.hasUnknown(this.owner.getProblems())) {
+      this.scheduleClassify();
+    }
+    this.render();
   }
 
   /**
@@ -450,6 +525,12 @@ export class ProblemsView extends ItemView {
     this.renderShowMore(body, problems.length - limit, 'problem(s)', () => {
       this.rowLimits.set(groupKey, limit + PROBLEMS_PAGE_SIZE);
     });
+  }
+
+  private renderIfStale(): void {
+    if (this.isStale) {
+      this.refresh();
+    }
   }
 
   private renderProblem(parent: HTMLElement, problem: LinkProblem): void {
@@ -514,6 +595,25 @@ export class ProblemsView extends ItemView {
     this.rows.registerDomEvent(button, 'click', () => {
       showMore();
       this.render();
+    });
+  }
+
+  /**
+  Classifies missing targets again once nothing has asked for it for the quiet time, however long the burst lasts.
+  */
+  private scheduleClassify(): void {
+    this.cancelPendingClassify();
+    this.pendingClassifyTimeoutId = window.setTimeout(() => {
+      this.pendingClassifyTimeoutId = null;
+      this.refresh();
+    }, PROBLEMS_CLASSIFY_QUIET_IN_MILLISECONDS);
+  }
+
+  private watchVisibility(): void {
+    this.visibilityListeners.unload();
+    this.visibilityListeners.load();
+    this.visibilityListeners.registerDomEvent(this.contentEl.ownerDocument, 'visibilitychange', () => {
+      this.renderIfStale();
     });
   }
 }

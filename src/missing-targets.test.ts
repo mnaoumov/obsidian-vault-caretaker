@@ -69,6 +69,10 @@ describe('missing link targets', () => {
     await app.vault.create('Someday projects.md', '');
     expect(classifier.classify([planned]).get(planned)).toBe('planned');
     classifier.invalidate();
+    // The outdated answer stays available without indexing the vault.
+    expect(classifier.getKnownClasses([planned, heading, problem('New')])).toEqual(new Map([[planned, 'planned']]));
+    expect(classifier.hasUnknown([planned, heading])).toBe(false);
+    expect(classifier.hasUnknown([problem('New')])).toBe(true);
     expect(classifier.classify([planned]).get(planned)).toBe('near-miss');
   });
 
@@ -80,13 +84,13 @@ describe('missing link targets', () => {
     expect(classifier.classify([planned]).get(planned)).toBe('planned');
     const getFiles = vi.spyOn(app.vault, 'getFiles');
 
-    classifier.onMetadataChanged(note.path, { title: 'Alpha' });
-    classifier.onMetadataChanged('Other.md', undefined);
+    expect(classifier.onMetadataChanged(note.path, { title: 'Alpha' })).toBe(false);
+    expect(classifier.onMetadataChanged('Other.md', undefined)).toBe(false);
     classifier.classify([planned]);
     expect(getFiles).not.toHaveBeenCalled();
 
     vi.spyOn(app.metadataCache, 'getFileCache').mockReturnValue({ frontmatter: { aliases: ['Roadmap'], title: 'Alpha' } });
-    classifier.onMetadataChanged(note.path, { aliases: ['Roadmap'], title: 'Alpha' });
+    expect(classifier.onMetadataChanged(note.path, { aliases: ['Roadmap'], title: 'Alpha' })).toBe(true);
     expect(classifier.classify([planned]).get(planned)).toBe('near-miss');
 
     vi.spyOn(app.metadataCache, 'getFileCache').mockReturnValue({});

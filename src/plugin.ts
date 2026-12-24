@@ -844,7 +844,7 @@ export class Plugin extends PluginBase {
   private renderProblemsViews(): void {
     for (const leaf of this.app.workspace.getLeavesOfType(PROBLEMS_VIEW_TYPE)) {
       if (leaf.view instanceof ProblemsView) {
-        leaf.view.render();
+        leaf.view.refresh();
       }
     }
   }
