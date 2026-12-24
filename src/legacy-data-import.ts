@@ -1,11 +1,9 @@
 import type { DataHandler } from '@mnaoumov/obsidian-lib/data-handler';
 import type { SettingsRecoveryStore } from '@mnaoumov/obsidian-lib/settings-recovery';
-import type { DataAdapter } from 'obsidian';
 
-import {
-  isFileSystemTimeoutError,
-  retryOnFileSystemTimeout
-} from '@mnaoumov/obsidian-lib/file-system-timeout';
+import type { OldPluginDataAdapter } from './old-plugin-data.ts';
+
+import { readOldPluginData } from './old-plugin-data.ts';
 
 /**
 The id this plugin was listed under before it became `Vault Caretaker`.
@@ -19,7 +17,7 @@ export interface LegacyDataImportingDataHandlerConstructorParams {
   /**
   Reads the old plugin's `data.json`.
   */
-  readonly adapter: Pick<DataAdapter, 'exists' | 'read'>;
+  readonly adapter: OldPluginDataAdapter;
   /**
   The vault's configuration folder, such as `.obsidian`.
   */
@@ -46,7 +44,7 @@ export class LegacyDataImportingDataHandler implements DataHandler {
     return this.inner.recoveryStore ?? null;
   }
 
-  private readonly adapter: Pick<DataAdapter, 'exists' | 'read'>;
+  private readonly adapter: OldPluginDataAdapter;
   private readonly inner: DataHandler;
   private readonly legacyDataPath: string;
   private readonly onImported: (legacyDataPath: string) => void;
@@ -68,31 +66,9 @@ export class LegacyDataImportingDataHandler implements DataHandler {
   }
 
   private async loadLegacyData(): Promise<unknown> {
-    const isPresent = await retryOnFileSystemTimeout({
-      operationFunction: () => this.adapter.exists(this.legacyDataPath),
-      operationName: `Look for ${this.legacyDataPath}`
-    });
-    if (!isPresent) {
-      return null;
-    }
-
-    let legacyData: unknown;
-    try {
-      const legacyText = await retryOnFileSystemTimeout({
-        operationFunction: () => this.adapter.read(this.legacyDataPath),
-        operationName: `Read ${this.legacyDataPath}`
-      });
-      legacyData = JSON.parse(legacyText) as unknown;
-    } catch (error) {
-      // Answering "nothing to import" here would have this plugin save its own data, and the old settings would never come.
-      if (isFileSystemTimeoutError(error)) {
-        throw error;
-      }
-      console.warn(`Could not import ${this.legacyDataPath}`, error);
-      return null;
-    }
-
-    if (typeof legacyData !== 'object' || legacyData === null || Array.isArray(legacyData)) {
+    // A file that cannot be read fails the load: answering "nothing to import" would have this plugin save its own data, and the old settings would never come.
+    const legacyData = await readOldPluginData(this.adapter, this.legacyDataPath);
+    if (!legacyData) {
       return null;
     }
 

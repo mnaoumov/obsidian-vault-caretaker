@@ -58,6 +58,7 @@ export class ConsistentAttachmentsAndLinksImportComponent extends ComponentEx {
   Imports the settings of `Consistent Attachments and Links` and remembers that it ran.
 
   @returns What was imported, or `null` when that plugin has no data.
+  @throws When that plugin's data cannot be read; no answer is saved then.
   */
   public async importSettings(): Promise<ConsistentAttachmentsAndLinksSettingsImport | null> {
     const imported = await this.readImport();
@@ -115,8 +116,19 @@ export class ConsistentAttachmentsAndLinksImportComponent extends ComponentEx {
   }
 
   private async importAndReport(): Promise<void> {
-    const imported = await this.importSettings();
     const fragment = createFragment();
+    let imported: ConsistentAttachmentsAndLinksSettingsImport | null;
+    try {
+      imported = await this.importSettings();
+    } catch (error) {
+      // The answer is not saved then, so the next start offers the import again.
+      console.error(`Could not import ${getConsistentAttachmentsAndLinksDataPath(this.app.vault.configDir)}`, error);
+      fragment.appendText('Could not import the settings of ');
+      appendCodeBlock(fragment, OLD_PLUGIN_NAME);
+      fragment.appendText('. The import will be offered again at the next start.');
+      this.pluginNoticeComponent.showNotice(fragment);
+      return;
+    }
     if (!imported) {
       // The file went away between the offer and the click.
       fragment.appendText('Nothing imported: the settings of ');
