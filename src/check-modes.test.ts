@@ -164,6 +164,18 @@ async function settle(): Promise<void> {
   }
 }
 
+/**
+Waits until the link engine has compared every event the test has fired so far, such as the `changed` of a `vault.modify`.
+
+One compared after a check has listed its note makes the note judged again on its own, which a test that counts the work
+of the check would count too. A slow machine is enough for that.
+*/
+async function waitForLinkChanges(plugin: Plugin): Promise<void> {
+  await vi.waitFor(() => {
+    expect(plugin.pendingLinkChangeCount).toBe(0);
+  });
+}
+
 describe('On-demand mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
   it('checks nothing until asked, then the scope alone', async () => {
     const { app, plugin } = await fixture();
@@ -401,6 +413,7 @@ describe('Misplaced attachments on demand', { timeout: TIMEOUT_IN_MILLISECONDS }
     caches.set('Folder/Broken.md', { links });
     caches.set('Folder/Syntax.md', { links });
     await app.vault.modify(ensureNonNullable(app.vault.getFileByPath('Folder/Syntax.md')), '');
+    await waitForLinkChanges(plugin);
     getAttachmentPlacement.mockImplementation(({ attachmentFile, notePath }) => Promise.resolve({ isInProperFolder: notePath === 'Other.md' && attachmentFile.path === 'A.png', properAttachmentFolderPath: 'Assets' }));
     // No note links B.png in the resolved links, so its lookup finds nobody.
     const resolvedLinks = { 'Folder/Broken.md': { 'A.png': 1 }, 'Folder/Syntax.md': { 'A.png': 1 }, 'Other.md': { 'A.png': 1 } };
