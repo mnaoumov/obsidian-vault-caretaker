@@ -16,7 +16,7 @@ import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import {
   editReferencesInContent,
   generateMarkdownLink,
-  LinkStyle
+  LinkSyntax
 } from '@mnaoumov/obsidian-lib/link';
 import { parseMetadata } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { parseLink } from '@mnaoumov/obsidian-lib/parse-link';
@@ -333,7 +333,7 @@ export class AutoRepairComponent extends ComponentEx {
     const generated = generateMarkdownLink({
       alias: 'reference',
       app: this.params.app,
-      linkStyle: LinkStyle.Markdown,
+      linkSyntax: LinkSyntax.Markdown,
       originalLink: `[reference](<${link}>)`,
       shouldUseAngleBrackets: false,
       sourcePathOrFile: source,
