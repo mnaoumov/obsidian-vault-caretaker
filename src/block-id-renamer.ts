@@ -6,7 +6,7 @@ import type {
 import {
   editReferencesInContent,
   generateMarkdownLink,
-  LinkStyle
+  LinkSyntax
 } from '@mnaoumov/obsidian-lib/link';
 import { parseLink } from '@mnaoumov/obsidian-lib/parse-link';
 import { readSafe } from '@mnaoumov/obsidian-lib/vault';
@@ -203,7 +203,7 @@ async function editLinks(
         alias: 'reference',
         app,
         isSingleSubpathAllowed: true,
-        linkStyle: LinkStyle.Markdown,
+        linkSyntax: LinkSyntax.Markdown,
         originalLink: `[reference](<${definition.link}>)`,
         shouldUseAngleBrackets: false,
         sourcePathOrFile: file,

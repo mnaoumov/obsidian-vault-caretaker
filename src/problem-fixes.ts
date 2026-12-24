@@ -10,7 +10,7 @@ import { loadGitRenames } from '@mnaoumov/obsidian-lib/git-rename-history';
 import {
   editReferencesInContent,
   generateMarkdownLink,
-  LinkStyle
+  LinkSyntax
 } from '@mnaoumov/obsidian-lib/link';
 import { parseMetadata } from '@mnaoumov/obsidian-lib/metadata-cache';
 import { parseLink } from '@mnaoumov/obsidian-lib/parse-link';
@@ -1046,7 +1046,7 @@ export class ProblemFixes {
         const generated = generateMarkdownLink({
           alias: 'reference',
           app,
-          linkStyle: LinkStyle.Markdown,
+          linkSyntax: LinkSyntax.Markdown,
           originalLink: `[reference](<${definition.link}>)`,
           sourcePathOrFile: file,
           subpath: selection.target.subpath,
