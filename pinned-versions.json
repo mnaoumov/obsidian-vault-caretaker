@@ -49,13 +49,6 @@
       "section": "overrides",
       "why": "Clears GHSA-ggr8-5vv4-36mx (stack exhaustion merging recursive object graphs), patched in 8.0.0. @wdio/utils declares ^7.0.3 up to 9.30, and obsidian-integration-testing pins webdriverio 9.27.0, so no direct bump reaches it and `npm audit fix --force` only offers a downgrade of obsidian-integration-testing to 1.1.2. The forced major is safe for these consumers: 8.0.0 breaks by renaming the mergeInfo system and aligning the customization shorthand, and both surfaces were measured to behave identically on 7.1.6 and 8.0.1 in the exact shapes the tree uses -- @wdio/config's `deepmergeCustom` with a `mergeArrays` handler reading `meta.key` and returning `utils.actions.defaultMerge`, and webdriver's `deepmergeCustom({ mergeArrays: false })`. A scan of the whole installed tree found no other binding than `deepmerge` and `deepmergeCustom`."
     },
-    "dprint": {
-      "check": "npm view dprint version",
-      "expect": "0.67.1",
-      "manualCheck": "Delete the override, set the devDependency back to the toolkit's caret range, and drop this entry once a dprint release after 0.67.1 is out and npm audit is clean on it.",
-      "section": "devDependencies",
-      "why": "Clears GHSA-fxr8-mv7q-6p94 (malware in @dprint/darwin-x64 0.67.1, critical, published 2026-12-21, no patched version). dprint 0.67.1 pins every platform binary at 0.67.1 and is the newest release, so the only way out is back to 0.66.3, whose binaries the advisory does not name. @mnaoumov/typescript-dev-toolkit 15.3.0 declares dprint ^0.67.1, so this exact devDependency, with the \"$dprint\" override, goes below its range; as an override alone npm nests it under the toolkit and npx dprint no longer finds it. Dev tooling only, never shipped."
-    },
     "katex": {
       "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/micromark-extension-math/package.json','utf8')).dependencies.katex)\"",
       "expect": "^0.16.0",
@@ -83,6 +76,13 @@
       "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/vite/package.json','utf8')).peerDependencies['sass-embedded'])\"",
       "expect": "^1.70.0",
       "manualCheck": "When vite's peer range admits sass-embedded 2, put the range back to a caret, let the sweep float it, and delete this entry."
+    },
+    "satteri": {
+      "section": "devDependencies",
+      "why": "Held on 0.11 (tilde) so the sweep does not float it to 0.12.0 (published 2026-12-21), which npm cannot resolve: @mnaoumov/typescript-dev-toolkit 16.0.0 declares the optional peer satteri ^0.10.5 || ^0.11.6, and @astrojs/markdown-satteri 0.5.1 depends on satteri ^0.11.7.",
+      "check": "node -e \"const fs=require('node:fs');process.stdout.write(JSON.parse(fs.readFileSync('node_modules/@mnaoumov/typescript-dev-toolkit/package.json','utf8')).peerDependencies.satteri)\"",
+      "expect": "^0.10.5 || ^0.11.6",
+      "manualCheck": "Go back to a caret range once typescript-dev-toolkit peer-accepts satteri ^0.12.0 (and @astrojs/markdown-satteri depends on it). Re-run the sweep and the docs build."
     }
   }
 }
