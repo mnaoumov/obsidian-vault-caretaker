@@ -1,5 +1,36 @@
 # CHANGELOG
 
+## 3.2.0
+
+This release has 1 new feature, 2 fixes, 10 improvements and 2 documentation changes. 12 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **notices:** show a notice while waiting for Obsidian indexing
+
+### Fixed
+
+- **checks:** finish the start-up checks in a vault that is too busy to read
+- **link-engine:** keep the changed cause of one edited note compared through the deferral
+
+### Improved
+
+- **problems-view:** classify missing targets once the vault is quiet
+- **scans:** yield startup scans and link-engine slices through messages
+- **check:** resolve links from an own index and yield through messages
+- **link-engine:** look a name up only for links a new file can change
+- **link-engine:** judge a large settled change in time-sized slices
+- **misplaced-attachments:** restart behind the link snapshot when every check restarts
+- **link-engine:** leave name-matched notes alone on an edit
+- **misplaced-attachments:** publish re-judged notes together
+- **check:** one step watchdog per check instead of a timer per note
+- **misplaced-attachments:** find an attachment's other owners without core backlinks
+
+### Documentation
+
+- **readme:** link the Property schemas and Readable block ids guides
+- describe the release preflight's demo H1 check and the detached launch
+
 ## 3.1.0
 
 This release has 2 new features, 2 fixes, 4 improvements and 4 documentation changes. 4 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.

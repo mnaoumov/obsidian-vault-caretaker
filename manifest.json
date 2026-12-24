@@ -5,7 +5,7 @@
   "fundingUrl": "https://www.buymeacoffee.com/mnaoumov",
   "id": "vault-caretaker",
   "isDesktopOnly": false,
-  "minAppVersion": "1.15.1",
+  "minAppVersion": "1.16.2",
   "name": "Vault Caretaker",
-  "version": "3.1.0"
+  "version": "3.2.0"
 }
