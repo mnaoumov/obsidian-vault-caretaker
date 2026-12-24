@@ -1,5 +1,8 @@
 import type { PluginEventMap } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
-import type { App as ObsidianApp } from 'obsidian';
+import type {
+  App as ObsidianApp,
+  Stat
+} from 'obsidian';
 import type { MockInstance } from 'vitest';
 
 import { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
@@ -150,13 +153,14 @@ describe('readConsistentAttachmentsAndLinksData', () => {
 
   function adapter(files: ReadonlyMap<string, string>): Parameters<typeof readConsistentAttachmentsAndLinksData>[0] {
     return {
-      exists: async (filePath: string): Promise<boolean> => {
-        await noopAsync();
-        return files.has(filePath);
-      },
       read: async (filePath: string): Promise<string> => {
         await noopAsync();
         return files.get(filePath) ?? '';
+      },
+      stat: async (filePath: string): Promise<null | Stat> => {
+        await noopAsync();
+        const text = files.get(filePath);
+        return text === undefined ? null : { ctime: 0, mtime: 0, size: text.length, type: 'file' };
       }
     };
   }
@@ -289,6 +293,30 @@ describe('ConsistentAttachmentsAndLinksImportComponent', () => {
     expect(messageOf(show, 1).textContent).toContain('Nothing imported');
     expect(settingsComponent.settings.shouldCommitBulkOperations).toBe(false);
     expect(settingsComponent.settings.isConsistentAttachmentsAndLinksImportAnswered).toBe(true);
+    notices.unload();
+  });
+
+  it('does not take a locked file for a missing one: the offer fails, and a click on Import leaves the question open', async () => {
+    const { app, component, notices, saved, settingsComponent } = await fixture('{"shouldCommitBulkOperations":true}');
+    const show = vi.spyOn(notices, 'showNotice');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(noop);
+    await component.offer();
+    const savedCount = saved.length;
+    vi.spyOn(app.vault.adapter, 'exists').mockResolvedValue(false);
+    const stat = vi.spyOn(app.vault.adapter, 'stat').mockRejectedValue(new Error('EBUSY: resource busy or locked'));
+    await expect(component.offer()).rejects.toThrow('EBUSY');
+    buttonOf(messageOf(show, 0), 'Import').click();
+    await vi.waitFor(() => {
+      expect(show).toHaveBeenCalledTimes(2);
+    });
+    expect(messageOf(show, 1).textContent).toContain('Could not import the settings of Consistent Attachments and Links. The import will be offered again');
+    expect(consoleError).toHaveBeenCalledOnce();
+    expect(settingsComponent.settings.isConsistentAttachmentsAndLinksImportAnswered).toBe(false);
+    expect(saved).toHaveLength(savedCount);
+
+    stat.mockRestore();
+    await expect(component.offer()).resolves.not.toBeNull();
+    consoleError.mockRestore();
     notices.unload();
   });
 

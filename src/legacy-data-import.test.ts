@@ -1,4 +1,8 @@
 import type { DataHandler } from '@mnaoumov/obsidian-lib/data-handler';
+import type {
+  DataAdapter,
+  Stat
+} from 'obsidian';
 
 import { FILE_SYSTEM_TIMEOUT_MESSAGE } from '@mnaoumov/obsidian-lib/file-system-timeout';
 import { noopAsync } from '@mnaoumov/typescript-lib/function';
@@ -15,6 +19,7 @@ import {
 } from './legacy-data-import.ts';
 
 const LEGACY_PATH = `.obsidian/plugins/${LEGACY_PLUGIN_ID}/data.json`;
+const FILE_STAT: Stat = { ctime: 0, mtime: 0, size: 0, type: 'file' };
 
 interface Setup {
   readonly handler: LegacyDataImportingDataHandler;
@@ -34,13 +39,13 @@ function createSetup(ownData: unknown, files: ReadonlyMap<string, string>, hasRe
   const onImported = vi.fn();
   const handler = new LegacyDataImportingDataHandler({
     adapter: {
-      exists: async (path: string): Promise<boolean> => {
-        await noopAsync();
-        return files.has(path);
-      },
       read: async (path: string): Promise<string> => {
         await noopAsync();
         return files.get(path) ?? '';
+      },
+      stat: async (path: string): Promise<null | Stat> => {
+        await noopAsync();
+        return files.has(path) ? FILE_STAT : null;
       }
     },
     configDirectory: '.obsidian',
@@ -79,7 +84,7 @@ describe('LegacyDataImportingDataHandler', () => {
       const onImported = vi.fn();
       const read = vi.fn<(path: string) => Promise<string>>().mockRejectedValue(new Error(FILE_SYSTEM_TIMEOUT_MESSAGE));
       const handler = new LegacyDataImportingDataHandler({
-        adapter: { exists: (): Promise<boolean> => Promise.resolve(true), read },
+        adapter: { read, stat: (): Promise<Stat> => Promise.resolve(FILE_STAT) },
         configDirectory: '.obsidian',
         inner: { loadData: (): Promise<null> => Promise.resolve(null), saveData: noopAsync },
         legacyPluginId: LEGACY_PLUGIN_ID,
@@ -98,6 +103,28 @@ describe('LegacyDataImportingDataHandler', () => {
       vi.useRealTimers();
       vi.restoreAllMocks();
     }
+  });
+
+  it('fails the load when the old file is locked, before the read or during it', async () => {
+    const locked = new Error('EBUSY: resource busy or locked');
+    const onImported = vi.fn();
+    const adapter = {
+      exists: vi.fn<DataAdapter['exists']>().mockResolvedValue(false),
+      read: vi.fn<DataAdapter['read']>().mockRejectedValue(locked),
+      stat: vi.fn<DataAdapter['stat']>().mockRejectedValueOnce(locked).mockResolvedValue(FILE_STAT)
+    };
+    const handler = new LegacyDataImportingDataHandler({
+      adapter,
+      configDirectory: '.obsidian',
+      inner: { loadData: (): Promise<null> => Promise.resolve(null), saveData: noopAsync },
+      legacyPluginId: LEGACY_PLUGIN_ID,
+      onImported
+    });
+    await expect(handler.loadData()).rejects.toBe(locked);
+    expect(adapter.read).not.toHaveBeenCalled();
+    await expect(handler.loadData()).rejects.toBe(locked);
+    expect(adapter.read).toHaveBeenCalledOnce();
+    expect(onImported).not.toHaveBeenCalled();
   });
 
   it('skips an old file that does not parse', async () => {

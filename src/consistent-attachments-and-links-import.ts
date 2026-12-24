@@ -1,5 +1,3 @@
-import type { DataAdapter } from 'obsidian';
-
 import {
   getCurrentPathCompatibilityPlatform,
   PATH_COMPATIBILITY_PLATFORMS,
@@ -7,9 +5,11 @@ import {
 } from '@mnaoumov/obsidian-lib/path-compatibility';
 import { pathsValidator } from '@mnaoumov/obsidian-lib/path-settings';
 
+import type { OldPluginDataAdapter } from './old-plugin-data.ts';
 import type { PluginSettings } from './plugin-settings.ts';
 
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
+import { readOldPluginData } from './old-plugin-data.ts';
 import { escapePathSettingsEntry } from './path-rule-cache.ts';
 
 /**
@@ -222,20 +222,10 @@ Reads the `data.json` of `Consistent Attachments and Links`.
 @param adapter - The vault's data adapter.
 @param configDirectory - The vault's configuration folder, such as `.obsidian`.
 @returns The parsed object, or `null` when there is no such file or it does not hold a JSON object.
+@throws When the file is there but cannot be read, as {@link readOldPluginData} does.
 */
-export async function readConsistentAttachmentsAndLinksData(adapter: Pick<DataAdapter, 'exists' | 'read'>, configDirectory: string): Promise<null | Record<string, unknown>> {
-  const path = getConsistentAttachmentsAndLinksDataPath(configDirectory);
-  if (!await adapter.exists(path)) {
-    return null;
-  }
-
-  try {
-    const data = JSON.parse(await adapter.read(path)) as unknown;
-    return isRecord(data) ? data : null;
-  } catch (error) {
-    console.warn(`Could not read ${path}`, error);
-    return null;
-  }
+export async function readConsistentAttachmentsAndLinksData(adapter: OldPluginDataAdapter, configDirectory: string): Promise<null | Record<string, unknown>> {
+  return await readOldPluginData(adapter, getConsistentAttachmentsAndLinksDataPath(configDirectory));
 }
 
 function isExternalAttachmentLinkMode(value: unknown): value is ExternalAttachmentLinkMode {
