@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 3.4.0
+
+This release has 1 new feature and 1 improvement. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### New
+
+- check the spelling of file and folder names, in several languages at once
+
+### Improved
+
+- **startup:** leave Obsidian alone while it indexes the vault
+
 ## 3.3.1
 
 This release has 1 improvement.
