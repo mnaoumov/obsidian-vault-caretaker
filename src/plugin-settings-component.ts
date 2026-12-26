@@ -31,6 +31,7 @@ import {
   isProblemSeverity,
   PROBLEM_CHECKS
 } from './problem-severity.ts';
+import { findSpellingLanguage } from './spelling-languages.ts';
 import { REPORTABLE_URL_STATUSES } from './url-checker.ts';
 
 const MAX_TIMEOUT_IN_SECONDS = 120;
@@ -85,6 +86,9 @@ export class PluginSettingsComponent extends PluginSettingsComponentBase<PluginS
     this.registerValidator('pathEntrySyntaxVersion', (value) => validate(value === PATH_ENTRY_SYNTAX_VERSION, 'Saved path entries are in an unknown syntax.'));
     this.registerValidator('pathCompatibilityExcludePaths', (value) => pathsValidator(value) ?? '');
     this.registerValidator('sharedAttachmentPaths', (value) => pathsValidator(value) ?? '');
+    this.registerValidator('spellingExcludePaths', (value) => pathsValidator(value) ?? '');
+    this.registerValidator('spellingIncludePaths', (value) => pathsValidator(value) ?? '');
+    this.registerValidator('spellingLanguages', (value) => validate(value.every((code) => findSpellingLanguage(code) !== null), 'Choose only the listed languages.'));
     this.registerValidator('folderNoteFileNames', (value) => validate(value.every((name) => name.trim() !== '' && !name.includes('/')), 'Enter one file name per line, such as index.md, with no folder.'));
     this.registerValidator('treatAsAttachmentExtensions', (value) => validate(value.every((extension) => /^\.[^/]+$/u.test(extension)), 'Enter one ending per line, starting with a dot, such as .excalidraw.md.'));
     this.registerValidator('rememberedWindowsVaultRootPathLength', (value) => validate(Number.isSafeInteger(value) && value >= 0, 'Enter a whole number of characters.'));

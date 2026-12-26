@@ -37,9 +37,11 @@ async function createApp(paths: readonly string[]): Promise<AppOriginal> {
 
 function createService(app: AppOriginal, folderNoteFileNames: readonly string[]): ProblemFixes {
   return new ProblemFixes({
+    addAcceptedWord: vi.fn(),
     addExternalUrlIgnorePattern: vi.fn(),
     app,
     getFolderNoteFileNames: (): readonly string[] => folderNoteFileNames,
+    getNameSuggestions: (): readonly string[] => [],
     getPathRepairScope: (): PathRepairScope => ({ forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [], shouldNormalizeUnicodeNames: false }),
     getProblems: (): readonly LinkProblem[] => [],
     normalizeUnicodeName: vi.fn(),

@@ -39,6 +39,10 @@ The plugin's settings, saved in its data file under these names.
 */
 export class PluginSettings {
   /**
+  The words the spelling check of names takes as right, in any letter case.
+  */
+  public acceptedWords: string[] = [];
+  /**
   What happens to a problem of each check once it is found, where the user chose other than report only. Only the
   checks in `FIXABLE_CHECKS` take a mode.
   */
@@ -166,6 +170,10 @@ export class PluginSettings {
   */
   public shouldAddOriginalNameAsAlias = true;
   /**
+  Whether the spelling check reads the names of attachments too, beside those of notes and folders.
+  */
+  public shouldCheckAttachmentNameSpelling = false;
+  /**
   Whether every platform's naming rules apply at once, whatever {@link pathCompatibilityPlatforms} says.
   */
   public shouldCheckEveryPlatform = false;
@@ -199,6 +207,20 @@ export class PluginSettings {
   real note the way `{{basename}}.md` can.
   */
   public sidecarNoteNamePattern = '{{fileName}}.md';
+  /**
+  Folders, globs or `/regular expressions/flags` whose names, and every name in them, the spelling check skips. Wins
+  over {@link spellingIncludePaths}.
+  */
+  public spellingExcludePaths: string[] = [];
+  /**
+  The only folders, globs or `/regular expressions/flags` whose names the spelling check reads; every name when empty.
+  */
+  public spellingIncludePaths: string[] = [];
+  /**
+  The codes of the languages names are written in, from `SPELLING_LANGUAGES`. A word is right when the dictionary of any
+  of them knows it. Each dictionary is downloaded once per device, while a check that needs it is on.
+  */
+  public spellingLanguages: string[] = [];
   /**
   The full-name endings of notes judged as attachments by the misplaced-attachment check, such as `.excalidraw.md`.
   */

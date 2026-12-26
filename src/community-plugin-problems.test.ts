@@ -82,8 +82,10 @@ function fixture(enabledIds: readonly string[], installedIds: readonly string[])
   const notify = vi.fn<(message: string, undo: () => Promise<void>) => void>();
   const repairs = new AutoRepairComponent({ app, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(app, 'vault-caretaker') });
   const fixes = new ProblemFixes({
+    addAcceptedWord: vi.fn(),
     addExternalUrlIgnorePattern: vi.fn(),
     app,
+    getNameSuggestions: (): readonly string[] => [],
     getPathRepairScope: (): PathRepairScope => ({ forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [], shouldNormalizeUnicodeNames: false }),
     getProblems: (): readonly LinkProblem[] => engine.getAllProblems(),
     normalizeUnicodeName: vi.fn(),

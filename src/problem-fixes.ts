@@ -42,6 +42,7 @@ import type {
   MisplacedAttachment
 } from './link-model.ts';
 import type { LinkProblemVerdict } from './link-problem-verification.ts';
+import type { NameSpellingFinding } from './name-spelling.ts';
 import type { PathCompatibilityScope } from './path-compatibility-component.ts';
 import type {
   SyntaxFix,
@@ -63,6 +64,7 @@ import {
   LINK_ROW_KINDS,
   MissingTargetClassifier
 } from './missing-targets.ts';
+import { replaceNameWord } from './name-spelling.ts';
 import { repairItemName } from './path-name-repair.ts';
 import { removeReference } from './remove-reference.ts';
 import {
@@ -131,6 +133,10 @@ Dependencies shared by quick fixes and their single-operation undo.
 */
 export interface ProblemFixesConstructorParams {
   /**
+  Adds one word to the accepted words of the spelling check and saves the settings.
+  */
+  readonly addAcceptedWord: (word: string) => Promise<void>;
+  /**
   Adds one line to the web address ignore list and saves the settings.
   */
   readonly addExternalUrlIgnorePattern: (pattern: string) => Promise<void>;
@@ -139,6 +145,10 @@ export interface ProblemFixesConstructorParams {
   The file names a folder note is stored under; the built-in ones when absent.
   */
   readonly getFolderNoteFileNames?: () => readonly string[];
+  /**
+  The closest dictionary words to a misspelled one.
+  */
+  readonly getNameSuggestions: (word: string) => readonly string[];
   /**
   Read when the fixes are offered, so a repaired name follows the current settings.
   */
@@ -308,6 +318,9 @@ export class ProblemFixes {
     }
     if (problem.pathViolation) {
       return this.getPathFixes(row.sourcePath, problem.pathViolation);
+    }
+    if (problem.nameSpelling) {
+      return this.getNameSpellingFixes(row.sourcePath, problem.nameSpelling);
     }
     if (problem.misplacedAttachment) {
       return this.getMisplacedAttachmentFixes(row.sourcePath, problem.misplacedAttachment);
@@ -695,6 +708,27 @@ export class ProblemFixes {
     return [{ label: `Move ${attachmentFile.name} to ${folder}`, run: () => this.move(attachmentFile.path, newPath) }];
   }
 
+  /**
+  A rename for each right spelling, and accepting the word as it is. Which one is meant is always the user's choice, so
+  none of them is ever batched.
+  */
+  private getNameSpellingFixes(path: string, finding: NameSpellingFinding): ProblemFix[] {
+    const name = this.params.app.vault.getAbstractFileByPath(path)?.name;
+    if (name === undefined) {
+      return [];
+    }
+    const parentPath = getParentPath(path);
+    const fixes: ProblemFix[] = [];
+    for (const replacement of finding.kind === 'misspelled' ? this.params.getNameSuggestions(finding.word) : finding.replacements) {
+      const newName = replaceNameWord(name, finding, replacement);
+      if (newName !== null) {
+        fixes.push({ label: `Rename to ${newName}`, run: () => this.move(path, parentPath ? `${parentPath}/${newName}` : newName) });
+      }
+    }
+    fixes.push({ label: `Add ${finding.word} to accepted words`, run: () => this.params.addAcceptedWord(finding.word) });
+    return fixes;
+  }
+
   private getPathFixes(path: string, violation: PathCompatibilityViolation): ProblemFix[] {
     const file = this.params.app.vault.getAbstractFileByPath(path);
     if (!file) {
@@ -767,7 +801,7 @@ export class ProblemFixes {
   private async keepCurrent(problems: readonly LinkProblem[]): Promise<LinkProblem[]> {
     const current: LinkProblem[] = [];
     for (const problem of problems) {
-      const isLinkProblem = !problem.syntax && !problem.pathViolation && !problem.misplacedAttachment && problem.missingCommunityPluginId === undefined && !problem.externalUrl && !problem.html && !problem.schemaViolation;
+      const isLinkProblem = !problem.syntax && !problem.pathViolation && !problem.nameSpelling && !problem.misplacedAttachment && problem.missingCommunityPluginId === undefined && !problem.externalUrl && !problem.html && !problem.schemaViolation;
       if (!isLinkProblem || await this.isCurrent(problem)) {
         current.push(problem);
       }

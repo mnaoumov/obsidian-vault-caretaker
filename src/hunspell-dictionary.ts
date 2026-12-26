@@ -10,6 +10,7 @@ The shortest half offered when a word looks like two words written as one.
 */
 const MIN_SPLIT_LENGTH = 3;
 const MAX_FALLBACK_DISTANCE = 2;
+const SWAPPED_LETTER_COUNT = 2;
 /**
 A shorter word is within two edits of too many others for the distant suggestions to mean anything.
 */
@@ -19,8 +20,28 @@ How many dictionary lines are read between two chances to yield.
 */
 const PARSE_CHUNK_SIZE = 2000;
 const TURKIC_LANGUAGES: ReadonlySet<string> = new Set(['az', 'crh', 'tr']);
-const NO_FLAGS: ReadonlySet<string> = new Set();
 const DEFAULT_ALPHABET = 'abcdefghijklmnopqrstuvwxyz';
+/**
+How many code units a letter count is kept for: every one a JavaScript string can hold.
+*/
+const CODE_UNIT_COUNT = 65_536;
+/**
+A letter this many times rarer than the most common one comes from a few borrowed words, not from the language.
+*/
+const RARE_LETTER_RATIO = 2000;
+/**
+How many accents a word may miss and still be found, and how many spellings are tried for it.
+*/
+const MAX_MISSING_ACCENTS = 3;
+const MAX_ACCENT_CANDIDATES = 400;
+/**
+Letters Unicode decomposes into another letter and a mark, though they are letters of their own to their readers.
+*/
+const OWN_LETTERS: ReadonlySet<string> = new Set('йїўѓќ');
+/**
+Accented letters Unicode does not decompose.
+*/
+const UNDECOMPOSED_LETTERS: ReadonlyMap<string, string> = new Map([['đ', 'd'], ['ł', 'l'], ['ø', 'o']]);
 
 /**
 The two files of a Hunspell dictionary, decoded as UTF-8.
@@ -39,7 +60,7 @@ export interface HunspellDictionaryFiles {
 /**
 How a dictionary is parsed.
 */
-export interface ParseHunspellDictionaryParams extends HunspellDictionaryFiles {
+export interface HunspellDictionaryParseParams extends HunspellDictionaryFiles {
   /**
   Awaited every few thousand lines, so a dictionary of hundreds of thousands of words does not hold the main thread.
   */
@@ -103,6 +124,10 @@ word Hunspell would refuse may be accepted.
 */
 class AffixRules {
   public readonly compoundMin: number;
+  /**
+  The flags affixes themselves carry: only an affix with one of these can follow another affix.
+  */
+  public readonly continuationFlags = new Set<string>();
   public readonly inputConversions: readonly Replacement[];
   public readonly isFullStrip: boolean;
   public longestPrefix = 0;
@@ -177,7 +202,7 @@ class AffixRules {
   A word without the characters the dictionary says to ignore, such as a stress mark or a vowel point.
   */
   public stripIgnored(word: string): string {
-    return this.ignoredCharacters.size === 0 ? word : [...word].filter((character) => !this.ignoredCharacters.has(character)).join('');
+    return this.ignoredCharacters.size === 0 ? word : getCharacters(word).filter((character) => !this.ignoredCharacters.has(character)).join('');
   }
 
   private addAffix(isPrefix: boolean, flag: string, fields: readonly string[]): void {
@@ -198,6 +223,9 @@ class AffixRules {
       isCrossProduct: this.crossProducts.get(affixKey) === true,
       removed: removed === '0' ? '' : removed
     };
+    for (const continuationFlag of affix.flags) {
+      this.continuationFlags.add(continuationFlag);
+    }
     const affixes = isPrefix ? this.prefixes : this.suffixes;
     const sameAffixes = affixes.get(added);
     if (sameAffixes) {
@@ -221,10 +249,14 @@ class AffixRules {
         return text.split(',').filter((flag) => flag !== '');
       }
       default: {
-        return [...text];
+        return getCharacters(text);
       }
     }
   }
+}
+
+function at(row: readonly number[], index: number): number {
+  return ensureNonNullable(row[index]);
 }
 
 /**
@@ -235,6 +267,14 @@ It keeps the dictionary's words as they are written and takes the affixes off a 
 does, rather than expanding every form first: a Ukrainian dictionary holds millions of forms.
 */
 export class HunspellDictionary {
+  /**
+  Each plain letter with the accented letters of the language it may stand for.
+  */
+  private readonly accentedLetters = new Map<string, string[]>();
+  /**
+  The letters the language is written in, in lower case.
+  */
+  private readonly alphabet = new Set<string>();
   private readonly rules: AffixRules;
   /**
   The flags of each word, one set per line that holds it.
@@ -248,20 +288,61 @@ export class HunspellDictionary {
   /**
   Parses the two files of a dictionary.
   */
-  public static async parse(params: ParseHunspellDictionaryParams): Promise<HunspellDictionary> {
+  public static async parse(params: HunspellDictionaryParseParams): Promise<HunspellDictionary> {
     const dictionary = new HunspellDictionary(new AffixRules(params.affixes));
     const singleFlags = new Map<ReadonlySet<string>, readonly ReadonlySet<string>[]>();
     const { words } = params;
+    const letterCounts = new Uint32Array(CODE_UNIT_COUNT);
     let lineCount = 0;
     // The first line holds the count of the words.
     for (let start = getNextLineStart(words, 0); start < words.length; start = getNextLineStart(words, start)) {
-      dictionary.addLine(words.slice(start, getNextLineStart(words, start)), singleFlags);
+      dictionary.addLine(words.slice(start, getNextLineStart(words, start)), singleFlags, letterCounts);
       lineCount++;
       if (lineCount % PARSE_CHUNK_SIZE === 0) {
         await params.yieldIfDue?.();
       }
     }
+    dictionary.readAlphabet(letterCounts);
     return dictionary;
+  }
+
+  /**
+  Whether the dictionary's language is written in every letter of a word, so its silence about the word means something:
+  an English dictionary cannot judge a Ukrainian word, nor a Polish one with `ż` in it.
+  */
+  public canJudge(word: string): boolean {
+    return getCharacters(this.toLowerCase(word.normalize('NFC'))).every((character) => !/\p{L}/u.test(character) || this.alphabet.has(character));
+  }
+
+  /**
+  The dictionary's spelling of a word written without its accents, such as `reunión` for `reunion`, or `null` when
+  accents are not what the word lacks.
+  */
+  public findAccented(word: string): null | string {
+    const normalized = this.normalize(word);
+    let candidates = [{ letters: getCharacters(this.toLowerCase(normalized)), nextIndex: 0 }];
+    let triedCount = 0;
+    for (let accentCount = 0; accentCount < MAX_MISSING_ACCENTS; accentCount++) {
+      const nextCandidates: typeof candidates = [];
+      for (const { letters, nextIndex } of candidates) {
+        for (let index = nextIndex; index < letters.length; index++) {
+          for (const accented of this.accentedLetters.get(ensureNonNullable(letters[index])) ?? []) {
+            const candidateLetters = [...letters.slice(0, index), accented, ...letters.slice(index + 1)];
+            const candidate = this.matchCase(candidateLetters.join(''), normalized);
+            if (this.has(candidate)) {
+              return convert(candidate, this.rules.outputConversions);
+            }
+            triedCount++;
+            if (triedCount >= MAX_ACCENT_CANDIDATES) {
+              return null;
+            }
+            nextCandidates.push({ letters: candidateLetters, nextIndex: index + 1 });
+          }
+        }
+      }
+      candidates = nextCandidates;
+    }
+    return null;
   }
 
   /**
@@ -328,8 +409,9 @@ export class HunspellDictionary {
   /**
   @param line - A line of the `.dic` file.
   @param singleFlags - The one-set list of each flag set, shared by every word that has only that set.
+  @param letterCounts - How often each code unit occurs in the words, by its value.
   */
-  private addLine(line: string, singleFlags: Map<ReadonlySet<string>, readonly ReadonlySet<string>[]>): void {
+  private addLine(line: string, singleFlags: Map<ReadonlySet<string>, readonly ReadonlySet<string>[]>, letterCounts: Uint32Array): void {
     // Morphological fields follow a tab, or a space and a two-letter tag.
     const entry = line.replace(/(?:\t| +[a-z]{2}:).*$/su, '').trim();
     if (entry === '') {
@@ -337,6 +419,10 @@ export class HunspellDictionary {
     }
     const { flags: flagText, word: rawWord } = splitWordAndFlags(entry);
     const word = this.rules.stripIgnored(rawWord);
+    for (let index = 0; index < word.length; index++) {
+      const codeUnit = ensureNonNullable(word.codePointAt(index));
+      letterCounts[codeUnit] = (letterCounts[codeUnit] ?? 0) + 1;
+    }
     const flags = this.rules.parseFlags(flagText);
     const known = this.words.get(word);
     if (known) {
@@ -384,16 +470,20 @@ export class HunspellDictionary {
         continue;
       }
       for (const flags of this.getHomonyms(stem)) {
-        if ((flags.has(suffix.flag) || prefix?.flags.has(suffix.flag)) && takesPrefix(prefix, flags, [suffix])) {
+        if ((flags.has(suffix.flag) || prefix?.flags.has(suffix.flag)) && canTakePrefix(prefix, flags, [suffix])) {
           yield { flags, prefix, suffixes: [suffix] };
         }
+      }
+      // Few dictionaries stack suffixes, and looking for a second one is most of the cost of a word it does not know.
+      if (!this.rules.continuationFlags.has(suffix.flag)) {
+        continue;
       }
       for (const inner of this.stripSuffix(stem)) {
         if (!inner.suffix.flags.has(suffix.flag)) {
           continue;
         }
         for (const flags of this.getHomonyms(inner.stem)) {
-          if (flags.has(inner.suffix.flag) && takesPrefix(prefix, flags, [inner.suffix, suffix])) {
+          if (flags.has(inner.suffix.flag) && canTakePrefix(prefix, flags, [inner.suffix, suffix])) {
             yield { flags, prefix, suffixes: [inner.suffix, suffix] };
           }
         }
@@ -413,7 +503,8 @@ export class HunspellDictionary {
       return true;
     }
     const min = this.rules.compoundMin;
-    for (let end = start + min; partCount < MAX_COMPOUND_PARTS - 1 && end <= word.length - min; end++) {
+    const lastEnd = partCount < MAX_COMPOUND_PARTS - 1 ? word.length - min : 0;
+    for (let end = start + min; end <= lastEnd; end++) {
       if (this.isCompoundPart(word.slice(start, end), start === 0 ? 'COMPOUNDBEGIN' : 'COMPOUNDMIDDLE') && this.canCompound(word, end, partCount + 1, failures)) {
         return true;
       }
@@ -517,7 +608,14 @@ export class HunspellDictionary {
 
   private isSuggestible(text: string, canBeCompound: boolean): boolean {
     const noSuggestFlag = this.rules.getOption('NOSUGGEST');
-    return text.split(' ').every((word) => this.isForm(word, false, canBeCompound) && !this.getHomonyms(word).some((flags) => flags.has(noSuggestFlag)));
+    return text.split(' ').every((word) => this.isForm(word, false, canBeCompound) && this.getHomonyms(word).every((flags) => !flags.has(noSuggestFlag)));
+  }
+
+  /**
+  Whether the language has a dotted and a dotless `i`, which upper-case differently.
+  */
+  private isTurkic(): boolean {
+    return TURKIC_LANGUAGES.has(this.rules.getOption('LANG').replace(/[-_].*$/u, ''));
   }
 
   /**
@@ -527,10 +625,7 @@ export class HunspellDictionary {
     const flag = this.rules.getOption('NEEDAFFIX');
     const { flags, prefix } = analysis;
     const suffix = analysis.suffixes.at(-1);
-    if (!prefix && !suffix) {
-      return flags.has(flag);
-    }
-    return [prefix, suffix].every((affix) => !affix || affix.flags.has(flag));
+    return prefix || suffix ? [prefix, suffix].every((affix) => !affix || affix.flags.has(flag)) : flags.has(flag);
   }
 
   private matchCase(suggestion: string, word: string): string {
@@ -542,6 +637,32 @@ export class HunspellDictionary {
 
   private normalize(word: string): string {
     return this.rules.stripIgnored(convert(word.normalize('NFC'), this.rules.inputConversions));
+  }
+
+  /**
+  Takes the language's letters from how often each occurs in its words.
+  */
+  private readAlphabet(letterCounts: Uint32Array): void {
+    const counts = new Map<string, number>();
+    for (const [codeUnit, count] of letterCounts.entries()) {
+      const letter = String.fromCodePoint(codeUnit);
+      if (count === 0 || !/\p{L}/u.test(letter)) {
+        continue;
+      }
+      const lower = this.toLowerCase(letter);
+      counts.set(lower, (counts.get(lower) ?? 0) + count);
+    }
+    const minCount = Math.max(0, ...counts.values()) / RARE_LETTER_RATIO;
+    for (const [letter, count] of counts) {
+      if (count < minCount) {
+        continue;
+      }
+      this.alphabet.add(letter);
+      const plain = removeAccent(letter);
+      if (plain !== letter) {
+        this.accentedLetters.set(plain, [...(this.accentedLetters.get(plain) ?? []), letter]);
+      }
+    }
   }
 
   private *stripSuffix(word: string): Generator<StrippedStem> {
@@ -569,13 +690,6 @@ export class HunspellDictionary {
   private toUpperCase(word: string): string {
     return this.isTurkic() ? word.toLocaleUpperCase('tr') : word.toUpperCase();
   }
-
-  /**
-  Whether the language has a dotted and a dotless `i`, which upper-case differently.
-  */
-  private isTurkic(): boolean {
-    return TURKIC_LANGUAGES.has(this.rules.getOption('LANG').replace(/[-_].*$/u, ''));
-  }
 }
 
 /**
@@ -590,8 +704,8 @@ export function getEditDistance(left: string, right: string): number {
     for (let rightIndex = 1; rightIndex <= right.length; rightIndex++) {
       const isSame = left[leftIndex - 1] === right[rightIndex - 1];
       let distance = Math.min(at(previous, rightIndex) + 1, at(current, rightIndex - 1) + 1, at(previous, rightIndex - 1) + (isSame ? 0 : 1));
-      if (leftIndex > 1 && rightIndex > 1 && left[leftIndex - 1] === right[rightIndex - 2] && left[leftIndex - 2] === right[rightIndex - 1]) {
-        distance = Math.min(distance, at(beforePrevious, rightIndex - 2) + 1);
+      if (leftIndex > 1 && rightIndex > 1 && left[leftIndex - 1] === right[rightIndex - SWAPPED_LETTER_COUNT] && left[leftIndex - SWAPPED_LETTER_COUNT] === right[rightIndex - 1]) {
+        distance = Math.min(distance, at(beforePrevious, rightIndex - SWAPPED_LETTER_COUNT) + 1);
       }
       current.push(distance);
     }
@@ -607,8 +721,11 @@ export function getEditDistance(left: string, right: string): number {
   return MAX_FALLBACK_DISTANCE + 1;
 }
 
-function at(row: readonly number[], index: number): number {
-  return ensureNonNullable(row[index]);
+/**
+Whether a prefix may stand on a word: its dictionary word or one of its suffixes takes it. No prefix always may.
+*/
+function canTakePrefix(prefix: Affix | null, flags: ReadonlySet<string>, suffixes: readonly Affix[]): boolean {
+  return !prefix || flags.has(prefix.flag) || suffixes.some((suffix) => suffix.flags.has(prefix.flag));
 }
 
 /**
@@ -632,13 +749,20 @@ function createCondition(condition: string, isPrefix: boolean): null | RegExp {
   if (condition === '.') {
     return null;
   }
-  const source = condition.replaceAll(/(?<!\[)\^|[-\\$*+?(){}|/]/gu, String.raw`\$&`);
+  const source = condition.replaceAll(/\[\^|[-\\^$*+?(){}|/]/gu, (text) => text === '[^' ? text : `\\${text}`);
   try {
     return new RegExp(isPrefix ? `^${source}` : `${source}$`, 'u');
   } catch {
     // A condition that does not compile holds nothing back.
     return null;
   }
+}
+
+/**
+The characters of a text by code point, which is how a dictionary counts them.
+*/
+function getCharacters(text: string): string[] {
+  return Array.from(text, (character) => character);
 }
 
 function getNextLineStart(text: string, start: number): number {
@@ -649,9 +773,9 @@ function getNextLineStart(text: string, start: number): number {
 /**
 The words one edit away that need no alphabet: two neighbors swapped, or one letter fewer.
 */
-function *getShorterEdits(word: string): Generator<string> {
+function* getShorterEdits(word: string): Generator<string> {
   for (let index = 0; index < word.length - 1; index++) {
-    yield word.slice(0, index) + word.charAt(index + 1) + word.charAt(index) + word.slice(index + 2);
+    yield word.slice(0, index) + word.charAt(index + 1) + word.charAt(index) + word.slice(index + SWAPPED_LETTER_COUNT);
   }
   for (let index = 0; index < word.length; index++) {
     yield word.slice(0, index) + word.slice(index + 1);
@@ -666,7 +790,14 @@ function hasAffixFlag(analysis: Analysis, flag: string): boolean {
 Reads a table of replacements, whose first line holds its count only. `0` stands for nothing.
 */
 function readReplacements(lines: readonly (readonly string[])[], keyword: string): Replacement[] {
-  return lines.filter((fields) => fields[0] === keyword).slice(1).flatMap(([, from = '', to = '']) => from === '' ? [] : [{ from, to: to === '0' ? '' : to }]);
+  return lines.filter((fields) => fields[0] === keyword).slice(1).flatMap(([, from = '', to = '']) => from === '' ? [] : { from, to: to === '0' ? '' : to });
+}
+
+/**
+A letter without its accent, or the letter itself when it has none or the mark makes it another letter.
+*/
+function removeAccent(letter: string): string {
+  return OWN_LETTERS.has(letter) || !/[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Latin}]/u.test(letter) ? letter : UNDECOMPOSED_LETTERS.get(letter) ?? letter.normalize('NFD').replaceAll(/\p{M}/gu, '');
 }
 
 function sortLongestFirst(replacements: readonly Replacement[]): Replacement[] {
@@ -675,14 +806,10 @@ function sortLongestFirst(replacements: readonly Replacement[]): Replacement[] {
 
 function splitWordAndFlags(entry: string): WordAndFlags {
   // A slash inside a word is written as `\/`.
-  const slashIndex = entry.search(/(?<!\\)\//u);
+  let slashIndex = entry.indexOf('/');
+  while (slashIndex > 0 && entry[slashIndex - 1] === '\\') {
+    slashIndex = entry.indexOf('/', slashIndex + 1);
+  }
   const word = slashIndex === -1 ? entry : entry.slice(0, slashIndex);
   return { flags: slashIndex === -1 ? '' : entry.slice(slashIndex + 1), word: word.replaceAll(String.raw`\/`, '/') };
-}
-
-/**
-Whether a prefix may stand on a word: its dictionary word or one of its suffixes takes it. No prefix always may.
-*/
-function takesPrefix(prefix: Affix | null, flags: ReadonlySet<string>, suffixes: readonly Affix[]): boolean {
-  return !prefix || flags.has(prefix.flag) || suffixes.some((suffix) => suffix.flags.has(prefix.flag));
 }

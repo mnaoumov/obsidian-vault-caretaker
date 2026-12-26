@@ -72,6 +72,16 @@ async function fixture(syntaxCheck: (path: string) => Promise<void>, overrides: 
   return { app, checker, notices, syntaxCheck: syntaxCheckMock };
 }
 
+describe('VaultChecker and the spelling of names', () => {
+  it('ends without a result when its walk is stopped', async () => {
+    const checkTreeInSlices = vi.fn().mockResolvedValue(false);
+    const { checker } = await fixture(() => noopAsync(), { nameSpellingComponent: castTo({ checkTreeInSlices }) });
+    await checker.check(VAULT_SCOPE);
+    expect(checkTreeInSlices).toHaveBeenCalledTimes(1);
+    expect(checker.lastCheck).toBeNull();
+  });
+});
+
 function never(): Promise<void> {
   return new Promise<void>(() => {
     // A file-system operation Obsidian killed can leave a read that never settles.

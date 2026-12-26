@@ -26,8 +26,10 @@ const PLAN: UnambiguousFixPlan = { edits: [{ after: 'b', before: 'a', path: 'Not
 function create(runBulkOperation?: (summary: string, operation: () => Promise<void>) => Promise<void>): Created {
   const applyEdits = vi.fn().mockResolvedValue(undefined);
   const service = new ProblemFixes({
+    addAcceptedWord: vi.fn(),
     addExternalUrlIgnorePattern: vi.fn(),
     app: App.createConfigured__().asOriginalType__(),
+    getNameSuggestions: (): readonly string[] => [],
     getPathRepairScope: (): PathRepairScope => ({ forbiddenCharacterReplacement: '-', maxVaultRootPathLength: 0, platforms: [], shouldNormalizeUnicodeNames: false }),
     getProblems: (): readonly LinkProblem[] => [],
     normalizeUnicodeName: vi.fn(),

@@ -22,12 +22,13 @@ export type CheckGroup =
   | 'misplaced-attachments'
   | 'paths'
   | 'schema'
+  | 'spelling'
   | 'syntax';
 
 /**
 Every group, in the order the settings list them.
 */
-export const RUN_MODE_GROUPS: readonly CheckGroup[] = ['links', 'syntax', 'schema', 'html', 'paths', 'misplaced-attachments', 'community-plugins'];
+export const RUN_MODE_GROUPS: readonly CheckGroup[] = ['links', 'syntax', 'schema', 'html', 'paths', 'spelling', 'misplaced-attachments', 'community-plugins'];
 
 const LINK_ROW_GROUPS: ReadonlySet<CheckGroup> = new Set<CheckGroup>(['links', 'misplaced-attachments']);
 
@@ -41,6 +42,7 @@ export const RUN_MODE_GROUP_LABELS: Readonly<Record<CheckGroup, string>> = {
   'misplaced-attachments': 'Misplaced attachments',
   'paths': 'File and folder names',
   'schema': 'Property schemas',
+  'spelling': 'Spelling in file and folder names',
   'syntax': 'Syntax'
 };
 
@@ -94,6 +96,11 @@ export function getCheckGroup(check: ProblemCheck): CheckGroup {
     }
     case 'missing-community-plugin': {
       return 'community-plugins';
+    }
+    case 'misspelled-name':
+    case 'mixed-script-name':
+    case 'unaccented-name': {
+      return 'spelling';
     }
     default: {
       return 'syntax';

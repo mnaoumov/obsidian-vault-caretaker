@@ -43,6 +43,8 @@ import {
   PROBLEM_SEVERITY_LABELS,
   ProblemSeverity
 } from './problem-severity.ts';
+import { SPELLING_DICTIONARY_HOST } from './spelling-dictionary-loader.ts';
+import { SPELLING_LANGUAGES } from './spelling-languages.ts';
 import {
   REPORTABLE_URL_STATUSES,
   URL_STATUS_LABELS
@@ -363,6 +365,57 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         }
       }),
       this.settingEx({
+        desc: `The languages your file and folder names are written in. A word is right when the dictionary of any chosen language knows it, and a word in an alphabet none of them uses is not checked. Each dictionary (0.5 to 10 MB) is downloaded once per device from ${SPELLING_DICTIONARY_HOST}, only while one of the spelling checks is on; no name is ever sent.`,
+        name: 'Spelling: languages',
+        render: (setting) => {
+          setting.addMultipleDropdown((dropdown) => {
+            dropdown.addOptions(Object.fromEntries(SPELLING_LANGUAGES.map((language) => [language.code, language.name])));
+            this.bind({ propertyName: 'spellingLanguages', valueComponent: dropdown });
+          });
+        },
+        visible: () => this.isSpellingCheckEnabled()
+      }),
+      this.settingEx({
+        desc: 'Words the spelling checks take as right, one per line, in any letter case, such as names of people and products. The Add to accepted words quick fix adds to this list.',
+        name: 'Spelling: accepted words',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'acceptedWords', valueComponent: multipleText });
+          });
+        },
+        visible: () => this.isSpellingCheckEnabled()
+      }),
+      this.settingEx({
+        desc: 'Check the spelling of names in these paths only, one path, folder, glob or /regular expression/ per line, as in Ignore paths in Problems. Leave empty to check every name.',
+        name: 'Spelling: include paths',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'spellingIncludePaths', valueComponent: multipleText });
+          });
+        },
+        visible: () => this.isSpellingCheckEnabled()
+      }),
+      this.settingEx({
+        desc: 'Never check the spelling of names in these paths, one per line, even in an included one. A folder is skipped with everything in it. To skip every folder of one name, however deep, write **/ before it: **/!!files.',
+        name: 'Spelling: exclude paths',
+        render: (setting) => {
+          setting.addMultipleText((multipleText) => {
+            this.bind({ propertyName: 'spellingExcludePaths', valueComponent: multipleText });
+          });
+        },
+        visible: () => this.isSpellingCheckEnabled()
+      }),
+      this.settingEx({
+        desc: 'Check the spelling of attachment names too. Off: only the names of notes and folders are checked.',
+        name: 'Spelling: check attachment names',
+        render: (setting) => {
+          setting.addToggle((toggle) => {
+            this.bind({ propertyName: 'shouldCheckAttachmentNameSpelling', valueComponent: toggle });
+          });
+        },
+        visible: () => this.isSpellingCheckEnabled()
+      }),
+      this.settingEx({
         desc: 'When a check command runs, also ask each website linked from the checked notes whether the page still opens. This sends a request to every site the notes link, which uses data and tells each site which of its pages the notes hold. Nothing is sent until a check command runs.',
         name: 'Check web addresses',
         render: (setting) => {
@@ -451,6 +504,13 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         });
       }
     });
+  }
+
+  /**
+  Whether the settings of the spelling checks matter.
+  */
+  private isSpellingCheckEnabled(): boolean {
+    return !isGroupOff('spelling', this.pluginSettingsComponent.settings);
   }
 }
 

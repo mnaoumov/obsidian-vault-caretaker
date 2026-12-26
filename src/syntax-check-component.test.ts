@@ -467,7 +467,7 @@ describe('ProblemFixes syntax fix', () => {
     engine.setSyntaxIssues(file.path, findSyntaxIssues(SWALLOWED));
     const notify = vi.fn();
     const repairs = new AutoRepairComponent({ app: original, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(original, 'vault-caretaker') });
-    const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app: original, getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
+    const fixes = new ProblemFixes({ addAcceptedWord: vi.fn(), addExternalUrlIgnorePattern: vi.fn(), app: original, getNameSuggestions: (): readonly string[] => [], getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
     return { app, fixes, notify, problem: ensureNonNullable(engine.getProblems(file.path)[0]) };
   }
 
@@ -504,7 +504,7 @@ describe('ProblemFixes syntax fix', () => {
     const { engine, file } = await fixture();
     engine.setSyntaxIssues(file.path, findSyntaxIssues('a `b\n'));
     const original = engine.getProblems(file.path)[0];
-    const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app: castTo(null), getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => [], normalizeUnicodeName: vi.fn(), notify: vi.fn(), repairs: castTo(null) });
+    const fixes = new ProblemFixes({ addAcceptedWord: vi.fn(), addExternalUrlIgnorePattern: vi.fn(), app: castTo(null), getNameSuggestions: (): readonly string[] => [], getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => [], normalizeUnicodeName: vi.fn(), notify: vi.fn(), repairs: castTo(null) });
     expect(await fixes.getFixes(ensureNonNullable(original))).toEqual([]);
   });
 });

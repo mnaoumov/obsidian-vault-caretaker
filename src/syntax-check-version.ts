@@ -17,12 +17,12 @@ fingerprint the test prints.
 /**
 Raised whenever the syntax checks can judge the same text differently.
 */
-export const SYNTAX_CHECK_VERSION = 1;
+export const SYNTAX_CHECK_VERSION = 2;
 
 /**
 The hash of the syntax checks' sources the current {@link SYNTAX_CHECK_VERSION} was confirmed against.
 */
-export const SYNTAX_CHECK_FINGERPRINT = '69f2f6f0af840fa1';
+export const SYNTAX_CHECK_FINGERPRINT = '41c81808bdf5d14d';
 
 /**
 The version string a kept syntax result carries.

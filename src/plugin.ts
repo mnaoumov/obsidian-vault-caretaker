@@ -26,6 +26,7 @@ import { PluginBase } from '@mnaoumov/obsidian-lib/plugin/plugin';
 import { PluginEventSourceImpl } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import { getLoadedViewOfType } from '@mnaoumov/obsidian-lib/view-of-type';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
+import { yieldToEventLoop } from '@mnaoumov/typescript-lib/event-loop-turn';
 import { noop } from '@mnaoumov/typescript-lib/function';
 import {
   castTo,
@@ -49,6 +50,7 @@ import type { ExternalUrlCheckSettings } from './external-url-check-component.ts
 import type { OriginalNamePreservation } from './incompatible-path-fixer.ts';
 import type { LinkProblem } from './link-model.ts';
 import type { LinkProblemVerdict } from './link-problem-verification.ts';
+import type { NameSpellingScope } from './name-spelling-component.ts';
 import type {
   PathRepairScope,
   UnambiguousFixPlan
@@ -117,6 +119,7 @@ import { LinkEngine } from './link-engine.ts';
 import { verifyLinkProblem } from './link-problem-verification.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
+import { NameSpellingComponent } from './name-spelling-component.ts';
 import { NoteSeverityComponent } from './note-severity-component.ts';
 import { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import {
@@ -142,6 +145,11 @@ import {
 import { ReadableBlockIdComponent } from './readable-block-id-component.ts';
 import { RenameHandlerBatchComponent } from './rename-handler-batch-component.ts';
 import { showRepairNotice } from './repair-notice.ts';
+import {
+  downloadText,
+  SPELLING_DICTIONARY_STORE_ID,
+  SpellingDictionaryLoader
+} from './spelling-dictionary-loader.ts';
 import { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import { SyntaxCheckComponent } from './syntax-check-component.ts';
 import { SYNTAX_RESULT_VERSION } from './syntax-check-version.ts';
@@ -174,6 +182,9 @@ const GROUP_REFRESHERS: Readonly<Record<SingleRefreshGroup, (checks: CheckCompon
   'schema': (checks) => {
     checks.frontmatterSchemaComponent?.refresh();
   },
+  'spelling': (checks) => {
+    checks.nameSpellingComponent?.refresh();
+  },
   'syntax': (checks) => {
     checks.syntaxCheckComponent.refresh();
   }
@@ -188,12 +199,13 @@ interface AppliedSettings {
   readonly runModes: CheckRunModeSettings;
   readonly schemaRules: string;
   readonly severityRules: string;
+  readonly spellingRules: string;
 }
 
 /**
 The components that judge the vault, which a mode change restarts.
 */
-type CheckComponents = Pick<VaultCheckerConstructorParams, 'communityPluginComponent' | 'externalUrlCheckComponent' | 'frontmatterSchemaComponent' | 'htmlCheckComponent' | 'misplacedAttachmentComponent' | 'pathCompatibilityComponent' | 'syntaxCheckComponent'>;
+type CheckComponents = Pick<VaultCheckerConstructorParams, 'communityPluginComponent' | 'externalUrlCheckComponent' | 'frontmatterSchemaComponent' | 'htmlCheckComponent' | 'misplacedAttachmentComponent' | 'nameSpellingComponent' | 'pathCompatibilityComponent' | 'syntaxCheckComponent'>;
 
 const GITHUB_REPO = 'mnaoumov/obsidian-vault-caretaker';
 
@@ -254,6 +266,17 @@ export class Plugin extends PluginBase {
   private readonly sharedPathRuleCache = new PathRuleCache();
   private startupScanScheduler: null | StartupScanScheduler = null;
   private vaultChecker: null | VaultChecker = null;
+
+  /**
+  Adds one word to the accepted words of the spelling check, unless it is there already, and saves the settings.
+  */
+  public async addAcceptedWord(word: string): Promise<void> {
+    await this.settingsComponent?.editAndSave((settings) => {
+      if (!settings.acceptedWords.includes(word)) {
+        settings.acceptedWords = [...settings.acceptedWords, word];
+      }
+    });
+  }
 
   /**
   Adds one line to the web address ignore list, unless it is there already, and saves the settings.
@@ -543,6 +566,25 @@ export class Plugin extends PluginBase {
         scheduler
       })
     );
+    const nameSpellingComponent = this.addChild(
+      new NameSpellingComponent({
+        app: this.app,
+        engine: this.linkEngine,
+        getScope: (): NameSpellingScope => getNameSpellingScope(this.pluginSettings),
+        loader: new SpellingDictionaryLoader({
+          download: downloadText,
+          onDownload: (language): void => {
+            this.pluginNoticeComponent.showNotice(`Downloading the ${language.name} spelling dictionary.`);
+          },
+          openStore: (): Promise<LocalDataStore> => LocalDataStore.open({ pluginId: this.manifest.id, storeId: SPELLING_DICTIONARY_STORE_ID, vaultId: this.app.appId }),
+          yieldToEventLoop
+        }),
+        notify: (message): void => {
+          this.pluginNoticeComponent.showNotice(message);
+        },
+        scheduler
+      })
+    );
     const externalUrlCheckComponent = this.addChild(
       new ExternalUrlCheckComponent({
         app: this.app,
@@ -552,7 +594,7 @@ export class Plugin extends PluginBase {
         userAgent: `Mozilla/5.0 (compatible; ObsidianVaultCaretaker/${this.manifest.version}; +https://github.com/mnaoumov/obsidian-vault-caretaker)`
       })
     );
-    const checks: CheckComponents = { communityPluginComponent, externalUrlCheckComponent, frontmatterSchemaComponent, htmlCheckComponent: this.htmlCheckComponent, misplacedAttachmentComponent, pathCompatibilityComponent, syntaxCheckComponent };
+    const checks: CheckComponents = { communityPluginComponent, externalUrlCheckComponent, frontmatterSchemaComponent, htmlCheckComponent: this.htmlCheckComponent, misplacedAttachmentComponent, nameSpellingComponent, pathCompatibilityComponent, syntaxCheckComponent };
     this.vaultChecker = new VaultChecker({
       abortSignal: this.abortSignalComponent.abortSignal,
       app: this.app,
@@ -614,9 +656,11 @@ export class Plugin extends PluginBase {
     this.readableBlockIdComponent = readableBlockIdComponent;
     this.registerEditorExtension(castTo(readableBlockIdComponent.extension));
     this.problemFixes = new ProblemFixes({
+      addAcceptedWord: (word): Promise<void> => this.addAcceptedWord(word),
       addExternalUrlIgnorePattern: (pattern): Promise<void> => this.addExternalUrlIgnorePattern(pattern),
       app: this.app,
       getFolderNoteFileNames: (): readonly string[] => this.pluginSettings.folderNoteFileNames,
+      getNameSuggestions: (word): readonly string[] => nameSpellingComponent.suggest(word),
       getPathRepairScope: (): PathRepairScope => this.getPathRepairScope(),
       getProblems: (): readonly import('./link-model.ts').LinkProblem[] => this.getProblems(),
       normalizeUnicodeName: (file): Promise<UnicodeNormalizationOutcome> => pathCompatibilityComponent.normalizeUnicodeName(file),
@@ -784,6 +828,9 @@ export class Plugin extends PluginBase {
       if (applied.schemaRules !== previous.schemaRules) {
         checks.frontmatterSchemaComponent?.refresh();
       }
+      if (applied.spellingRules !== previous.spellingRules) {
+        checks.nameSpellingComponent?.refresh();
+      }
       if (!isDeepEqual(applied.htmlRules, previous.htmlRules)) {
         checks.htmlCheckComponent.refreshAll();
       }
@@ -887,6 +934,7 @@ export class Plugin extends PluginBase {
     checks.frontmatterSchemaComponent?.refresh();
     checks.pathCompatibilityComponent.refresh();
     checks.communityPluginComponent.refresh();
+    checks.nameSpellingComponent?.refresh();
     checks.htmlCheckComponent.refreshAll();
     // Behind the link snapshot, so the notes are judged once, from its rows, as at start.
     checks.misplacedAttachmentComponent.restart();
@@ -951,7 +999,22 @@ function getAppliedSettings(settings: ReadonlyPluginSettings<PluginSettings>): A
     pathRules: [settings.maxVaultRootPathLength, settings.rememberedWindowsVaultRootPathLength, settings.shouldCheckEveryPlatform, settings.shouldNormalizeUnicodeNames, JSON.stringify(settings.pathCompatibilityExcludePaths), ...settings.pathCompatibilityPlatforms],
     runModes: { checkMode: settings.checkMode, checkRunModes: { ...settings.checkRunModes } },
     schemaRules: JSON.stringify([settings.frontmatterSchemas, isCheckEnabled('frontmatter-schema', settings)]),
-    severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides, settings.reportPath])
+    severityRules: JSON.stringify([settings.checkSeverities, settings.externalUrlSeverities, settings.severityOverrides, settings.reportPath]),
+    spellingRules: JSON.stringify(getNameSpellingScope(settings))
+  };
+}
+
+function getNameSpellingScope(settings: ReadonlyPluginSettings<PluginSettings>): NameSpellingScope {
+  const isDictionaryCheckEnabled = isCheckEnabled('misspelled-name', settings) || isCheckEnabled('unaccented-name', settings);
+  return {
+    acceptedWords: settings.acceptedWords,
+    excludePaths: settings.spellingExcludePaths,
+    includePaths: settings.spellingIncludePaths,
+    isDictionaryCheckEnabled,
+    isEnabled: isDictionaryCheckEnabled || isCheckEnabled('mixed-script-name', settings),
+    languages: settings.spellingLanguages,
+    shouldCheckAttachments: settings.shouldCheckAttachmentNameSpelling,
+    treatAsAttachmentExtensions: settings.treatAsAttachmentExtensions
   };
 }
 

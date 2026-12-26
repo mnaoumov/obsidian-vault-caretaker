@@ -242,7 +242,7 @@ export class ProblemsView extends ItemView {
     this.contentEl.addClass('vault-caretaker-view');
     const controls = this.contentEl.createDiv({ cls: 'vault-caretaker-filters' });
     const kind = controls.createEl('select', { attr: { 'aria-label': 'Problem kind' } });
-    for (const value of ['', 'link', 'embed', 'frontmatter', 'reference', 'syntax', 'schema', 'html', 'external-url', 'misplaced-attachment', 'path', 'community-plugin']) {
+    for (const value of ['', 'link', 'embed', 'frontmatter', 'reference', 'syntax', 'schema', 'html', 'external-url', 'misplaced-attachment', 'path', 'spelling', 'community-plugin']) {
       kind.createEl('option', { text: value || 'All kinds', value });
     }
     kind.value = this.kind;

@@ -110,7 +110,7 @@ async function fixture(files: Readonly<Record<string, string>> = {}): Promise<Fi
     scope = value;
   }
   const repairs = new AutoRepairComponent({ app, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(app, 'vault-caretaker') });
-  const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: getScope, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
+  const fixes = new ProblemFixes({ addAcceptedWord: vi.fn(), addExternalUrlIgnorePattern: vi.fn(), app, getNameSuggestions: (): readonly string[] => [], getPathRepairScope: getScope, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
   return {
     app,
     caches,
@@ -379,7 +379,7 @@ describe('ProblemFixes Unicode form fix', () => {
   it('stores the name in NFC, reports a collision on disk, and offers nothing for a name collision', async () => {
     const { app, engine, getScope, notify } = await fixture({ [NFC_NAME]: '' });
     const normalizeUnicodeName = vi.fn<(file: TAbstractFile) => Promise<UnicodeNormalizationOutcome>>().mockResolvedValueOnce(UnicodeNormalizationOutcome.Normalized).mockResolvedValueOnce(UnicodeNormalizationOutcome.Collision);
-    const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: getScope, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName, notify, repairs: castTo({}) });
+    const fixes = new ProblemFixes({ addAcceptedWord: vi.fn(), addExternalUrlIgnorePattern: vi.fn(), app, getNameSuggestions: (): readonly string[] => [], getPathRepairScope: getScope, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName, notify, repairs: castTo({}) });
     engine.setPathViolations(NFC_NAME, [
       { platform: null, type: PathCompatibilityViolationType.UnicodeNotNormalized },
       { collidingNames: [NFC_NAME, 'Й.md'], platform: PathCompatibilityPlatform.Windows, type: PathCompatibilityViolationType.NameCollision }
@@ -747,7 +747,7 @@ describe('ProblemFixes batched Unicode form fixes', () => {
   async function setup(): Promise<UnicodeFixture> {
     const base = await fixture({ 'A/b.md': '', 'Gone.md': '', [NFC_NAME]: '', 'Note.md': '' });
     const normalizeUnicodeName = vi.fn<(file: TAbstractFile) => Promise<UnicodeNormalizationOutcome>>().mockResolvedValue(UnicodeNormalizationOutcome.Normalized);
-    const fixes = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app: base.app, getPathRepairScope: base.getScope, getProblems: (): readonly LinkProblem[] => base.engine.getAllProblems(), normalizeUnicodeName, notify: base.notify, repairs: castTo({}) });
+    const fixes = new ProblemFixes({ addAcceptedWord: vi.fn(), addExternalUrlIgnorePattern: vi.fn(), app: base.app, getNameSuggestions: (): readonly string[] => [], getPathRepairScope: base.getScope, getProblems: (): readonly LinkProblem[] => base.engine.getAllProblems(), normalizeUnicodeName, notify: base.notify, repairs: castTo({}) });
     for (const path of [NFC_NAME, 'A/b.md', 'A', 'Gone.md']) {
       base.engine.setPathViolations(path, [{ platform: null, type: PathCompatibilityViolationType.UnicodeNotNormalized }]);
     }
