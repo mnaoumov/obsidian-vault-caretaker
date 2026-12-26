@@ -49,4 +49,52 @@ describe('Live editor problems', () => {
     expect(result.hoverText).toContain('Quick fixes');
     expect(result.text).toBe('Caption\n');
   });
+
+  it.each(['theme-dark', 'theme-light'])('shows the hover text in the theme colors under %s', async (themeClass) => {
+    const colors = await evalInObsidian({
+      async callback({ app, lib: { hoverElement, waitUntil }, themeClass: activeThemeClass }) {
+        const source = await app.vault.create('editor-problems-theme-probe.md', '[[Editor problem missing target|Caption]]\n');
+        const leaf = app.workspace.getLeaf(true);
+        const timeoutInMilliseconds = 5000;
+        const body = document.body;
+        const originalClassName = body.className;
+        const probe = body.createDiv();
+        try {
+          body.removeClasses(['theme-dark', 'theme-light']);
+          body.addClass(activeThemeClass);
+          probe.setCssStyles({ backgroundColor: 'var(--background-primary)', color: 'var(--text-normal)' });
+          await leaf.openFile(source, { active: true });
+          await app.workspace.revealLeaf(leaf);
+          await leaf.setViewState({ state: { file: source.path, mode: 'source', source: true }, type: 'markdown' });
+          const cm = (leaf.view as import('obsidian').MarkdownView).editor.cm;
+          await waitUntil({ message: 'the missing link is underlined', predicate: () => cm.dom.querySelector('.vault-caretaker-underline') !== null, timeoutInMilliseconds });
+          const mark = cm.dom.querySelector<HTMLElement>('.vault-caretaker-underline');
+          if (!mark) {
+            throw new Error('Missing underline');
+          }
+          await hoverElement({ element: mark });
+          await waitUntil({ message: 'the hover tooltip opens', predicate: () => document.querySelector('.vault-caretaker-tooltip') !== null, timeoutInMilliseconds });
+          const content = document.querySelector('.vault-caretaker-tooltip');
+          const host = content?.closest('.cm-tooltip');
+          if (!content || !host) {
+            throw new Error('Missing tooltip');
+          }
+          return {
+            background: getComputedStyle(host).backgroundColor,
+            text: getComputedStyle(content).color,
+            themeBackground: getComputedStyle(probe).backgroundColor,
+            themeText: getComputedStyle(probe).color
+          };
+        } finally {
+          probe.remove();
+          body.className = originalClassName;
+          leaf.detach();
+          await app.fileManager.trashFile(source);
+        }
+      },
+      input: { themeClass }
+    });
+    expect(colors.background).toBe(colors.themeBackground);
+    expect(colors.text).toBe(colors.themeText);
+  });
 });
