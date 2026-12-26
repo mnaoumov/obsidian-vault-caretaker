@@ -6,7 +6,6 @@ import type {
   MarkdownFileInfo
 } from 'obsidian';
 
-import { OpenBugReportCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-bug-report-command-handler';
 import { OpenDemoVaultCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/open-demo-vault-command-handler';
 import { UndoBulkOperationCommandHandler } from '@mnaoumov/obsidian-lib/command-handlers/undo-bulk-operation-command-handler';
 import { registerAsyncEvent } from '@mnaoumov/obsidian-lib/components/async-events-component';
@@ -196,6 +195,8 @@ interface AppliedSettings {
 The components that judge the vault, which a mode change restarts.
 */
 type CheckComponents = Pick<VaultCheckerConstructorParams, 'communityPluginComponent' | 'externalUrlCheckComponent' | 'frontmatterSchemaComponent' | 'htmlCheckComponent' | 'misplacedAttachmentComponent' | 'pathCompatibilityComponent' | 'syntaxCheckComponent'>;
+
+const GITHUB_REPO = 'mnaoumov/obsidian-vault-caretaker';
 
 export class Plugin extends PluginBase {
   /**
@@ -431,6 +432,10 @@ export class Plugin extends PluginBase {
 
   public showProblemError(error: unknown): void {
     this.pluginNoticeComponent.showNotice(String(error));
+  }
+
+  protected override getGitHubRepo(): string {
+    return GITHUB_REPO;
   }
 
   protected override async onloadImpl(): Promise<void> {
@@ -694,13 +699,6 @@ export class Plugin extends PluginBase {
     // A new window. It is not registered automatically -- a demo vault without this command can only be
     // Reached by downloading the asset by hand. It hides itself on mobile, so no platform guard is needed.
     await this.commandHandlerComponent.registerCommandHandlers(() => [
-      // `OpenBugReportCommandHandler` opens the bug form in `.github/ISSUE_TEMPLATE/` with the plugin version, the
-      // Obsidian version and the operating system already filled in, which is why it is registered only with the forms.
-      new OpenBugReportCommandHandler({
-        app: this.app,
-        gitHubRepo: 'mnaoumov/obsidian-vault-caretaker',
-        pluginId: this.manifest.id
-      }),
       new OpenDemoVaultCommandHandler({
         app: this.app,
         pluginId: this.manifest.id,
@@ -726,7 +724,7 @@ export class Plugin extends PluginBase {
     this.addChild(
       new PluginSettingsTabComponent({
         commandHandlerComponent: this.commandHandlerComponent,
-        gitHubRepo: 'mnaoumov/obsidian-vault-caretaker',
+        gitHubRepo: GITHUB_REPO,
         plugin: this,
         pluginSettingsTab: new PluginSettingsTab({ plugin: this, pluginSettingsComponent: settingsComponent })
       })

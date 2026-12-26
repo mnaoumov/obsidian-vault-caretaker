@@ -153,8 +153,8 @@ describe('VaultCaretaker', () => {
     expect(Plugin.prototype).toBeInstanceOf(ObsidianPlugin);
   });
 
-  // The plugin's own `onload` runs here, so this proves the command is registered, not only imported.
-  it('registers the Report a bug command', async () => {
+  // The plugin's own `onload` runs here, so this proves that the base class registers the commands for this repository.
+  it('registers the Report a bug, Request a feature and Start a discussion commands', async () => {
     const manifest: PluginManifest = {
       author: 'test',
       description: 'test',
@@ -166,6 +166,8 @@ describe('VaultCaretaker', () => {
     const plugin = new Plugin(App.createConfigured__().asOriginalType__(), manifest);
     await plugin.onload();
     expect(PluginHost.fromOriginalType2__(plugin).commands__.has('report-bug')).toBe(true);
+    expect(PluginHost.fromOriginalType2__(plugin).commands__.has('request-feature')).toBe(true);
+    expect(PluginHost.fromOriginalType2__(plugin).commands__.has('start-discussion')).toBe(true);
     expect(PluginHost.fromOriginalType2__(plugin).commands__.has('sample')).toBe(false);
     expect(PluginHost.fromOriginalType2__(plugin).commands__.has('sample-editor')).toBe(false);
     plugin.unload();
