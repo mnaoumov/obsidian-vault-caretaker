@@ -31,7 +31,7 @@ describe('Kept syntax results', () => {
           return reads.filter((path) => path.startsWith(root)).sort();
         }
         function getSyntaxPaths(): string[] {
-          return plugin.getProblems().filter((problem) => problem.row.kind === 'syntax' && problem.row.sourcePath.startsWith(root)).map((problem) => problem.row.sourcePath);
+          return (plugin.linkEngine?.getAllProblems() ?? []).filter((problem) => problem.row.kind === 'syntax' && problem.row.sourcePath.startsWith(root)).map((problem) => problem.row.sourcePath);
         }
         try {
           await setMode('OnDemand');

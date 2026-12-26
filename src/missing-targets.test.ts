@@ -1,3 +1,4 @@
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { App } from 'obsidian-test-mocks/obsidian';
 import {
   describe,
@@ -18,6 +19,14 @@ import {
 interface ProblemOptions {
   readonly extra?: Partial<LinkProblem>;
   readonly row?: Partial<LinkProblem['row']>;
+}
+
+function classify(classifier: MissingTargetClassifier, problems: readonly LinkProblem[]): (null | string)[] {
+  const paths = problems.map((item) => ensureNonNullable(getMissingFilePath(item)));
+  for (const step of classifier.classify(paths)) {
+    expect(step).toBeUndefined();
+  }
+  return paths.map((path) => classifier.getClass(path));
 }
 
 function problem(link: string, options: ProblemOptions = {}): LinkProblem {
@@ -55,25 +64,45 @@ describe('missing link targets', () => {
     const classifier = new MissingTargetClassifier(app);
     const typo = problem('Meeting nots');
     const planned = problem('Someday project');
-    const heading = problem('Meeting notes#Gone', { row: { targetPath: 'Meeting notes.md' } });
-    const classes = classifier.classify([typo, planned, heading, problem('Meeting nots', { row: { id: 'second' } })]);
-    expect(classes.get(typo)).toBe('near-miss');
-    expect(classes.get(planned)).toBe('planned');
-    expect(classes.has(heading)).toBe(false);
-    expect(classes.size).toBe(3);
+    expect(classify(classifier, [typo, planned, typo])).toEqual(['near-miss', 'planned', 'near-miss']);
 
     const getFiles = vi.spyOn(app.vault, 'getFiles');
-    classifier.classify([typo, planned]);
+    classify(classifier, [typo, planned]);
     expect(getFiles).not.toHaveBeenCalled();
 
     await app.vault.create('Someday projects.md', '');
-    expect(classifier.classify([planned]).get(planned)).toBe('planned');
+    const paths = new Set(['Someday project.md']);
+    expect(classify(classifier, [planned])).toEqual(['planned']);
+    expect(classifier.needsClassifying(paths)).toBe(false);
     classifier.invalidate();
-    // The outdated answer stays available without indexing the vault.
-    expect(classifier.getKnownClasses([planned, heading, problem('New')])).toEqual(new Map([[planned, 'planned']]));
-    expect(classifier.hasUnknown([planned, heading])).toBe(false);
-    expect(classifier.hasUnknown([problem('New')])).toBe(true);
-    expect(classifier.classify([planned]).get(planned)).toBe('near-miss');
+    expect(classifier.needsClassifying(paths)).toBe(true);
+    expect(classifier.needsClassifying(new Set())).toBe(false);
+    expect(classifier.hasUnknown(paths)).toBe(false);
+    expect(classifier.hasUnknown(new Set(['New.md']))).toBe(true);
+
+    // The outdated answer stays available until every one is found again, and a run dropped halfway changes nothing.
+    const steps = classifier.classify(paths);
+    steps.next();
+    expect(classifier.getClass('Someday project.md')).toBe('planned');
+    steps.return();
+    expect(classifier.needsClassifying(paths)).toBe(true);
+    expect(classify(classifier, [planned])).toEqual(['near-miss']);
+    expect(classifier.needsClassifying(paths)).toBe(false);
+  });
+
+  it('stays outdated when the vault changes while it classifies', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    await app.vault.create('Note.md', '');
+    const classifier = new MissingTargetClassifier(app);
+    const paths = new Set(['Someday project.md']);
+    const steps = classifier.classify(paths);
+    steps.next();
+    classifier.invalidate();
+    while (!steps.next().done) {
+      expect(classifier.needsClassifying(paths)).toBe(true);
+    }
+    expect(classifier.getClass('Someday project.md')).toBe('planned');
+    expect(classifier.needsClassifying(paths)).toBe(true);
   });
 
   it('forgets its answers when a note gains or loses aliases or a title, and only then', async () => {
@@ -81,20 +110,20 @@ describe('missing link targets', () => {
     const note = await app.vault.create('Project.md', '---\ntitle: Alpha\n---\n');
     const classifier = new MissingTargetClassifier(app);
     const planned = problem('Roadmap');
-    expect(classifier.classify([planned]).get(planned)).toBe('planned');
+    expect(classify(classifier, [planned])).toEqual(['planned']);
     const getFiles = vi.spyOn(app.vault, 'getFiles');
 
     expect(classifier.onMetadataChanged(note.path, { title: 'Alpha' })).toBe(false);
     expect(classifier.onMetadataChanged('Other.md', undefined)).toBe(false);
-    classifier.classify([planned]);
+    classify(classifier, [planned]);
     expect(getFiles).not.toHaveBeenCalled();
 
     vi.spyOn(app.metadataCache, 'getFileCache').mockReturnValue({ frontmatter: { aliases: ['Roadmap'], title: 'Alpha' } });
     expect(classifier.onMetadataChanged(note.path, { aliases: ['Roadmap'], title: 'Alpha' })).toBe(true);
-    expect(classifier.classify([planned]).get(planned)).toBe('near-miss');
+    expect(classify(classifier, [planned])).toEqual(['near-miss']);
 
     vi.spyOn(app.metadataCache, 'getFileCache').mockReturnValue({});
     classifier.onMetadataChanged(note.path, undefined);
-    expect(classifier.classify([planned]).get(planned)).toBe('planned');
+    expect(classify(classifier, [planned])).toEqual(['planned']);
   });
 });

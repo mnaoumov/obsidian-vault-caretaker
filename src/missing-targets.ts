@@ -47,14 +47,14 @@ export const MISSING_TARGET_CLASS_LABELS: Readonly<Record<MissingTargetClass, st
 };
 
 /**
-Classifies the missing-file links of a problem list, keeping each answer until the vault changes in a way that can
+Classifies the missing files links lead to, keeping each answer until the vault changes in a way that can
 change it: a file created, deleted or renamed, or a note's aliases or title edited.
 
 Git renames are deliberately left out: they load only when the user asks for fixes, and a link with git evidence
 still has a near-miss candidate when its new name is close, so the split stays useful without them.
 */
 export class MissingTargetClassifier {
-  private readonly classes = new Map<string, MissingTargetClass>();
+  private classes = new Map<string, MissingTargetClass>();
   /**
   Whether the vault changed since the answers were found, so the next {@link classify} finds every one again.
   */
@@ -62,7 +62,7 @@ export class MissingTargetClassifier {
   /**
   Each note's aliases and title as last indexed, so an edit elsewhere in a note keeps the cache.
   */
-  private readonly nameSignatures = new Map<string, string>();
+  private nameSignatures = new Map<string, string>();
 
   /**
   @param getFolderNoteFileNames - The file names a folder note is stored under, read for every snapshot.
@@ -70,69 +70,67 @@ export class MissingTargetClassifier {
   public constructor(private readonly app: App, private readonly getFolderNoteFileNames: () => readonly string[] = (): readonly string[] => FOLDER_NOTE_FILE_NAMES) {}
 
   /**
-  Returns the class of every problem that is a link to a missing file; other problems are absent.
+  Classifies the missing paths that have no answer yet, or every one when the answers are outdated, in small steps: it
+  indexes every file of the vault and compares each missing name with every name in it, which takes seconds on a large
+  vault. Outdated answers stay until the last step, and a change of the vault meanwhile leaves the new ones outdated.
   */
-  public classify(problems: readonly LinkProblem[]): Map<LinkProblem, MissingTargetClass> {
-    if (this.isOutdated) {
-      this.classes.clear();
-      this.isOutdated = false;
-    }
-    const unknownPaths = new Set(problems.map((problem) => getMissingFilePath(problem)).filter((path) => path !== null).filter((path) => !this.classes.has(path)));
-    if (unknownPaths.size > 0) {
-      for (const [path, candidates] of new BrokenLinkCandidateFinder(this.collectSnapshot(new Map())).findAll(unknownPaths)) {
-        this.classes.set(path, candidates.length > 0 ? 'near-miss' : 'planned');
+  public *classify(missingPaths: Iterable<string>): Generator<void, void> {
+    const isOutdated = this.isOutdated;
+    this.isOutdated = false;
+    let isFinished = false;
+    try {
+      const classes = isOutdated ? new Map<string, MissingTargetClass>() : this.classes;
+      const unknownPaths = [...missingPaths].filter((path) => !classes.has(path));
+      if (unknownPaths.length > 0) {
+        const { filePaths, ...snapshot } = yield* this.collectSnapshotInSteps(new Map());
+        const finder = new BrokenLinkCandidateFinder({ ...snapshot, filePaths: [] });
+        for (const filePath of filePaths) {
+          finder.addFile(filePath);
+          yield;
+        }
+        for (const [path, candidates] of finder.findEach(unknownPaths)) {
+          classes.set(path, candidates.length > 0 ? 'near-miss' : 'planned');
+          yield;
+        }
+      }
+      this.classes = classes;
+      isFinished = true;
+    } finally {
+      if (!isFinished) {
+        this.isOutdated ||= isOutdated;
       }
     }
-    return this.getKnownClasses(problems);
   }
 
   /**
   Builds the finder's vault snapshot, and records each note's aliases and title for {@link onMetadataChanged}.
   */
   public collectSnapshot(gitRenames: ReadonlyMap<string, GitRename>): BrokenLinkCandidateFinderConstructorParams {
-    const aliasesByPath = new Map<string, readonly string[]>();
-    const titlesByPath = new Map<string, string>();
-    this.nameSignatures.clear();
-    for (const note of this.app.vault.getMarkdownFiles()) {
-      const frontmatter = this.app.metadataCache.getFileCache(note)?.frontmatter;
-      const aliases = parseFrontMatterAliases(frontmatter) ?? [];
-      const title = getTitle(frontmatter);
-      aliasesByPath.set(note.path, aliases);
-      if (title !== null) {
-        titlesByPath.set(note.path, title);
-      }
-      const signature = getNameSignature(aliases, title);
-      if (signature) {
-        this.nameSignatures.set(note.path, signature);
-      }
+    const steps = this.collectSnapshotInSteps(gitRenames);
+    let step = steps.next();
+    while (!step.done) {
+      step = steps.next();
     }
-    return { aliasesByPath, filePaths: this.app.vault.getFiles().map((file) => file.path), folderNoteFileNames: this.getFolderNoteFileNames(), gitRenames, titlesByPath };
+    return step.value;
   }
 
   /**
-  Returns the classes already found, outdated ones included, without indexing the vault: a link to a file not classified
-  yet is absent.
+  Returns the class already found for a missing path, an outdated one included, or `null` when there is none.
   */
-  public getKnownClasses(problems: readonly LinkProblem[]): Map<LinkProblem, MissingTargetClass> {
-    const result = new Map<LinkProblem, MissingTargetClass>();
-    for (const problem of problems) {
-      const path = getMissingFilePath(problem);
-      const missingTargetClass = path === null ? undefined : this.classes.get(path);
-      if (missingTargetClass) {
-        result.set(problem, missingTargetClass);
-      }
-    }
-    return result;
+  public getClass(missingPath: string): MissingTargetClass | null {
+    return this.classes.get(missingPath) ?? null;
   }
 
   /**
-  Says whether a problem is a link to a missing file that has no answer yet.
+  Says whether a missing path has no answer yet.
   */
-  public hasUnknown(problems: readonly LinkProblem[]): boolean {
-    return problems.some((problem) => {
-      const path = getMissingFilePath(problem);
-      return path !== null && !this.classes.has(path);
-    });
+  public hasUnknown(missingPaths: ReadonlySet<string>): boolean {
+    for (const path of missingPaths) {
+      if (!this.classes.has(path)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -140,6 +138,13 @@ export class MissingTargetClassifier {
   */
   public invalidate(): void {
     this.isOutdated = true;
+  }
+
+  /**
+  Says whether {@link classify} would find anything new for these missing paths.
+  */
+  public needsClassifying(missingPaths: ReadonlySet<string>): boolean {
+    return missingPaths.size > 0 && (this.isOutdated || this.hasUnknown(missingPaths));
   }
 
   /**
@@ -155,6 +160,32 @@ export class MissingTargetClassifier {
     this.nameSignatures.set(path, signature);
     this.invalidate();
     return true;
+  }
+
+  private *collectSnapshotInSteps(gitRenames: ReadonlyMap<string, GitRename>): Generator<void, BrokenLinkCandidateFinderConstructorParams> {
+    const nameSignatures = new Map<string, string>();
+    const aliasesByPath = new Map<string, readonly string[]>();
+    const titlesByPath = new Map<string, string>();
+    for (const note of this.app.vault.getMarkdownFiles()) {
+      const frontmatter = this.app.metadataCache.getFileCache(note)?.frontmatter;
+      const aliases = parseFrontMatterAliases(frontmatter) ?? [];
+      const title = getTitle(frontmatter);
+      if (aliases.length > 0) {
+        aliasesByPath.set(note.path, aliases);
+      }
+      if (title !== null) {
+        titlesByPath.set(note.path, title);
+      }
+      const signature = getNameSignature(aliases, title);
+      if (signature) {
+        nameSignatures.set(note.path, signature);
+      }
+      yield;
+    }
+    this.nameSignatures = nameSignatures;
+    const filePaths = this.app.vault.getFiles().map((file) => file.path);
+    yield;
+    return { aliasesByPath, filePaths, folderNoteFileNames: this.getFolderNoteFileNames(), gitRenames, titlesByPath };
   }
 }
 

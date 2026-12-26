@@ -34,3 +34,8 @@ export const SPEED_BUDGET_LONGEST_TASK_IN_MILLISECONDS = 200;
  * How much longer than `Consistent Attachments and Links`' consistency check "Check the entire vault" may take.
  */
 export const SPEED_BUDGET_CHECK_TO_CONSISTENT_ATTACHMENTS_AND_LINKS_RATIO = 1.2;
+
+/**
+ * The longest block of the Problems view's own code while a check runs (the long-task threshold).
+ */
+export const SPEED_BUDGET_PROBLEMS_VIEW_BLOCK_IN_MILLISECONDS = 50;

@@ -77,7 +77,7 @@ describe('Live Problems view and quick fixes', () => {
         await app.vault.createFolder(root);
         const source = await app.vault.create(`${root}/Source.md`, 'Hello [[Never exists|caption]].\n');
         try {
-          await waitUntil({ predicate: () => plugin.getProblems().some((problem) => problem.row.sourcePath === source.path), timeoutInMilliseconds: 8000 });
+          await waitUntil({ predicate: () => (plugin.linkEngine?.getAllProblems() ?? []).some((problem) => problem.row.sourcePath === source.path), timeoutInMilliseconds: 8000 });
           const leaf = app.workspace.getRightLeaf(false);
           if (!leaf) {
             throw new Error('No sidebar leaf');
@@ -102,7 +102,7 @@ describe('Live Problems view and quick fixes', () => {
           view.contentEl.querySelector<HTMLButtonElement>('.vault-caretaker-open')?.click();
           await waitUntil({ predicate: () => app.workspace.activeEditor?.file?.path === source.path && app.workspace.activeEditor.editor?.getSelection() === '[[Never exists|caption]]', timeoutInMilliseconds: 8000 });
           const selection = app.workspace.activeEditor?.editor?.getSelection();
-          const problem = plugin.getProblems().find((item) => item.row.sourcePath === source.path);
+          const problem = (plugin.linkEngine?.getAllProblems() ?? []).find((item) => item.row.sourcePath === source.path);
           if (!problem || !plugin.problemFixes) {
             throw new Error('Missing problem');
           }

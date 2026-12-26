@@ -23,6 +23,7 @@ The benchmark generates a vault of that size and shape (`scripts/speed-budget-gl
 | A change of one check group's run mode (not links) | The group's own pass only | Every other group keeps its problems. A change of the links group or of the master mode still restarts every check. |
 | One edited note | No task longer than both 200 ms and the longest of the same edit with the plugin off | Typing must not lag. |
 | Longest main-thread task | 200 ms | Past it a typed key visibly lags. 100 ms (the RAIL bound) or 50 ms (the long-task threshold) would measure Obsidian's own metadata and layout work, which makes tasks over 100 ms on a vault this size. |
+| One block of the Problems view's own work, with 79,100 problems listed | 50 ms | The view stays open while a scan or a check publishes note after note, so its work must never be a long task of its own. |
 
 The longest-task line leaves out the tasks that start inside the `enablePlugin` call: loading the plugin has its own line, `onload`.
 
@@ -83,6 +84,19 @@ The forward line was first run on 2026-12-20, before that throttle. With the plu
 On 2026-12-20, with 3.1.0 installed through Obsidian's own updater (41,151 notes), `onload` took 122, 3,476 and 101 ms over three reloads. The slow one spent 2,774 ms on one adapter read of `data.json` with no long task over 260 ms, so it was the disk, not the plugin. A renderer trace of one check (the `Tracing` domain through `require('@electron/remote').getCurrentWebContents().debugger`, streamed to a file with `transferMode: 'ReturnAsStream'` so the trace never sits in the renderer heap) showed what the profiler could not. The check's 0.5-0.7 s tasks are each one memory-reducing full collection (`MajorGC`, `V8.GCFinalizeMCReduceMemory`, 478-675 ms, about a third of it ephemeron marking, which is WeakMap entries) of the 2 GB renderer heap, and its 1.1 s task is JavaScript run from an IPC message (`Receive mojo message`), with none of this plugin's frames. A collection lands in whatever task runs at the moment, so the step attribution sometimes charges one to this plugin: one 517 ms task showed 495 ms inside `runStep`'s synchronous part, which holds no work of that size. The garbage that this plugin made per note was the part to cut. Under `Advanced Debug Mode`'s long stack traces, which capture a stack for every `setTimeout`, `addEventListener` and `then`, `runStep`'s per-note timer, abort listener and `Promise.race` cost 1,272-1,387 ms of a 10.9-12.2 s profiled check. `src/step-watchdog.ts`'s `StepWatchdog` now arms one interval and one abort listener per check and awaits each step, and two profiled checks of that build spent 61-90 ms in `runStep`, with `Advanced Debug Mode`'s own time down from 1.2 s to under 0.1 s and `PatchedError` from 0.69 s to 0.02-0.04 s. Without that plugin the old timer cost about 0.08 s per check (2026-12-13), which is why the earlier measurement found nothing to save.
 
 Two runs on the same quiet machine, minutes apart, differ by up to 40% in wall time, which is why the time lines carry a 1.5 margin and the check is compared with a reference timed in the same run.
+
+## The Problems view
+
+`src/problems-view-speed.desktop-performance.integration.test.ts` lists two syntax problems for every note of the vault and 3,000 planned links, sets eight `ignoredPaths` entries, and times the view's own synchronous blocks while a scan publishes them, on five refreshes, on opening and during "Check the entire vault". It prints the steps of the longest block, so a line over budget names its cause. Run it alone, on a quiet machine: `npm run build`, then `npx vitest run --project=integration-tests:desktop-performance src/problems-view-speed`. The budget holds each block's processor time on the main thread (`process.threadCpuUsage`, which counts in steps of 15.6 ms on Windows), and the elapsed time is printed beside it: under a processor cap shared with other runs a block is paused in the middle, so on 2026-12-24 the same 2 ms classification step took up to 193 ms of elapsed time. On a quiet machine the two are the same.
+
+| Longest block of the view | Before (3.2.0, elapsed) | Sliced, first build (elapsed) | Final build (processor time; elapsed under a heavily shared cap) |
+| --- | --- | --- | --- |
+| A scan publishing 76,100 problems | 3,777 ms | 33 ms | 48 ms (301 ms) |
+| Refresh | 205 ms | 19 ms | 16 ms (295 ms) |
+| Opening the view | not measured | 101 ms | 31 ms (260 ms) |
+| "Check the entire vault" | 3,240 ms | 48 ms | 47 ms (534 ms) |
+
+All on 2026-12-24. Over the whole check the view worked 130 s before and 53 s in the first sliced build, which grouped the whole list again for every few groups drawn; keeping the groups until all are drawn took it to 4.7 s. The final build has no run on a quiet machine yet, so its elapsed times say nothing. The setup test of its run failed on a dropped CDP connection after the notes were made; the four measured phases ran on the full list.
 
 ## Recheck triggers
 

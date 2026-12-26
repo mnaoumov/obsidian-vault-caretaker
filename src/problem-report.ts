@@ -14,7 +14,7 @@ import type { ProblemSeverity } from './problem-severity.ts';
 import { describeScope } from './check-scope.ts';
 import {
   describeLocation,
-  groupProblems,
+  groupProblemsByKind,
   PROBLEM_KIND_LABELS
 } from './problem-filter.ts';
 import {
@@ -72,7 +72,7 @@ export function buildProblemReport(params: BuildProblemReportParams): string {
     `${String(problems.length)} problem(s) in ${describeScope(scope)}, exported ${createdAt.toLocaleString()}.`,
     ''
   ];
-  for (const [kind, kindProblems] of groupProblems(problems, { folder: '', ignoredPaths: [], kind: '' }, 'kind')) {
+  for (const [kind, kindProblems] of groupProblemsByKind(problems)) {
     lines.push(`## ${PROBLEM_KIND_LABELS[kind as LinkProblem['row']['kind']]} (${String(kindProblems.length)})`, '');
     for (const problem of kindProblems.slice(0, REPORT_SECTION_LIMIT)) {
       const severity = PROBLEM_SEVERITY_LABELS[getSeverity(problem)];

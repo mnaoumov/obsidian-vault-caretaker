@@ -5,16 +5,41 @@ import {
 } from 'vitest';
 
 import type { LinkProblem } from './link-model.ts';
+import type {
+  ProblemFilter,
+  ProblemGrouping
+} from './problem-filter.ts';
 
 import {
-  groupProblems,
-  isIgnoredPath
+  groupListedProblems,
+  groupProblemsByKind,
+  isIgnoredPath,
+  orderProblems
 } from './problem-filter.ts';
+import { ProblemList } from './problem-list.ts';
 import {
   DEFAULT_SEVERITY_SETTINGS,
   getProblemSeverity,
   ProblemSeverity
 } from './problem-severity.ts';
+
+interface GroupOptions {
+  readonly filter?: Partial<ProblemFilter>;
+  readonly grouping?: ProblemGrouping;
+  readonly ignoredPaths?: readonly string[];
+}
+
+function group(items: readonly LinkProblem[], options: GroupOptions = {}): Map<string, readonly LinkProblem[]> {
+  const list = new ProblemList({
+    getIgnoredPaths: (): readonly string[] => options.ignoredPaths ?? [],
+    getLevel: (item): ProblemSeverity => getProblemSeverity(item, DEFAULT_SEVERITY_SETTINGS),
+    getPaths: (): Iterable<string> => items.map((item) => item.row.sourcePath),
+    getProblems: (path): readonly LinkProblem[] => items.filter((item) => item.row.sourcePath === path)
+  });
+  list.reset();
+  list.update();
+  return new Map([...groupListedProblems(list.paths, { folder: '', kind: '', ...options.filter }, options.grouping ?? 'file')].map(([key, listed]) => [key, listed.map((item) => item.problem)]));
+}
 
 function problem(path: string, offset: null | number, kind: LinkProblem['row']['kind'] = 'link'): LinkProblem {
   return { cause: null, message: 'Missing', row: { id: path, key: null, kind, link: 'Missing', position: offset === null ? null : { end: { col: offset, line: 0, offset }, start: { col: offset, line: 0, offset } }, sourcePath: path, target: null, targetPath: null }, status: 'standing' };
@@ -63,24 +88,27 @@ describe('Problems filters', () => {
 
   it('groups by source path, sorts by position, and filters independently', () => {
     const items = [problem('b/x.md', 4), problem('a/x.md', 20), problem('a/x.md', 2), problem('a/x.md', null, 'frontmatter'), problem('ab/x.md', 1)];
-    const all = groupProblems(items, { folder: '', ignoredPaths: [], kind: '' });
+    const all = group(items);
     expect([...all.keys()]).toEqual(['a/x.md', 'ab/x.md', 'b/x.md']);
     expect(all.get('a/x.md')?.map((item) => item.row.position?.start.offset)).toEqual([undefined, 2, 20]);
-    expect([...groupProblems(items, { folder: '/a/', ignoredPaths: [], kind: 'frontmatter' }).values()].flat()).toEqual([items[3]]);
-    expect(groupProblems(items, { folder: '', ignoredPaths: ['**/x.md'], kind: '' }).size).toBe(0);
+    expect([...group(items, { filter: { folder: '/a/', kind: 'frontmatter' } }).values()].flat()).toEqual([items[3]]);
+    expect([...group(items, { filter: { scope: { kind: 'file', path: 'b/x.md' } } }).keys()]).toEqual(['b/x.md']);
+    expect(group(items, { ignoredPaths: ['**/x.md'] }).size).toBe(0);
+    expect(orderProblems(items, ['b'])).toEqual([items[3], items[2], items[1], items[4]]);
   });
 
   it('hides the planned-note problems it is given, and nothing else', () => {
     const items = [problem('a.md', 1), problem('a.md', 2), problem('b.md', 1)];
-    const groups = groupProblems(items, { folder: '', ignoredPaths: [], kind: '', plannedProblems: new Set(items.slice(1)) });
+    const groups = group(items, { filter: { isPlanned: (item) => item.problem !== items[0] } });
     expect([...groups.values()].flat()).toEqual([items[0]]);
   });
 
   it('groups by kind in heading order, drops empty kinds, and keeps note order inside a kind', () => {
     const items = [problem('b/x.md', 4, 'syntax'), problem('b/x.md', 1), problem('a/x.md', 9), problem('a/x.md', null, 'frontmatter')];
-    const byKind = groupProblems(items, { folder: '', ignoredPaths: [], kind: '' }, 'kind');
+    const byKind = group(items, { grouping: 'kind' });
     expect([...byKind.keys()]).toEqual(['frontmatter', 'link', 'syntax']);
+    expect(groupProblemsByKind(items)).toEqual(byKind);
     expect(byKind.get('link')?.map((item) => item.row.sourcePath)).toEqual(['a/x.md', 'b/x.md']);
-    expect([...groupProblems(items, { folder: 'b', ignoredPaths: [], kind: '' }, 'kind').keys()]).toEqual(['link', 'syntax']);
+    expect([...group(items, { filter: { folder: 'b' }, grouping: 'kind' }).keys()]).toEqual(['link', 'syntax']);
   });
 });

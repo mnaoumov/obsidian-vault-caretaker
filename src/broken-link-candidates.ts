@@ -220,7 +220,7 @@ interface NearMissKey {
 export class BrokenLinkCandidateFinder {
   private readonly aliasesByPath: ReadonlyMap<string, readonly string[]>;
   private readonly childFoldersByFolder = new Map<string, string[]>();
-  private readonly filePathSet: ReadonlySet<string>;
+  private readonly filePathSet = new Set<string>();
   private readonly filesByLowerCasePath = new Map<string, string[]>();
   private readonly filesByName = new Map<string, string[]>();
   private readonly folderNoteFileNames: ReadonlySet<string>;
@@ -240,26 +240,35 @@ export class BrokenLinkCandidateFinder {
    */
   public constructor(params: BrokenLinkCandidateFinderConstructorParams) {
     this.aliasesByPath = params.aliasesByPath;
-    this.filePathSet = new Set(params.filePaths);
     this.folderNoteFileNames = new Set(params.folderNoteFileNames);
     this.gitRenames = params.gitRenames;
     this.titlesByPath = params.titlesByPath;
 
     for (const filePath of params.filePaths) {
-      addToMultiMap(this.filesByName, getName(filePath), filePath);
-      addToMultiMap(this.filesByLowerCasePath, filePath.toLowerCase(), filePath);
+      this.addFile(filePath);
+    }
+  }
 
-      const nearMissKey = this.getNearMissKey(filePath);
-      if (nearMissKey) {
-        addToMultiMap(this.nameEntriesByNearMissGroup, nearMissKey.group, { comparedName: nearMissKey.comparedName, path: filePath });
-      }
+  /**
+   * Indexes one more file of the vault, for a caller that indexes them in slices.
+   *
+   * @param filePath - The file's vault path, not indexed before.
+   */
+  public addFile(filePath: string): void {
+    this.filePathSet.add(filePath);
+    addToMultiMap(this.filesByName, getName(filePath), filePath);
+    addToMultiMap(this.filesByLowerCasePath, filePath.toLowerCase(), filePath);
 
-      let folder = getParentPath(filePath);
-      while (!this.folderPaths.has(folder)) {
-        this.folderPaths.add(folder);
-        addToMultiMap(this.childFoldersByFolder, getParentPath(folder), folder);
-        folder = getParentPath(folder);
-      }
+    const nearMissKey = this.getNearMissKey(filePath);
+    if (nearMissKey) {
+      addToMultiMap(this.nameEntriesByNearMissGroup, nearMissKey.group, { comparedName: nearMissKey.comparedName, path: filePath });
+    }
+
+    let folder = getParentPath(filePath);
+    while (!this.folderPaths.has(folder)) {
+      this.folderPaths.add(folder);
+      addToMultiMap(this.childFoldersByFolder, getParentPath(folder), folder);
+      folder = getParentPath(folder);
     }
   }
 
@@ -273,9 +282,19 @@ export class BrokenLinkCandidateFinder {
    * @returns The candidates for each missing path, strongest first; an empty list when nothing is known.
    */
   public findAll(missingPaths: Iterable<string>): Map<string, BrokenLinkCandidate[]> {
+    return new Map(this.findEach(missingPaths));
+  }
+
+  /**
+   * Finds what {@link findAll} finds, one missing path per step, for a caller that gives the main thread back between
+   * steps.
+   *
+   * @param missingPaths - The vault paths that links lead to and no file holds.
+   * @returns Each missing path and its candidates.
+   */
+  public *findEach(missingPaths: Iterable<string>): Generator<[missingPath: string, candidates: BrokenLinkCandidate[]], void> {
     const uniqueMissingPaths = new Set(missingPaths);
     const missingSubtrees = this.getMissingSubtrees(uniqueMissingPaths);
-    const result = new Map<string, BrokenLinkCandidate[]>();
 
     for (const missingPath of uniqueMissingPaths) {
       const evidenceByPath = new Map<string, BrokenLinkEvidence[]>();
@@ -290,10 +309,8 @@ export class BrokenLinkCandidateFinder {
       this.addSameNameCandidates(missingPath, add);
       this.addNearMissCandidates(missingPath, add);
 
-      result.set(missingPath, sortCandidates(evidenceByPath));
+      yield [missingPath, sortCandidates(evidenceByPath)];
     }
-
-    return result;
   }
 
   private addAliasAndTitleCandidates(missingPath: string, add: EvidenceAdder): void {

@@ -70,7 +70,7 @@ describe('VaultCaretaker', () => {
     const app = App.createConfigured__().asOriginalType__();
     const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };
     const plugin = new Plugin(app, manifest);
-    expect(plugin.getProblems()).toEqual([]);
+    expect(plugin.linkEngine?.getAllProblems() ?? []).toEqual([]);
     expect(plugin.pendingScanCount).toBe(0);
     expect(plugin.pendingLinkChangeCount).toBe(0);
     vi.spyOn(plugin, 'loadData').mockResolvedValue({ ignoredPaths: ['Folder/**'] });
@@ -79,7 +79,7 @@ describe('VaultCaretaker', () => {
     expect(plugin.pendingScanCount).toBeGreaterThanOrEqual(0);
     expect(plugin.pendingLinkChangeCount).toBe(0);
     expect(plugin.pluginSettings.ignoredPaths).toEqual(['Folder/**']);
-    expect(plugin.getProblems()).toEqual([]);
+    expect(plugin.linkEngine?.getAllProblems() ?? []).toEqual([]);
     const command = ensureNonNullable(PluginHost.fromOriginalType2__(plugin).commands__.get('open-problems'));
     command.callback?.();
     await new Promise<void>((resolve) => {
@@ -240,7 +240,7 @@ describe('VaultCaretaker', () => {
     plugin.linkEngine?.initialize();
     plugin.linkEngine?.update({ kind: 'changed', path: note.path });
     await vi.waitFor(() => {
-      expect(plugin.getProblems().map((problem) => problem.misplacedAttachment?.attachmentPath)).toContain('Elsewhere/Drawing.md');
+      expect((plugin.linkEngine?.getAllProblems() ?? []).map((problem) => problem.misplacedAttachment?.attachmentPath)).toContain('Elsewhere/Drawing.md');
     });
     expect(plugin.pluginSettings.rememberedWindowsVaultRootPathLength).toBe(remembered);
     expect(plugin.getPathRepairScope().maxVaultRootPathLength).toBe(remembered);

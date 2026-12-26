@@ -27,7 +27,7 @@ import {
 } from './community-plugin-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import {
-  groupProblems,
+  groupProblemsByKind,
   PROBLEM_KIND_LABELS
 } from './problem-filter.ts';
 import { ProblemFixes } from './problem-fixes.ts';
@@ -116,7 +116,7 @@ describe('Community plugin problem labels', () => {
     expect(getProblemSeverity(ensureNonNullable(problem), DEFAULT_SEVERITY_SETTINGS) === ProblemSeverity.Warning).toBe(true);
     expect(problem?.row.sourcePath).toBe(`${app.vault.configDir}/community-plugins.json`);
     expect(problem?.message).toContain('gone is enabled but not installed');
-    expect([...groupProblems(engine.getAllProblems(), { folder: '', ignoredPaths: [], kind: 'community-plugin' }).keys()]).toEqual([`${app.vault.configDir}/community-plugins.json`]);
+    expect(groupProblemsByKind(engine.getAllProblems()).get('community-plugin')?.map((item) => item.row.sourcePath)).toEqual([`${app.vault.configDir}/community-plugins.json`]);
   });
 });
 

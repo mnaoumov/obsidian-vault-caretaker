@@ -23,11 +23,11 @@ describe('Problems view in a collapsed sidebar', () => {
         await waitUntil({ predicate: () => contentEl.isShown(), timeoutInMilliseconds: 4000 });
         app.workspace.rightSplit.collapse();
         await waitUntil({ predicate: () => !contentEl.isShown(), timeoutInMilliseconds: 4000 });
-        const list = contentEl.querySelector<HTMLElement>('[aria-live]');
+        const list = contentEl.querySelector<HTMLElement>('.vault-caretaker-list-header');
         if (!list) {
           throw new Error('Missing problem list');
         }
-        // Each render empties the list once.
+        // Each render empties the list's header once.
         const originalEmpty = list.empty.bind(list);
         let renderCount = 0;
         list.empty = (): void => {

@@ -284,6 +284,20 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   /**
+  Every path a problem is kept for, one whose problems are all `Off` included. A path with problems of several kinds comes
+  up once for each.
+  */
+  public *getProblemPaths(): Generator<string, void> {
+    for (const store of [this.problems, ...this.getTextStores()]) {
+      for (const [path, problems] of store) {
+        if (problems.length > 0) {
+          yield path;
+        }
+      }
+    }
+  }
+
+  /**
   Current problems for a path: link problems in metadata order, then syntax and HTML problems in source order, then
   misplaced attachments and the path's own name.
   */

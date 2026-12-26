@@ -47,10 +47,37 @@ const MAX_CACHED_MATCHERS = 100;
 const matcherCache = new Map<string, PathSettings>();
 
 /**
+Whether a path is matched by a list of entries. `isFolder` is read only by a folder-only glob (one ending in `/`).
+*/
+export type PathMatcher = (path: string, isFolder?: boolean) => boolean;
+
+/**
 Writes a vault path as a `PathSettings` plain-path entry, escaping the characters that would make it a glob.
 */
 export function escapePathSettingsEntry(path: string): string {
   return path.replaceAll(/[*?[\\]/gu, (char) => `\\${char}`);
+}
+
+/**
+The matcher of a list of entries, for a caller that matches many paths: finding it costs more than one match. See
+{@link isPathMatchedByEntries} for the syntax. Do not keep it across a settings change.
+*/
+export function getPathMatcher(entries: readonly string[]): PathMatcher {
+  if (entries.length === 0) {
+    return isExcludedByNothing;
+  }
+  const key = JSON.stringify(entries);
+  let pathSettings = matcherCache.get(key);
+  if (!pathSettings) {
+    if (matcherCache.size >= MAX_CACHED_MATCHERS) {
+      matcherCache.clear();
+    }
+    pathSettings = new PathSettings();
+    pathSettings.excludePaths = [...entries];
+    matcherCache.set(key, pathSettings);
+  }
+  const foundPathSettings = pathSettings;
+  return (path, isFolder = false) => foundPathSettings.isPathIgnored(path, isFolder);
 }
 
 /**
@@ -63,20 +90,7 @@ compile matches nothing, as `PathSettings` does.
 @param isFolder - Whether the path is a folder, read only by a folder-only glob (one ending in `/`).
 */
 export function isPathMatchedByEntries(path: string, entries: readonly string[], isFolder = false): boolean {
-  if (entries.length === 0) {
-    return false;
-  }
-  const key = JSON.stringify(entries);
-  let pathSettings = matcherCache.get(key);
-  if (!pathSettings) {
-    if (matcherCache.size >= MAX_CACHED_MATCHERS) {
-      matcherCache.clear();
-    }
-    pathSettings = new PathSettings();
-    pathSettings.excludePaths = [...entries];
-    matcherCache.set(key, pathSettings);
-  }
-  return pathSettings.isPathIgnored(path, isFolder);
+  return getPathMatcher(entries)(path, isFolder);
 }
 
 function isExcludedByNothing(): boolean {

@@ -61,8 +61,12 @@ interface Fixture {
 // `jsdom` has no layout, so the real `isShown` always answers `false` there.
 const isElementShown = vi.spyOn(HTMLElement.prototype, 'isShown');
 
+// A clock that stands still, so one block of the view's work holds all of it however slow the machine is.
+const readClock = vi.spyOn(performance, 'now');
+
 beforeEach(() => {
   isElementShown.mockReturnValue(true);
+  readClock.mockReturnValue(0);
 });
 
 async function fixture(): Promise<Fixture> {
@@ -73,13 +77,24 @@ async function fixture(): Promise<Fixture> {
   const file = await app.vault.create('Folder/Source.md', '[[Missing|Caption]]');
   const problem: LinkProblem = { cause: null, message: 'Cannot resolve Missing', row: { id: '1', key: null, kind: 'link', link: 'Missing', position: { end: { col: 19, line: 0, offset: 19 }, start: { col: 0, line: 0, offset: 0 } }, sourcePath: file.path, target: null, targetPath: null }, status: 'standing' };
   const problems = [problem];
-  vi.spyOn(plugin, 'getProblems').mockImplementation(() => problems);
+  vi.spyOn(plugin, 'getProblemPaths').mockImplementation(() => problems.map((candidate) => candidate.row.sourcePath));
+  vi.spyOn(plugin, 'getProblemsOfPath').mockImplementation((path) => problems.filter((candidate) => candidate.row.sourcePath === path));
+  vi.spyOn(ensureNonNullable(plugin.linkEngine), 'onChanged');
   const leaf = ensureNonNullable(app.workspace.getRightLeaf(false));
   const view = new ProblemsView(leaf, plugin);
   view.refresh();
   view.load();
   await view.onOpen();
   return { app, file, leaf, plugin, problem, problems, view };
+}
+
+/**
+Publishes the note's problems, as the engine does after judging it again.
+*/
+function publish(plugin: Plugin, sourcePath: string): void {
+  for (const [listener] of vi.mocked(ensureNonNullable(plugin.linkEngine).onChanged).mock.calls) {
+    listener({ newProblems: [], sourcePaths: [sourcePath] });
+  }
 }
 
 async function settle(): Promise<void> {
@@ -89,10 +104,10 @@ async function settle(): Promise<void> {
 }
 
 /**
-Counts the renders of an open view: each one empties the list once.
+Counts the renders of an open view: each one empties the list's header once.
 */
 function spyOnRender(view: ProblemsView): MockInstance<() => void> {
-  return vi.spyOn(ensureNonNullable(view.contentEl.querySelector<HTMLElement>('[aria-live]')), 'empty');
+  return vi.spyOn(ensureNonNullable(view.contentEl.querySelector<HTMLElement>('.vault-caretaker-list-header')), 'empty');
 }
 
 describe('Problems panel', () => {
@@ -161,11 +176,10 @@ describe('Problems panel', () => {
     try {
       // Only the index of candidates lists every file.
       const index = vi.spyOn(app.vault, 'getFiles');
-      const engine = ensureNonNullable(plugin.linkEngine);
       for (let second = 0; second < 60; second++) {
         app.vault.trigger('rename', file, `Old ${String(second)}.md`);
         problems.push({ ...problem, row: { ...problem.row, id: `burst ${String(second)}`, link: `Gone ${String(second)}` } });
-        engine.reset();
+        publish(plugin, file.path);
         vi.advanceTimersByTime(1000);
       }
       // The rows themselves stay live; only the class of a new missing target waits.
@@ -176,7 +190,7 @@ describe('Problems panel', () => {
 
       // New missing targets with no file event, as a scan publishes them, wait the same way.
       problems.push({ ...problem, row: { ...problem.row, id: 'scan', link: 'Found by a scan' } });
-      engine.reset();
+      publish(plugin, file.path);
       expect(index).toHaveBeenCalledOnce();
       vi.advanceTimersByTime(PROBLEMS_CLASSIFY_QUIET_IN_MILLISECONDS);
       expect(index).toHaveBeenCalledTimes(2);
@@ -403,6 +417,7 @@ describe('Problems panel', () => {
   it('groups by kind, naming the note on each row', async () => {
     const { plugin, problem, problems, view } = await fixture();
     problems.push({ ...problem, message: 'Unclosed code span', row: { ...problem.row, id: '2', kind: 'syntax' } });
+    view.refresh();
     const grouping = ensureNonNullable(view.contentEl.querySelector<HTMLSelectElement>('select[aria-label="Group by"]'));
     grouping.value = 'kind';
     grouping.dispatchEvent(new Event('change'));
@@ -456,6 +471,161 @@ describe('Problems panel', () => {
     const command = PluginHost.fromOriginalType2__(plugin).commands__.get('open-problems');
     command?.callback?.();
     await settle();
+    view.unload();
+    plugin.unload();
+  });
+});
+
+describe('Problems panel in blocks', () => {
+  /**
+  A clock on which every step passes the deadline of its block.
+  */
+  function runEveryStepInItsOwnBlock(): void {
+    let now = 0;
+    readClock.mockImplementation(() => {
+      now += 1000;
+      return now;
+    });
+  }
+
+  function titles(view: ProblemsView): (null | string)[] {
+    return [...view.contentEl.querySelectorAll('.vault-caretaker-group-title')].map((title) => title.textContent);
+  }
+
+  it('lists, classifies and draws a step per task, and ends with everything shown', async () => {
+    const { plugin, problem, problems, view } = await fixture();
+    problems.splice(0, problems.length, ...['c.md', 'a.md', 'b.md'].map((sourcePath) => ({ ...problem, row: { ...problem.row, link: `Gone ${sourcePath}`, sourcePath } })));
+    runEveryStepInItsOwnBlock();
+    view.refresh();
+    expect(titles(view)).toEqual([]);
+    expect(view.contentEl.textContent).toContain('Listing the problems...');
+    // A second render before the next task still goes on once.
+    view.refresh();
+    await vi.waitFor(() => {
+      expect(titles(view)).toEqual(['a.md', 'b.md', 'c.md']);
+      expect(view.contentEl.querySelectorAll('.vault-caretaker-missing-target')).toHaveLength(3);
+    });
+    expect(view.contentEl.textContent).toContain('3 problem(s) in 3 file(s)');
+    expect(view.contentEl.textContent).not.toContain('Listing the problems...');
+    // Fix all and Export take every problem, read or not.
+    problems.push({ ...problem, row: { ...problem.row, sourcePath: 'd.md' } });
+    publish(plugin, 'd.md');
+    expect(view.getShown().problems).toHaveLength(4);
+    view.unload();
+    plugin.unload();
+  });
+
+  it('draws in the block that reads the last of the list when there is time left', async () => {
+    const { plugin, problem, problems, view } = await fixture();
+    problems.push({ ...problem, row: { ...problem.row, sourcePath: 'Other.md' } });
+    runEveryStepInItsOwnBlock();
+    view.refresh();
+    expect(titles(view)).not.toContain('Other.md');
+    readClock.mockReset();
+    readClock.mockReturnValue(0);
+    await vi.waitFor(() => {
+      expect(titles(view)).toEqual([problem.row.sourcePath, 'Other.md']);
+    });
+    view.unload();
+    plugin.unload();
+  });
+
+  it('shows a part of a long list while it reads the rest', async () => {
+    const { plugin, problem, problems, view } = await fixture();
+    problems.splice(0, problems.length, ...Array.from({ length: 5 }, (_, index) => ({ ...problem, row: { ...problem.row, sourcePath: `${String(index)}.md` } })));
+    const wallClock = vi.spyOn(Date, 'now');
+    let now = 0;
+    wallClock.mockImplementation(() => {
+      now += PROBLEMS_RENDER_THROTTLE_IN_MILLISECONDS;
+      return now;
+    });
+    runEveryStepInItsOwnBlock();
+    const summaries = new Set<null | string>();
+    const observer = new MutationObserver(() => {
+      summaries.add(view.contentEl.querySelector('.vault-caretaker-summary')?.textContent ?? null);
+    });
+    observer.observe(view.contentEl, { childList: true, subtree: true });
+    try {
+      view.refresh();
+      await vi.waitFor(() => {
+        expect(titles(view)).toHaveLength(5);
+      });
+      expect(summaries).toContain('5 problem(s) in 5 file(s)');
+      expect(summaries.size).toBeGreaterThan(1);
+    } finally {
+      observer.disconnect();
+      wallClock.mockRestore();
+      view.unload();
+      plugin.unload();
+    }
+  });
+
+  it('leaves the rest for later while it is not shown', async () => {
+    const { plugin, problem, problems, view } = await fixture();
+    const paths = ['a.md', 'b.md', 'c.md'];
+    problems.splice(0, problems.length, ...paths.map((sourcePath) => ({ ...problem, row: { ...problem.row, link: 'Never seen', sourcePath } })));
+    runEveryStepInItsOwnBlock();
+    view.refresh();
+    isElementShown.mockReturnValue(false);
+    await settle();
+    await settle();
+    expect(titles(view)).toEqual([]);
+    isElementShown.mockReturnValue(true);
+    view.onResize();
+    await vi.waitFor(() => {
+      expect(titles(view)).toEqual(paths);
+    });
+    view.unload();
+    plugin.unload();
+  });
+
+  it('drops the rest when it closes', async () => {
+    const { plugin, problem, problems, view } = await fixture();
+    runEveryStepInItsOwnBlock();
+    // One path is read in one block, so closing right after the refresh stops the classifying.
+    problems.splice(0, problems.length, { ...problem, row: { ...problem.row, link: 'Another one' } });
+    view.refresh();
+    view.unload();
+    await settle();
+    await settle();
+    expect(titles(view)).toEqual([problem.row.sourcePath]);
+    expect(view.contentEl.querySelector('.vault-caretaker-missing-target')).toBeNull();
+
+    // Closing stops the reading too.
+    problems.push({ ...problem, row: { ...problem.row, sourcePath: 'b.md' } }, { ...problem, row: { ...problem.row, sourcePath: 'c.md' } });
+    view.refresh();
+    const render = spyOnRender(view);
+    await settle();
+    expect(render).not.toHaveBeenCalled();
+    plugin.unload();
+  });
+
+  it('draws again only the groups that changed, and a click acts on the problem listed now', async () => {
+    const { plugin, problem, problems, view } = await fixture();
+    problems.push({ ...problem, row: { ...problem.row, id: '2', sourcePath: 'Other.md' } });
+    view.refresh();
+    function sections(): Element[] {
+      return [...view.contentEl.querySelectorAll('.vault-caretaker-group')];
+    }
+    const before = sections();
+    expect(titles(view)).toEqual(['Folder/Source.md', 'Other.md']);
+    // The first note judged again with the same result, the second with another one, and a new note between them.
+    const judgedAgain = { ...problem, row: { ...problem.row } };
+    problems.splice(0, problems.length, judgedAgain, { ...problem, message: 'Cannot resolve Another', row: { ...problem.row, id: '2', sourcePath: 'Other.md' } }, { ...problem, row: { ...problem.row, id: '3', sourcePath: 'New.md' } });
+    view.refresh();
+    const after = sections();
+    expect(titles(view)).toEqual(['Folder/Source.md', 'New.md', 'Other.md']);
+    expect(after[0]).toBe(before[0]);
+    expect(after[2]).not.toBe(before[1]);
+    expect(view.contentEl.textContent).toContain('Cannot resolve Another');
+    const getFixes = vi.spyOn(ensureNonNullable(plugin.problemFixes), 'getFixes').mockResolvedValue([]);
+    ensureNonNullable(view.contentEl.querySelector<HTMLButtonElement>('[aria-label^="Quick fixes for"]')).click();
+    await settle();
+    expect(getFixes.mock.calls[0]?.[0]).toBe(judgedAgain);
+    // A group that is gone leaves the others in place.
+    problems.shift();
+    view.refresh();
+    expect(sections()).toEqual(after.slice(1));
     view.unload();
     plugin.unload();
   });
