@@ -1,6 +1,16 @@
 # Start here
 
+%% docs-site: vault-only %%
+
 This vault demonstrates [Vault Caretaker](https://github.com/mnaoumov/obsidian-vault-caretaker/), live link analysis for [Obsidian](https://obsidian.md/).
+
+%% docs-site: end %%
+
+%% docs-site: site-only
+
+[Vault Caretaker](https://community.obsidian.md/plugins/vault-caretaker) is an [Obsidian](https://obsidian.md/) plugin that catches a broken link or broken properties (frontmatter) the moment they break, fixes what is unambiguous, and lists every vault problem in one view with quick fixes.
+
+%%
 
 The engine records every note's links, embeds, links in properties (the YAML frontmatter at the top of the note) and reference-style links. When a note, heading, block or attachment stops resolving after an edit, it reports the new break immediately.
 
