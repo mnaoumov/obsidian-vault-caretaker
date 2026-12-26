@@ -1,12 +1,15 @@
 import type { CustomArrayDict } from '@obsidian-typings/obsidian-public-latest';
 import type {
   CachedMetadata,
+  PluginManifest,
   Reference
 } from 'obsidian';
 
 import { noop } from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { App } from 'obsidian-test-mocks/obsidian';
 import {
   describe,
@@ -22,10 +25,12 @@ import { LinkEngine } from './link-engine.ts';
 import { NoteSeverityComponent } from './note-severity-component.ts';
 import {
   DEFAULT_SEVERITY_SETTINGS,
+  findNoteSettingsError,
   getProblemSeverity,
   isNoteSeverityError,
   NOTE_SETTINGS_PROPERTY,
-  parseNoteSeverityProperty,
+  parseNoteSeverities,
+  PLUGIN_NAME,
   ProblemSeverity,
   readNoteSeverityLevels
 } from './problem-severity.ts';
@@ -43,7 +48,7 @@ function frontmatterText(body: string): string {
 }
 
 function levels(value: unknown): Record<string, string> | string {
-  const parsed = parseNoteSeverityProperty(value);
+  const parsed = parseNoteSeverities(value);
   return isNoteSeverityError(parsed) ? parsed.message : Object.fromEntries(parsed);
 }
 
@@ -60,8 +65,14 @@ function severities(checkSeverities: unknown): Record<string, unknown> {
 }
 
 describe('Note severity property', () => {
+  it('is named after the plugin', () => {
+    const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../manifest.json'), 'utf-8')) as PluginManifest;
+    expect(PLUGIN_NAME).toBe(manifest.name);
+    expect(NOTE_SETTINGS_PROPERTY).toBe('vaultCaretaker');
+  });
+
   it('reads a mapping from a check id to a level in any letter case, and false as off', () => {
-    expect(levels(severities({ '*': 'suggestion', 'broken-link': 'OFF', 'external-url': 'Warning', 'html': false }))).toEqual({
+    expect(levels({ '*': 'suggestion', 'broken-link': 'OFF', 'external-url': 'Warning', 'html': false })).toEqual({
       '*': ProblemSeverity.Suggestion,
       'broken-link': ProblemSeverity.Off,
       'external-url': ProblemSeverity.Warning,
@@ -73,25 +84,27 @@ describe('Note severity property', () => {
     expect(levels(null)).toEqual({});
     expect(levels(undefined)).toEqual({});
     expect(levels({})).toEqual({});
-    expect(levels(severities(null))).toEqual({});
-    expect(levels(severities({}))).toEqual({});
+    for (const value of [null, undefined, {}, severities(null), severities({}), severities({ html: 'off' })]) {
+      expect(findNoteSettingsError(value)).toBeNull();
+    }
   });
 
   it('explains every value it cannot read, naming the key or level at fault', () => {
-    const outer = `Set ${NOTE_SETTINGS_PROPERTY} to a mapping with checkSeverities under it, such as checkSeverities: { broken-link: off }.`;
-    expect(levels('off')).toBe(outer);
-    expect(levels(['broken-link=off'])).toBe(outer);
-    expect(levels({ unclosedCodeSpan: 'off' })).toBe(`"unclosedCodeSpan" in ${NOTE_SETTINGS_PROPERTY} is not a note setting. Use checkSeverities.`);
-    expect(levels(severities('off'))).toBe(`Set ${NOTE_SETTINGS_PROPERTY}.checkSeverities to a mapping from a check id to a level, such as broken-link: off.`);
-    expect(levels(severities(['html']))).toContain('to a mapping from a check id to a level');
-    expect(levels(severities({ broken: 'off' }))).toBe(
+    const outer = `${NOTE_SETTINGS_PROPERTY} sets no level, so the settings apply to this note: Set ${NOTE_SETTINGS_PROPERTY} to a mapping with checkSeverities under it, such as checkSeverities: { broken-link: off }.`;
+    expect(findNoteSettingsError('off')?.message).toBe(outer);
+    expect(findNoteSettingsError(['broken-link=off'])?.message).toBe(outer);
+    expect(findNoteSettingsError({ unclosedCodeSpan: 'off' })?.message).toBe(`"unclosedCodeSpan" in ${NOTE_SETTINGS_PROPERTY} is not a note setting, so it is ignored. Use checkSeverities.`);
+    expect(levels('off')).toBe(`Set ${NOTE_SETTINGS_PROPERTY}.checkSeverities to a mapping from a check id to a level, such as broken-link: off.`);
+    expect(levels(['html'])).toContain('to a mapping from a check id to a level');
+    expect(levels({ broken: 'off' })).toBe(
       `"broken" in ${NOTE_SETTINGS_PROPERTY}.checkSeverities is not a check id. Use a check id from the severity settings, external-url or "*".`
     );
-    expect(levels(severities({ html: 'loud' }))).toBe(
+    expect(levels({ html: 'loud' })).toBe(
       `"loud" for html in ${NOTE_SETTINGS_PROPERTY}.checkSeverities is not a level. Use error, warning, info, suggestion or off.`
     );
-    expect(levels(severities({ html: true }))).toContain('"true" for html');
-    expect(levels(severities({ html: 1 }))).toContain('"1" for html');
+    expect(levels({ html: true })).toContain('"true" for html');
+    expect(levels({ html: 1 })).toContain('"1" for html');
+    expect(findNoteSettingsError({ checkSeverities: { html: 'loud' }, other: 1 })?.message).toContain('sets no level, so the settings apply to this note: "loud" for html');
   });
 
   it('reads the levels from frontmatter once per frontmatter object, and none from a value it cannot read', () => {
@@ -101,6 +114,8 @@ describe('Note severity property', () => {
     expect(readNoteSeverityLevels(frontmatter)).toBe(first);
     expect(readNoteSeverityLevels({ [NOTE_SETTINGS_PROPERTY]: 'loud' })).toBeNull();
     expect(readNoteSeverityLevels({ [NOTE_SETTINGS_PROPERTY]: severities({}) })).toBeNull();
+    const withUnknownMember = readNoteSeverityLevels({ [NOTE_SETTINGS_PROPERTY]: { ...severities({ html: 'off' }), other: 1 } });
+    expect(withUnknownMember && Object.fromEntries(withUnknownMember)).toEqual({ html: ProblemSeverity.Off });
     expect(readNoteSeverityLevels({ 'vault-caretaker-severity': 'off' })).toBeNull();
     expect(readNoteSeverityLevels({ title: 'Note' })).toBeNull();
     expect(readNoteSeverityLevels(undefined)).toBeNull();

@@ -1,3 +1,5 @@
+import { extractNoteSettings } from '@mnaoumov/obsidian-lib/note-settings';
+import { getNoteSettingsKey } from '@mnaoumov/obsidian-lib/note-settings-key';
 import { PathCompatibilityViolationType } from '@mnaoumov/obsidian-lib/path-compatibility';
 import { pathsValidator } from '@mnaoumov/obsidian-lib/path-settings';
 
@@ -214,10 +216,16 @@ export interface SeverityOverride {
 }
 
 /**
+The plugin's name, equal to `name` in `manifest.json`. A constant rather than the running plugin's manifest, because
+`findSyntaxIssues` takes a note's text alone, so its results can be kept by that text.
+*/
+export const PLUGIN_NAME = 'Vault Caretaker';
+
+/**
 The frontmatter property that holds a note's own settings: the plugin name in camelCase, with members named as the
 `PluginSettings` fields they override.
 */
-export const NOTE_SETTINGS_PROPERTY = 'vaultCaretaker';
+export const NOTE_SETTINGS_PROPERTY = getNoteSettingsKey(PLUGIN_NAME);
 
 /**
 The member of {@link NOTE_SETTINGS_PROPERTY} that sets levels for the problems in its own note, as an `eslint-disable`
@@ -226,7 +234,7 @@ comment does for its file. It wins over the settings, and is named after the `ch
 export const NOTE_SEVERITY_KEY = 'checkSeverities';
 
 /**
-Why a {@link NOTE_SETTINGS_PROPERTY} value sets no level: the message, and the keys from the property's value down to
+Why a {@link NOTE_SETTINGS_PROPERTY} value, or a part of it, is not read: the message, and the keys from the property's value down to
 the node at fault, which is that key itself when {@link NoteSeverityError.isKey} is set and its value otherwise.
 */
 export interface NoteSeverityError {
@@ -239,6 +247,13 @@ export interface NoteSeverityError {
 Reads the levels a note sets for its own problems, or `null` when it sets none.
 */
 export type NoteSeverityReader = (sourcePath: string) => null | SeverityLevels;
+
+/**
+The settings a note can set under {@link NOTE_SETTINGS_PROPERTY}. The entries are checked by {@link parseNoteSeverities}.
+*/
+interface NoteSettings {
+  readonly checkSeverities: Readonly<Record<string, unknown>>;
+}
 
 /**
 The check each kind of spelling problem belongs to.
@@ -260,6 +275,32 @@ export const DEFAULT_SEVERITY_SETTINGS: ProblemSeveritySettings = {
   checkSeverities: {},
   externalUrlSeverities: DEFAULT_EXTERNAL_URL_SEVERITIES
 };
+
+/**
+Finds what is wrong with the value of a note's {@link NOTE_SETTINGS_PROPERTY} property, or `null` when all of it is
+read: a value that is not a mapping, a {@link NOTE_SEVERITY_KEY} member that does not parse, or a member that is no note
+setting. Only the first two leave the note without levels.
+*/
+export function findNoteSettingsError(value: unknown): NoteSeverityError | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (!isPlainMapping(value)) {
+    return explainNoLevels({
+      isKey: false,
+      message: `Set ${NOTE_SETTINGS_PROPERTY} to a mapping with ${NOTE_SEVERITY_KEY} under it, such as ${NOTE_SEVERITY_KEY}: { broken-link: off }.`,
+      path: []
+    });
+  }
+  const parsed = parseNoteSeverities(value[NOTE_SEVERITY_KEY]);
+  if (isNoteSeverityError(parsed)) {
+    return explainNoLevels(parsed);
+  }
+  const unknownKey = Object.keys(value).find((key) => key !== NOTE_SEVERITY_KEY);
+  return unknownKey === undefined
+    ? null
+    : { isKey: true, message: `"${unknownKey}" in ${NOTE_SETTINGS_PROPERTY} is not a note setting, so it is ignored. Use ${NOTE_SEVERITY_KEY}.`, path: [unknownKey] };
+}
 
 /**
 The level the last override covering a path sets for a target, or `null` when none does. A line naming the target wins
@@ -353,7 +394,7 @@ export function isCheckEnabled(check: ProblemCheck, settings: ProblemSeveritySet
 }
 
 /**
-Whether {@link parseNoteSeverityProperty} answered why the value does not parse rather than with levels.
+Whether {@link parseNoteSeverities} answered why the value does not parse rather than with levels.
 */
 export function isNoteSeverityError(parsed: NoteSeverityError | SeverityLevels): parsed is NoteSeverityError {
   return !(parsed instanceof Map);
@@ -367,8 +408,8 @@ export function isProblemSeverity(value: unknown): value is ProblemSeverity {
 }
 
 /**
-Parses the value of the {@link NOTE_SETTINGS_PROPERTY} property of a note: a mapping whose {@link NOTE_SEVERITY_KEY}
-member maps a check id, `external-url` or `"*"` to a level in any letter case.
+Parses the {@link NOTE_SEVERITY_KEY} member of a note's {@link NOTE_SETTINGS_PROPERTY} property, which maps a check id,
+`external-url` or `"*"` to a level in any letter case.
 
 ```yaml
 vaultCaretaker:
@@ -380,23 +421,8 @@ vaultCaretaker:
 `false` reads as off, for a YAML 1.1 parser that reads a bare `off` as a boolean. An empty value sets nothing. Returns
 the levels, or why the value does not parse.
 */
-export function parseNoteSeverityProperty(value: unknown): NoteSeverityError | SeverityLevels {
+export function parseNoteSeverities(severities: unknown): NoteSeverityError | SeverityLevels {
   const levels = new Map<SeverityOverrideTarget, ProblemSeverity>();
-  if (value === null || value === undefined) {
-    return levels;
-  }
-  if (!isPlainMapping(value)) {
-    return {
-      isKey: false,
-      message: `Set ${NOTE_SETTINGS_PROPERTY} to a mapping with ${NOTE_SEVERITY_KEY} under it, such as ${NOTE_SEVERITY_KEY}: { broken-link: off }.`,
-      path: []
-    };
-  }
-  const unknownKey = Object.keys(value).find((key) => key !== NOTE_SEVERITY_KEY);
-  if (unknownKey !== undefined) {
-    return { isKey: true, message: `"${unknownKey}" in ${NOTE_SETTINGS_PROPERTY} is not a note setting. Use ${NOTE_SEVERITY_KEY}.`, path: [unknownKey] };
-  }
-  const severities = value[NOTE_SEVERITY_KEY];
   if (severities === null || severities === undefined) {
     return levels;
   }
@@ -477,11 +503,16 @@ export function readNoteSeverityLevels(frontmatter: unknown): null | SeverityLev
   }
   let levels = noteLevelsCache.get(frontmatter);
   if (levels === undefined) {
-    const parsed = parseNoteSeverityProperty((frontmatter as Record<string, unknown>)[NOTE_SETTINGS_PROPERTY]);
+    const { checkSeverities } = extractNoteSettings<NoteSettings>({ frontmatter, pluginName: PLUGIN_NAME, typeGuards: { checkSeverities: isPlainMapping } });
+    const parsed = parseNoteSeverities(checkSeverities);
     levels = isNoteSeverityError(parsed) || parsed.size === 0 ? null : parsed;
     noteLevelsCache.set(frontmatter, levels);
   }
   return levels;
+}
+
+function explainNoLevels(error: NoteSeverityError): NoteSeverityError {
+  return { ...error, message: `${NOTE_SETTINGS_PROPERTY} sets no level, so the settings apply to this note: ${error.message}` };
 }
 
 function findLevel(value: unknown): null | ProblemSeverity {
