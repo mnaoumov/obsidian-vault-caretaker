@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 3.3.1
+
+This release has 1 improvement.
+
+### Improved
+
+- **problems-view:** keep Obsidian responsive while a check runs with the Problems view open
+
 ## 3.3.0
 
 This release has 1 new feature, 2 fixes and 1 documentation change. 4 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
