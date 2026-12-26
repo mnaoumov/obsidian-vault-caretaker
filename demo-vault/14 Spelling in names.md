@@ -71,7 +71,7 @@ The names of notes and folders are checked. Turn on **Spelling: check attachment
 1. **Spelling: include paths** limits the check to the paths, folders, globs or `/regular expressions/` you list. Leave it empty to check every name.
 2. **Spelling: exclude paths** leaves names out, and wins over the included ones. An excluded folder is skipped with everything in it.
 
-A plain folder path such as `Archive` means the one at the top of the vault. To skip every folder of one name, however deep, write `**/` before it: `**/!!files` skips `!!files`, `Projects/!!files` and all they hold, but not `My !!files`.
+A plain folder path such as `Archive` means the one at the top of the vault. To skip every folder of one name, however deep, write `**/` before it: `**/Archive` skips `Archive`, `Projects/Archive` and all they hold, but not `Old Archive`.
 
 ## Dictionaries and network use
 

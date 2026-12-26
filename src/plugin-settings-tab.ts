@@ -396,7 +396,7 @@ export class PluginSettingsTab extends PluginSettingsTabBase<PluginSettings> {
         visible: () => this.isSpellingCheckEnabled()
       }),
       this.settingEx({
-        desc: 'Never check the spelling of names in these paths, one per line, even in an included one. A folder is skipped with everything in it. To skip every folder of one name, however deep, write **/ before it: **/!!files.',
+        desc: 'Never check the spelling of names in these paths, one per line, even in an included one. A folder is skipped with everything in it. To skip every folder of one name, however deep, write **/ before it: **/Archive.',
         name: 'Spelling: exclude paths',
         render: (setting) => {
           setting.addMultipleText((multipleText) => {
