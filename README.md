@@ -73,7 +73,7 @@ More: [Syntax checks](https://mnaoumov.dev/obsidian-vault-caretaker/guides/synta
 
 File and folder names a platform the vault syncs to cannot store, attachments kept outside their note's attachment folder, enabled community plugins that are not installed, and, when you turn it on, websites your notes link to that no longer open. Also when you turn it on, spelling mistakes in the names of notes and folders, in several languages at once, with a rename that takes the links along: on 2026-12-26 no other community plugin checked the spelling of names.
 
-More: [Path and attachment checks](https://mnaoumov.dev/obsidian-vault-caretaker/guides/path-and-attachment-checks/), [Web addresses](https://mnaoumov.dev/obsidian-vault-caretaker/guides/web-addresses/)
+More: [Path and attachment checks](https://mnaoumov.dev/obsidian-vault-caretaker/guides/path-and-attachment-checks/), [Spelling in names](https://mnaoumov.dev/obsidian-vault-caretaker/guides/spelling-in-names/), [Web addresses](https://mnaoumov.dev/obsidian-vault-caretaker/guides/web-addresses/)
 
 ## Documentation
 
@@ -82,6 +82,7 @@ More: [Path and attachment checks](https://mnaoumov.dev/obsidian-vault-caretaker
 - [Severity and fix modes](https://mnaoumov.dev/obsidian-vault-caretaker/guides/severity-and-fix-modes/): each check's level, per path and per note, and checks that fix their own problems.
 - [Community plugin check](https://mnaoumov.dev/obsidian-vault-caretaker/guides/community-plugin-check/): enabled plugin ids with no installed plugin.
 - [Web addresses](https://mnaoumov.dev/obsidian-vault-caretaker/guides/web-addresses/#network-use): what the web address check sends, and to whom.
+- [Spelling in names](https://mnaoumov.dev/obsidian-vault-caretaker/guides/spelling-in-names/#dictionaries-and-network-use): which dictionaries the spelling check downloads, and from where.
 - [Moving from other plugins](https://mnaoumov.dev/obsidian-vault-caretaker/guides/moving-from-other-plugins/): settings imported from `Vault Problems` and `Consistent Attachments and Links`.
 - [Parity with `Consistent Attachments and Links`](https://github.com/mnaoumov/obsidian-vault-caretaker/blob/HEAD/docs/consistent-attachments-and-links-parity.md): each of its commands and settings, mapped here.
 - [Debugging](https://mnaoumov.dev/obsidian-lib/guides/debugging/): debug messages for this plugin (id: `vault-caretaker`) are hidden by default.
