@@ -25,6 +25,7 @@ describe('LinkEngineComponent', () => {
       layouts.push(callback);
     });
     const engine = new LinkEngine({ app, notify: noop });
+    engine.initialize();
     vi.spyOn(engine, 'initializeInBatches').mockResolvedValue(true);
     const updateMany = vi.spyOn(engine, 'updateMany').mockImplementation(noop);
     const component = new LinkEngineComponent({ app, engine });
@@ -70,6 +71,7 @@ describe('LinkEngineComponent', () => {
     }
     vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation(noop);
     const engine = new LinkEngine({ app, notify: noop });
+    engine.initialize();
     const update = vi.spyOn(engine, 'update').mockImplementation(noop);
     const updateMany = vi.spyOn(engine, 'updateMany').mockImplementation(noop);
     const component = new LinkEngineComponent({ app, engine });
@@ -119,6 +121,7 @@ describe('LinkEngineComponent', () => {
       }
       vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation(noop);
       const engine = new LinkEngine({ app, notify: noop });
+      engine.initialize();
       const updateMany = vi.spyOn(engine, 'updateMany').mockImplementation(noop);
       const updateManyInSlices = vi.spyOn(engine, 'updateManyInSlices').mockResolvedValue();
       const dropVanishedSources = vi.spyOn(engine, 'dropVanishedSources').mockReturnValue([]);
@@ -158,6 +161,44 @@ describe('LinkEngineComponent', () => {
     }
   });
 
+  it('arms one quiet timer per burst, however many events it holds', async () => {
+    vi.useFakeTimers();
+    try {
+      const app = App.createConfigured__().asOriginalType__();
+      const file = await app.vault.create('Note.md', '');
+      vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation(noop);
+      const engine = new LinkEngine({ app, notify: noop });
+      engine.initialize();
+      const updateManyInSlices = vi.spyOn(engine, 'updateManyInSlices').mockResolvedValue();
+      const component = new LinkEngineComponent({ app, engine });
+      component.load();
+      const setTimeoutSpy = vi.spyOn(window, 'setTimeout');
+      for (let index = 0; index < BURST_EVENT_COUNT * 10; index++) {
+        app.vault.trigger('rename', file, 'Old.md');
+      }
+      expect(setTimeoutSpy).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(CHANGE_QUIET_IN_MILLISECONDS);
+      expect(updateManyInSlices).toHaveBeenCalledOnce();
+      component.unload();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('queues nothing before the engine has a snapshot to compare with', async () => {
+    const app = App.createConfigured__().asOriginalType__();
+    const file = await app.vault.create('Note.md', '');
+    vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation(noop);
+    const engine = new LinkEngine({ app, notify: noop });
+    const component = new LinkEngineComponent({ app, engine });
+    component.load();
+    app.metadataCache.trigger('changed', file, '', {});
+    app.vault.trigger('rename', file, 'Old.md');
+    app.vault.trigger('delete', file);
+    expect(component.pendingChangeCount).toBe(0);
+    component.unload();
+  });
+
   it('hands the changes of a task to a burst that began in the same task, each path once', async () => {
     vi.useFakeTimers();
     try {
@@ -168,6 +209,7 @@ describe('LinkEngineComponent', () => {
       }
       vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation(noop);
       const engine = new LinkEngine({ app, notify: noop });
+      engine.initialize();
       const updateMany = vi.spyOn(engine, 'updateMany').mockImplementation(noop);
       const updateManyInSlices = vi.spyOn(engine, 'updateManyInSlices').mockResolvedValue();
       vi.spyOn(engine, 'dropVanishedSources').mockReturnValue([]);
@@ -195,6 +237,7 @@ describe('LinkEngineComponent', () => {
       const file = await app.vault.create('Source.md', '');
       vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation(noop);
       const engine = new LinkEngine({ app, notify: noop });
+      engine.initialize();
       const updateMany = vi.spyOn(engine, 'updateMany').mockImplementation(noop);
       const component = new LinkEngineComponent({ app, engine });
       component.load();

@@ -76,6 +76,10 @@ export class LinkEngineComponent extends ComponentEx {
   would otherwise wait in the queue until the burst ends.
   */
   private readonly pendingKeys = new Set<string>();
+  /**
+  When the queued changes count as quiet, on the `performance.now` clock; each event of a burst moves it.
+  */
+  private quietAt = 0;
   private quietTimeoutId: null | number = null;
   private readonly scheduler: StartupScanScheduler;
   private slicedComparisonCount = 0;
@@ -135,15 +139,22 @@ export class LinkEngineComponent extends ComponentEx {
     }));
   }
 
+  /**
+  Starts the quiet time over. The timer is armed once and compares times when it fires, because a burst can hold tens of
+  thousands of events, and a timer cleared and set for each took 19.5 s of one start.
+  */
   private armQuietTimer(): void {
-    this.clearQuietTimer();
-    this.quietTimeoutId = window.setTimeout(() => {
-      this.quietTimeoutId = null;
-      this.flushQuiet();
-    }, CHANGE_QUIET_IN_MILLISECONDS);
+    this.quietAt = performance.now() + CHANGE_QUIET_IN_MILLISECONDS;
+    if (this.quietTimeoutId === null) {
+      this.startQuietTimer(CHANGE_QUIET_IN_MILLISECONDS);
+    }
   }
 
   private changed(change: LinkChange): void {
+    // The engine's snapshot is still to come and reads the note as it is then.
+    if (!this.engine.isInitialized) {
+      return;
+    }
     this.recordEvent();
     if (this.isInBurst || this.pending.length > 0) {
       // A `changed` or `resolved` change only names a path to judge again, so a second one of a queued path adds nothing.
@@ -212,6 +223,9 @@ export class LinkEngineComponent extends ComponentEx {
   }
 
   private queue(change: LinkChange): void {
+    if (!this.engine.isInitialized) {
+      return;
+    }
     this.recordEvent();
     // The changes of this task came before the file operation, so they are compared before it.
     this.queueDeferred(this.takeDeferred());
@@ -232,16 +246,31 @@ export class LinkEngineComponent extends ComponentEx {
   }
 
   private recordEvent(): void {
+    if (this.isInBurst) {
+      return;
+    }
     const now = Date.now();
     const cutoff = now - BURST_WINDOW_IN_MILLISECONDS;
     this.eventTimes = this.eventTimes.filter((time) => time >= cutoff);
     this.eventTimes.push(now);
-    if (this.isInBurst || this.eventTimes.length < BURST_EVENT_COUNT) {
+    if (this.eventTimes.length < BURST_EVENT_COUNT) {
       return;
     }
 
     this.isInBurst = true;
     this.armQuietTimer();
+  }
+
+  private startQuietTimer(delayInMilliseconds: number): void {
+    this.quietTimeoutId = window.setTimeout(() => {
+      this.quietTimeoutId = null;
+      const remaining = this.quietAt - performance.now();
+      if (remaining > 0) {
+        this.startQuietTimer(Math.ceil(remaining));
+        return;
+      }
+      this.flushQuiet();
+    }, delayInMilliseconds);
   }
 
   private takeDeferred(): LinkChange[] {

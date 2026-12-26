@@ -123,6 +123,11 @@ export class HtmlCheckComponent extends ComponentEx {
   private readonly answers = new Map<string, HtmlNoteAnswer>();
   private api: AdvancedMetadataCacheHtmlApi | null = null;
   private readonly app: App;
+  /**
+  The notes changed before the first scan started. The scan asks about them, but the provider may still answer `null`
+  for one edited last, so those are asked about again after the scan.
+  */
+  private readonly changedBeforeScan = new Set<string>();
   private readonly changedDuringScan = new Set<string>();
   /**
   The file names each kept answer's resource tags name, which decide whose tags a file event can change.
@@ -196,6 +201,10 @@ export class HtmlCheckComponent extends ComponentEx {
       this.resolveAgainDebounced.cancel();
     });
     this.registerEvent(this.app.metadataCache.on('changed', (file) => {
+      if (this.scheduler.isAwaitingFirstScan && this.engine.isContinuous('html')) {
+        this.changedBeforeScan.add(file.path);
+        return;
+      }
       if (this.isScanning) {
         this.changedDuringScan.add(file.path);
       }
@@ -240,6 +249,44 @@ export class HtmlCheckComponent extends ComponentEx {
   */
   public refreshAll(): void {
     this.connect(this.api);
+  }
+
+  /**
+  Asks again, a few times and ever later, about notes the provider had no answer for yet, in one pass per attempt rather
+  than a timer per note, since a start can change every note of the vault.
+  */
+  private async askAgain(api: AdvancedMetadataCacheHtmlApi, unansweredPaths: readonly string[], signal: AbortSignal): Promise<void> {
+    let paths = unansweredPaths;
+    let delay = PENDING_EDIT_FIRST_DELAY_IN_MILLISECONDS;
+    for (let attempt = 0; attempt < PENDING_EDIT_MAX_RETRIES && paths.length > 0; attempt++) {
+      await sleep({ abortSignal: signal, milliseconds: delay });
+      delay *= PENDING_EDIT_BACKOFF_FACTOR;
+      const attemptPaths = paths;
+      const isFinished = await this.scheduler.schedule({
+        isCancelled: () => signal.aborted,
+        items: () => attemptPaths,
+        processBatch: async (batch, yieldIfDue) => {
+          for (const path of batch) {
+            await yieldIfDue();
+            const answer = await query(api, path);
+            if (signal.aborted) {
+              return;
+            }
+            if (answer !== null && this.app.vault.getFileByPath(path)) {
+              this.publish(path, answer);
+            }
+          }
+        }
+      });
+      if (!isFinished) {
+        return;
+      }
+      // A later change, a rename or a delete may have settled a note too.
+      paths = paths.filter((path) => this.uncheckedPaths.has(path));
+      if (paths.length < attemptPaths.length) {
+        this.onStatusChanged();
+      }
+    }
   }
 
   private connect(api: AdvancedMetadataCacheHtmlApi | null): void {
@@ -378,6 +425,9 @@ export class HtmlCheckComponent extends ComponentEx {
     this.isScanning = false;
     this.changedDuringScan.clear();
     this.onStatusChanged();
+    const unansweredPaths = [...this.changedBeforeScan].filter((path) => this.uncheckedPaths.has(path));
+    this.changedBeforeScan.clear();
+    await this.askAgain(api, unansweredPaths, signal);
   }
 
   /**

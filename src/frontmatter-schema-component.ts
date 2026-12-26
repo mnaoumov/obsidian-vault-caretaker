@@ -122,7 +122,8 @@ export class FrontmatterSchemaComponent extends ComponentEx {
       this.cancelReload();
     });
     this.registerEvent(this.app.metadataCache.on('changed', (file) => {
-      if (!this.engine.isWatched(file.path, 'schema')) {
+      // Until the first scan starts, the scan still to come judges the note.
+      if (this.getSchemaLines().length === 0 || (this.scheduler.isAwaitingFirstScan && this.engine.isContinuous('schema')) || !this.engine.isWatched(file.path, 'schema')) {
         return;
       }
       invokeAsyncSafely(() => this.check(file.path));

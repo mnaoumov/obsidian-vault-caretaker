@@ -130,6 +130,14 @@ problem disappears and nothing else costs anything. {@link LinkEngine.checkLinks
 */
 export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   /**
+  Whether the engine follows changes: from the first batch of its snapshot, or at once when links run on demand. A change
+  before that is not compared, since the snapshot reads every note as it is.
+  */
+  public get isInitialized(): boolean {
+    return this.initialized;
+  }
+
+  /**
   How many comparisons that outgrew one task are still judging their notes in slices.
   */
   public get slicedComparisonCount(): number {
