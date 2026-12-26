@@ -18,6 +18,7 @@ The end of a word written together with the next: a small letter before a capita
 run, and a letter of one alphabet before one of another.
 */
 const INNER_WORD_END_REG_EXP = /\p{Ll}\p{M}*(?=\p{Lu})|\p{Lu}(?=\p{Lu}\p{Ll})|\p{Script=Latin}(?=\p{Script=Cyrillic})|\p{Script=Cyrillic}(?=\p{Script=Latin})/gu;
+const CYRILLIC_VOWEL_REG_EXP = /[аеиоуюяєі]/iu;
 const LATIN_WORD_REG_EXP = /^[\p{Script=Latin}\p{M}'’ʼ]+$/u;
 /**
 Characters a file name, or an Obsidian link to it, cannot hold.
@@ -258,6 +259,11 @@ export function getLookAlikeSpellings(word: string): readonly string[] {
   const spellings: string[] = [];
   const cyrillic = replaceLetters(word, CYRILLIC_BY_LATIN);
   if (!/\p{Script=Latin}/u.test(cyrillic)) {
+    // A Latin `i` after a vowel is more often a Ukrainian `ї`, as in `Україна`.
+    const cyrillicWithYi = replaceLatinIAfterVowel(word, cyrillic);
+    if (cyrillicWithYi !== cyrillic) {
+      spellings.push(cyrillicWithYi);
+    }
     spellings.push(cyrillic);
   }
   const latin = replaceLetters(word, LATIN_BY_CYRILLIC);
@@ -301,6 +307,20 @@ function getInnerWords(word: WordAt): readonly WordAt[] {
 
 function matchWords(regExp: RegExp, text: string, start: number): readonly WordAt[] {
   return [...text.matchAll(regExp)].map((match) => ({ offset: start + match.index, text: match[0] }));
+}
+
+/**
+@param word - The word as written.
+@param cyrillic - The same word with each Latin letter replaced by the Cyrillic one it looks like.
+*/
+function replaceLatinIAfterVowel(word: string, cyrillic: string): string {
+  return Array.from(cyrillic, (letter, index) => {
+    const isLatinI = /i/iu.test(word.charAt(index));
+    if (!isLatinI || !CYRILLIC_VOWEL_REG_EXP.test(cyrillic.charAt(index - 1))) {
+      return letter;
+    }
+    return letter === 'і' ? 'ї' : 'Ї';
+  }).join('');
 }
 
 function replaceLetters(word: string, replacements: ReadonlyMap<string, string>): string {

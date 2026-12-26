@@ -118,6 +118,12 @@ describe('NameDictionaries', () => {
 });
 
 describe('getLookAlikeSpellings', () => {
+  it('reads a Latin i after a vowel as ї too', () => {
+    expect(getLookAlikeSpellings('Украiна')).toEqual(['Україна', 'Украіна']);
+    expect(getLookAlikeSpellings('УКРАIНЦI')).toEqual(['УКРАЇНЦІ', 'УКРАІНЦІ']);
+    expect(getLookAlikeSpellings('зустрiч')).toEqual(['зустріч']);
+  });
+
   it('answers nothing for a word in one alphabet', () => {
     expect(getLookAlikeSpellings('plan')).toEqual([]);
     expect(getLookAlikeSpellings('план')).toEqual([]);
