@@ -550,6 +550,17 @@ describe('Checked scope in the Problems view', { timeout: TIMEOUT_IN_MILLISECOND
     plugin.unload();
   });
 
+  it('exports an empty report when there is no engine', async () => {
+    const { app, plugin } = await fixture();
+    vi.spyOn(app.workspace, 'openLinkText').mockResolvedValue();
+    plugin.linkEngine?.checkLinks(['Other.md']);
+    plugin.linkEngine = null;
+    await plugin.exportProblems();
+    const report = ensureNonNullable(app.vault.getFileByPath('problems-report.md'));
+    expect(await app.vault.read(report)).not.toContain('Absent');
+    plugin.unload();
+  });
+
   it('does nothing before the plugin has loaded', async () => {
     const plugin = new Plugin(App.createConfigured__().asOriginalType__(), manifest);
     await plugin.runCheck(VAULT_SCOPE);
