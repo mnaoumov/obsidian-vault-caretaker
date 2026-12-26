@@ -89,14 +89,14 @@ Two runs on the same quiet machine, minutes apart, differ by up to 40% in wall t
 
 `src/problems-view-speed.desktop-performance.integration.test.ts` lists two syntax problems for every note of the vault and 3,000 planned links, sets eight `ignoredPaths` entries, and times the view's own synchronous blocks while a scan publishes them, on five refreshes, on opening and during "Check the entire vault". It prints the steps of the longest block, so a line over budget names its cause. Run it alone, on a quiet machine: `npm run build`, then `npx vitest run --project=integration-tests:desktop-performance src/problems-view-speed`. The budget holds each block's processor time on the main thread (`process.threadCpuUsage`, which counts in steps of 15.6 ms on Windows), and the elapsed time is printed beside it: under a processor cap shared with other runs a block is paused in the middle, so on 2026-12-24 the same 2 ms classification step took up to 193 ms of elapsed time. On a quiet machine the two are the same.
 
-| Longest block of the view | Before (3.2.0, elapsed) | Sliced, first build (elapsed) | Final build (processor time; elapsed under a heavily shared cap) |
+| Longest block of the view | Before (3.2.0, elapsed) | Sliced, first build (elapsed) | Final build (processor time; elapsed) |
 | --- | --- | --- | --- |
-| A scan publishing 76,100 problems | 3,777 ms | 33 ms | 48 ms (301 ms) |
-| Refresh | 205 ms | 19 ms | 16 ms (295 ms) |
-| Opening the view | not measured | 101 ms | 31 ms (260 ms) |
-| "Check the entire vault" | 3,240 ms | 48 ms | 47 ms (534 ms) |
+| A scan publishing 76,100 problems | 3,777 ms | 33 ms | 32 ms; 30 ms |
+| Refresh | 205 ms | 19 ms | 16 ms; 18 ms |
+| Opening the view | not measured | 101 ms | 31 ms; 29 ms |
+| "Check the entire vault" | 3,240 ms | 48 ms | 16 ms; 14 ms |
 
-All on 2026-12-24. Over the whole check the view worked 130 s before and 53 s in the first sliced build, which grouped the whole list again for every few groups drawn; keeping the groups until all are drawn took it to 4.7 s. The final build has no run on a quiet machine yet, so its elapsed times say nothing. The setup test of its run failed on a dropped CDP connection after the notes were made; the four measured phases ran on the full list.
+The first two columns are from 2026-12-24, the final build from 2026-12-26. Over the whole check the view worked 130 s before and 53 s in the first sliced build, which grouped the whole list again for every few groups drawn; keeping the groups until all are drawn took it to 0.5 s. The check starts with 79,100 problems listed and ends with the 3,000 planned links, because it judges the notes again and finds none of the synthetic syntax problems. On 2026-12-24 the final build held the budget on processor time too (16 to 48 ms), but its elapsed times under a heavily shared processor cap were 260 to 534 ms, so compare elapsed times only when they agree with the processor times.
 
 ## Recheck triggers
 
