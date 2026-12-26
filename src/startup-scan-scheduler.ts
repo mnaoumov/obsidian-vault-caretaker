@@ -67,12 +67,22 @@ synchronous pass over every note, held the main thread and the memory of the who
 */
 export class StartupScanScheduler {
   /**
+  Whether no scan has started yet, so the first one still waits for Obsidian's indexing. A scan lists its items after
+  that wait and reads each note as it is, so until then a check whose scan is still to come needs to do nothing for a
+  changed note: judging every note Obsidian indexes took 133 s of the time the scans were waiting for.
+  */
+  public get isAwaitingFirstScan(): boolean {
+    return this._isAwaitingFirstScan;
+  }
+
+  /**
   How many queued tasks have not ended yet, the running one included; `0` once every queued scan has ended.
   */
   public get pendingTaskCount(): number {
     return this._pendingTaskCount;
   }
 
+  private _isAwaitingFirstScan = true;
   private _pendingTaskCount = 0;
   private readonly batchSize: number;
   private readonly now: (() => number) | undefined;
@@ -112,6 +122,7 @@ export class StartupScanScheduler {
   public schedule<T>(params: StartupScanSchedulerScheduleParams<T>): Promise<boolean> {
     return this.enqueue(async (): Promise<boolean> => {
       await this.waitForMetadataCache();
+      this._isAwaitingFirstScan = false;
       if (params.isCancelled()) {
         return false;
       }

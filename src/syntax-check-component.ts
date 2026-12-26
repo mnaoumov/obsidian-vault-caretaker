@@ -132,6 +132,10 @@ export class SyntaxCheckComponent extends ComponentEx {
     });
     // The changed event carries the text it was parsed from, so no read is needed after the initial scan.
     this.registerEvent(this.app.metadataCache.on('changed', (file, data) => {
+      // The startup scan is still to come. It reads the note then, unless its kept result matches its mtime and size.
+      if (this.scheduler.isAwaitingFirstScan && this.engine.isContinuous('syntax')) {
+        return;
+      }
       if (this.isScanning) {
         this.changedDuringScan.add(file.path);
       }

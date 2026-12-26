@@ -497,7 +497,13 @@ export class AutoRepairComponent extends ComponentEx {
     this.params.notify(`Updated links: ${ready.map((intent) => `${intent.oldPath}${intent.oldSubpath} → ${intent.newPath}${intent.newSubpath}`).join(', ')}`, () => this.undo(edits));
   }
 
+  /**
+  Runs the pending repairs; without one it does nothing, since Obsidian's indexing fires these events for every note.
+  */
   private schedule(): void {
+    if (this.intents.length === 0) {
+      return;
+    }
     if (this.isRunning) {
       this.shouldRunAgain = true;
       return;
