@@ -294,14 +294,18 @@ describe('NameSpellingComponent', () => {
 
   it('leaves a check of settings changed while it loaded to the scan that follows them', async () => {
     const { app, component, engine, load, settings, settle } = await fixture({ isContinuous: false, paths: ['Plna.md'] });
-    const check = component.checkTreeInSlices(app.vault.getRoot());
-    settings.scope = { ...settings.scope, acceptedWords: ['plna'] };
-    component.refresh();
-    await check;
+    const loaded = await load(['en']);
+    load.mockImplementationOnce(async () => {
+      await noopAsync();
+      settings.scope = { ...settings.scope, acceptedWords: ['plna'] };
+      component.refresh();
+      return loaded;
+    });
+    await component.checkTreeInSlices(app.vault.getRoot());
+    expect(getListedPaths(engine)).toEqual(['Plna.md']);
     settings.isContinuous = true;
     component.refresh();
     await settle();
-    expect(load).toHaveBeenCalled();
     expect(getListedPaths(engine)).toEqual([]);
   });
 

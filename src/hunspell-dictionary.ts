@@ -386,7 +386,7 @@ export class HunspellDictionary {
     for (const candidate of this.getReplacementCandidates(lower)) {
       add(candidate, true);
     }
-    for (const candidate of this.getEdits(lower)) {
+    for (const candidate of putSameStartFirst(this.getEdits(lower), lower)) {
       add(candidate, false);
     }
     // Looking a compound word up is slow, so only the few edits that need no alphabet are tried as one.
@@ -524,7 +524,7 @@ export class HunspellDictionary {
         wordsByDistance[getEditDistance(word, this.toLowerCase(candidate))]?.push(candidate);
       }
     }
-    return wordsByDistance.flat();
+    return wordsByDistance.flatMap((words) => putSameStartFirst(words, word));
   }
 
   private *getEdits(word: string): Generator<string> {
@@ -749,7 +749,11 @@ function createCondition(condition: string, isPrefix: boolean): null | RegExp {
   if (condition === '.') {
     return null;
   }
-  const source = condition.replaceAll(/\[\^|[-\\^$*+?(){}|/]/gu, (text) => text === '[^' ? text : `\\${text}`);
+  const source = condition.replaceAll(/\[\^?|[-\\^$*+?(){}|/]/gu, (text, offset: number) => {
+    // A hyphen is escaped inside brackets only, where it would mean a range; a Unicode expression refuses it elsewhere.
+    const isLiteral = text.startsWith('[') || (text === '-' && condition.lastIndexOf('[', offset) <= condition.lastIndexOf(']', offset));
+    return isLiteral ? text : `\\${text}`;
+  });
   try {
     return new RegExp(isPrefix ? `^${source}` : `${source}$`, 'u');
   } catch {
@@ -784,6 +788,18 @@ function* getShorterEdits(word: string): Generator<string> {
 
 function hasAffixFlag(analysis: Analysis, flag: string): boolean {
   return [analysis.prefix, ...analysis.suffixes].some((affix) => affix?.flags.has(flag));
+}
+
+/**
+Puts the candidates that start as the word does before the others: people seldom get the first letter wrong.
+*/
+function putSameStartFirst(candidates: Iterable<string>, word: string): string[] {
+  const sameStart: string[] = [];
+  const others: string[] = [];
+  for (const candidate of candidates) {
+    (candidate.startsWith(word.charAt(0)) ? sameStart : others).push(candidate);
+  }
+  return [...sameStart, ...others];
 }
 
 /**

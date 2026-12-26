@@ -21,8 +21,8 @@ const DICTIONARY_TIMEOUT_IN_MILLISECONDS = 90_000;
 const MIXED_WORD = 'Cтаття';
 const PATHS = [
   'Meating notes.md',
-  'Reunion del proyecto.md',
-  'Reunión.md',
+  'Estacion del proyecto.md',
+  'Estación.md',
   '!!files/Zzqwx.md',
   'Nested/!!files/Zzqwx.md',
   'Nested/My !!files/Zzqwx.md',
@@ -109,9 +109,9 @@ describe('Spelling in file and folder names', () => {
     });
     expect(listed).toEqual([
       `${MIXED_WORD}.md: mixed-script`,
+      'Estacion del proyecto.md: accent',
       'Meating notes.md: misspelled',
-      'Nested/My !!files/Zzqwx.md: misspelled',
-      'Reunion del proyecto.md: accent'
+      'Nested/My !!files/Zzqwx.md: misspelled'
     ]);
 
     const result = await evalInObsidian({

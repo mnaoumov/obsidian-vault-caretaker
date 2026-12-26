@@ -66,6 +66,30 @@ describe('HunspellDictionary.has', () => {
     expect(['drinks', 'undrink', 'drinkers', 'undrinker'].filter((word) => dictionary.has(word))).toEqual([]);
   });
 
+  it('takes off an affix that only removes letters, and takes a hyphen in a condition literally', async () => {
+    const dictionary = await parse(['made/S', 'co-op/T', 'coop/T'], ['SFX S Y 1', 'SFX S e 0 .', 'SFX T Y 2', 'SFX T 0 s -op', 'SFX T 0 z [a-]op']);
+    expect(['mad', 'co-ops', 'co-opz'].filter((word) => !dictionary.has(word))).toEqual([]);
+    expect(['coops', 'coopz'].filter((word) => dictionary.has(word))).toEqual([]);
+  });
+
+  it('reads two stacked suffixes only on a word that takes the first', async () => {
+    const dictionary = await parse(['walk', 'drink/A'], ['SFX A Y 1', 'SFX A 0 able/B .', 'SFX B Y 1', 'SFX B 0 s .']);
+    expect(dictionary.has('drinkables')).toBe(true);
+    expect(dictionary.has('walkables')).toBe(false);
+  });
+
+  it('refuses a prefix in the middle of a compound word, unless the prefix permits it', async () => {
+    const affixes = ['COMPOUNDFLAG C', 'COMPOUNDPERMITFLAG P', 'PFX U Y 2', 'PFX U 0 un .', 'PFX U 0 re/P .'];
+    const dictionary = await parse(['haus/C', 'boot/CU'], affixes);
+    expect(['unboothaus', 'hausreboot'].filter((word) => !dictionary.has(word))).toEqual([]);
+    expect(dictionary.has('hausunboot')).toBe(false);
+  });
+
+  it('keeps a word written in letters beyond the basic plane', async () => {
+    const dictionary = await parse(['𐐨𐐩', 'word']);
+    expect(dictionary.has('𐐨𐐩')).toBe(true);
+  });
+
   it('strips a whole word only where the dictionary says so', async () => {
     const affixes = ['SFX A Y 1', 'SFX A go went .'];
     await expect(parse(['go/A'], affixes).then((dictionary) => dictionary.has('went'))).resolves.toBe(false);
@@ -174,6 +198,11 @@ describe('HunspellDictionary.suggest', () => {
     expect(dictionary.suggest('meetting', 5)).toEqual(['meeting']);
     expect(dictionary.suggest('Recieve', 5)).toEqual(['Receive']);
     expect(dictionary.suggest('RECIEVE', 5)).toEqual(['RECEIVE']);
+  });
+
+  it('offers the words that start as the misspelled one does first', async () => {
+    const dictionary = await parse(['eating', 'beating', 'heating', 'meeting']);
+    expect(dictionary.suggest('meating', 2)).toEqual(['meeting', 'eating']);
   });
 
   it('offers no more than asked for, and never the word itself', async () => {

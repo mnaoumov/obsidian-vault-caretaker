@@ -42,6 +42,8 @@ Open [12 Property schemas](<./12 Property schemas.md>) to hold notes' properties
 
 Open [13 Readable block ids](<./13 Readable block ids.md>) to give blocks ids made of their own words, and rename an id with every link to it.
 
+Open [14 Spelling in names](<./14 Spelling in names.md>) to check the spelling of file and folder names, in several languages at once.
+
 Open [11 Moving from other plugins](<./11 Moving from other plugins.md>) if you used `Vault Problems` or `Consistent Attachments and Links`.
 
 ## Materials

@@ -276,7 +276,7 @@ export class NameSpellingComponent extends ComponentEx {
 
   private reportFailures(failures: ReadonlyMap<string, string>): void {
     for (const [language, reason] of failures) {
-      const message = `The ${language} spelling dictionary could not be loaded, so names are not checked against any dictionary. ${reason} It is tried again at the next check, or once the device is back online.`;
+      const message = `The ${language} spelling dictionary could not be loaded (${reason.replace(/\.$/u, '')}), so names are not checked against any dictionary. It is tried again at the next check, or once the device is back online.`;
       if (this.notifiedMessages.has(message)) {
         continue;
       }
