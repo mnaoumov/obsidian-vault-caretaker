@@ -438,4 +438,40 @@ describe('LinkEngine', () => {
     expect(engine.getProblems(source.path)).toEqual([]);
     expect(engine.getProblems(second.path)[0]?.status).toBe('new');
   });
+
+  it('publishes every path whose problems a change moves, so a list kept per path matches the whole', async () => {
+    const { app, caches, engine, source, target } = await fixture();
+    const listed = new Map<string, readonly unknown[]>();
+    engine.onChanged(({ sourcePaths }) => {
+      for (const path of sourcePaths) {
+        const problems = engine.getProblems(path);
+        if (problems.length > 0) {
+          listed.set(path, problems);
+        } else {
+          listed.delete(path);
+        }
+      }
+    });
+    function expectSame(): void {
+      expect(new Set([...listed.values()].flat())).toEqual(new Set(engine.getAllProblems()));
+      expect(new Set(listed.keys())).toEqual(new Set(engine.getProblemPaths()));
+    }
+    engine.initialize();
+    engine.setSyntaxIssues(source.path, [{ code: 'unclosed-code-span', fix: null, message: 'Open', position }]);
+    expectSame();
+    expect(listed.size).toBe(1);
+    const oldPath = source.path;
+    const cache = caches.get(oldPath);
+    await app.fileManager.renameFile(source, 'Renamed.md');
+    caches.set('Renamed.md', cache ?? {});
+    engine.update({ kind: 'rename', oldPath, path: 'Renamed.md' });
+    expectSame();
+    expect([...listed.keys()]).toEqual(['Renamed.md']);
+    await app.fileManager.trashFile(target);
+    engine.update({ kind: 'delete', path: target.path });
+    expectSame();
+    engine.reset();
+    expectSame();
+    expect(listed.size).toBe(0);
+  });
 });

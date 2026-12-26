@@ -79,7 +79,7 @@ beforeAll(async () => {
   await applyObsidianTheme({ theme: 'dark', vaultPath: vaultPath() });
 
   await pollInObsidian({
-    poll: ({ app }) => (app.plugins.getPlugin('vault-caretaker') as null | Plugin)?.getProblems().length ?? 0,
+    poll: ({ app }) => (app.plugins.getPlugin('vault-caretaker') as null | Plugin)?.linkEngine?.getAllProblems().length ?? 0,
     timeoutInMilliseconds: POLL_TIMEOUT_IN_MILLISECONDS,
     timeoutMessage: 'the showcase problems',
     until: (count) => count >= INITIAL_PROBLEM_COUNT,

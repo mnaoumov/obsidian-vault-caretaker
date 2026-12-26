@@ -3,26 +3,35 @@ import type {
   LinkProblem,
   LinkRow
 } from './link-model.ts';
+import type {
+  ListedPath,
+  ListedProblem
+} from './problem-list.ts';
 import type { ProblemSeverity } from './problem-severity.ts';
 
 import { isInScope } from './check-scope.ts';
-import { isPathMatchedByEntries } from './path-rule-cache.ts';
+import {
+  getPathMatcher,
+  isPathMatchedByEntries
+} from './path-rule-cache.ts';
+import {
+  comparePaths,
+  sortByPosition
+} from './problem-list.ts';
 
 /**
-View filters also provide the shared path exclusion policy for diagnostics consumers.
+What the Problems view narrows its list to.
 */
 export interface ProblemFilter {
   readonly folder: string;
   /**
-  The level each problem is reported at; required for {@link ProblemFilter.severity} to apply.
+  Whether a problem is hidden as a planned note: a link to a missing file with no candidate it may have meant.
   */
-  readonly getSeverity?: (problem: LinkProblem) => ProblemSeverity;
-  readonly ignoredPaths: readonly string[];
-  readonly kind: string;
+  readonly isPlanned?: (listedProblem: ListedProblem) => boolean;
   /**
-  The problems to hide as planned notes: links to a missing file with no candidate it may have meant.
+  The one row kind to show; every kind when empty.
   */
-  readonly plannedProblems?: ReadonlySet<LinkProblem>;
+  readonly kind: string;
   /**
   What the last check covered; the whole vault when absent.
   */
@@ -82,35 +91,37 @@ export function describeLocation(row: LinkRow): string {
 }
 
 /**
-Returns groups in note and source-position order without changing the engine's snapshot.
+Groups the listed problems the filter shows, in the list's path and source-position order.
 
 Grouped by file, each key is a source path. Grouped by kind, each key is a row kind, the kinds in heading order
 and each kind's rows still in note and source-position order.
 */
-export function groupProblems(problems: readonly LinkProblem[], filter: ProblemFilter, grouping: ProblemGrouping = 'file'): Map<string, LinkProblem[]> {
-  const groups = new Map<string, LinkProblem[]>();
-  if (grouping === 'kind') {
-    for (const kind of Object.keys(PROBLEM_KIND_LABELS)) {
-      groups.set(kind, []);
-    }
-  }
-  const folder = filter.folder.trim().replaceAll(/^\/+|\/+$/gu, '');
-  for (const problem of [...problems].sort((left, right) => left.row.sourcePath.localeCompare(right.row.sourcePath) || (left.row.position?.start.offset ?? -1) - (right.row.position?.start.offset ?? -1))) {
-    const path = problem.row.sourcePath;
-    if (!isShown(problem, filter, folder)) {
+export function groupListedProblems(paths: readonly ListedPath[], filter: ProblemFilter, grouping: ProblemGrouping): Map<string, readonly ListedProblem[]> {
+  const folderPath = filter.folder.trim().replaceAll(/^\/+|\/+$/gu, '');
+  const isFilteredByProblem = filter.kind !== '' || Boolean(filter.severity) || filter.isPlanned !== undefined;
+  const groups = new Map<string, readonly ListedProblem[]>();
+  const allShownProblems: ListedProblem[] = [];
+  for (const { isIgnored, path, problems } of paths) {
+    if (isIgnored || (folderPath && !isInScope(path, { kind: 'folder', path: folderPath })) || (filter.scope && !isInScope(path, filter.scope))) {
       continue;
     }
-    const key = grouping === 'kind' ? problem.row.kind : path;
-    const group = groups.get(key) ?? [];
-    group.push(problem);
-    groups.set(key, group);
-  }
-  for (const [key, group] of groups) {
-    if (group.length === 0) {
-      groups.delete(key);
+    const shownProblems = isFilteredByProblem ? problems.filter((listedProblem) => isShown(listedProblem, filter)) : problems;
+    if (grouping === 'kind') {
+      for (const listedProblem of shownProblems) {
+        allShownProblems.push(listedProblem);
+      }
+    } else if (shownProblems.length > 0) {
+      groups.set(path, shownProblems);
     }
   }
-  return groups;
+  return grouping === 'kind' ? groupByKind(allShownProblems, ({ problem }) => problem) : groups;
+}
+
+/**
+Groups problems by row kind, the kinds in heading order and each kind's rows in path and source-position order.
+*/
+export function groupProblemsByKind(problems: readonly LinkProblem[]): Map<string, readonly LinkProblem[]> {
+  return groupByKind(orderProblems(problems, []), (problem) => problem);
 }
 
 /**
@@ -121,13 +132,36 @@ export function isIgnoredPath(path: string, patterns: readonly string[]): boolea
   return isPathMatchedByEntries(path, patterns);
 }
 
-function isShown(problem: LinkProblem, filter: ProblemFilter, folder: string): boolean {
-  const path = problem.row.sourcePath;
-  if (isIgnoredPath(path, filter.ignoredPaths) || (filter.kind && problem.row.kind !== filter.kind) || (folder && !isInScope(path, { kind: 'folder', path: folder }))) {
-    return false;
+/**
+Returns the problems of the paths that are not ignored, in path and source-position order.
+*/
+export function orderProblems(problems: readonly LinkProblem[], ignoredPaths: readonly string[]): readonly LinkProblem[] {
+  const isIgnored = getPathMatcher(ignoredPaths);
+  const problemsByPath = new Map<string, LinkProblem[]>();
+  for (const problem of problems) {
+    const pathProblems = problemsByPath.get(problem.row.sourcePath);
+    if (pathProblems) {
+      pathProblems.push(problem);
+    } else {
+      problemsByPath.set(problem.row.sourcePath, [problem]);
+    }
   }
-  if ((filter.scope && !isInScope(path, filter.scope)) || filter.plannedProblems?.has(problem)) {
-    return false;
+  return [...problemsByPath]
+    .filter(([path]) => !isIgnored(path))
+    .sort(([left], [right]) => comparePaths(left, right))
+    .flatMap(([, pathProblems]) => sortByPosition(pathProblems));
+}
+
+function groupByKind<T>(items: readonly T[], getProblem: (item: T) => LinkProblem): Map<string, readonly T[]> {
+  const groups = new Map<string, T[]>(Object.keys(PROBLEM_KIND_LABELS).map((kind) => [kind, []]));
+  for (const item of items) {
+    groups.get(getProblem(item).row.kind)?.push(item);
   }
-  return !filter.severity || !filter.getSeverity || filter.getSeverity(problem) === filter.severity;
+  return new Map([...groups].filter(([, group]) => group.length > 0));
+}
+
+function isShown(listedProblem: ListedProblem, filter: ProblemFilter): boolean {
+  return (!filter.kind || listedProblem.problem.row.kind === filter.kind)
+    && (!filter.severity || listedProblem.level === filter.severity)
+    && !filter.isPlanned?.(listedProblem);
 }

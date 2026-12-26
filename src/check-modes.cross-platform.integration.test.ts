@@ -23,7 +23,7 @@ describe('Check modes', () => {
           });
         }
         function getPaths(): string[] {
-          return [...new Set(plugin.getProblems().map((problem) => problem.row.sourcePath))].filter((path) => path.startsWith('check-probe'));
+          return [...new Set((plugin.linkEngine?.getAllProblems() ?? []).map((problem) => problem.row.sourcePath))].filter((path) => path.startsWith('check-probe'));
         }
         const root = 'check-probe';
         const reportPath = plugin.pluginSettings.reportPath;

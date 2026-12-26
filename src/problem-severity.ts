@@ -2,10 +2,11 @@ import { PathCompatibilityViolationType } from '@mnaoumov/obsidian-lib/path-comp
 import { pathsValidator } from '@mnaoumov/obsidian-lib/path-settings';
 
 import type { LinkProblem } from './link-model.ts';
+import type { PathMatcher } from './path-rule-cache.ts';
 import type { SyntaxIssueCode } from './syntax-checks.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
 
-import { isIgnoredPath } from './problem-filter.ts';
+import { getPathMatcher } from './path-rule-cache.ts';
 
 /**
 How a problem is reported, highest first, like ESLint's rule levels and VS Code's diagnostic severities.
@@ -228,6 +229,7 @@ Reads the levels a note sets for its own problems, or `null` when it sets none.
 export type NoteSeverityReader = (sourcePath: string) => null | SeverityLevels;
 
 const parsedOverridesCache = new WeakMap<readonly string[], readonly SeverityOverride[]>();
+const overrideMatchersCache = new WeakMap<SeverityOverride, PathMatcher>();
 const noteLevelsCache = new WeakMap<object, null | SeverityLevels>();
 
 /**
@@ -245,7 +247,7 @@ over a `*` entry of the same line; a later line wins over an earlier one, as ESL
 export function findSeverityOverride(path: string, target: SeverityOverrideTarget, overrides: readonly SeverityOverride[]): null | ProblemSeverity {
   for (const override of [...overrides].reverse()) {
     const level = getOverrideLevel(override, target);
-    if (level && isIgnoredPath(path, [override.pattern])) {
+    if (level && isOverridden(path, override)) {
       return level;
     }
   }
@@ -507,6 +509,18 @@ function getPathCheck(type: PathCompatibilityViolationType): ProblemCheck {
       return 'incompatible-path';
     }
   }
+}
+
+/**
+Whether an override covers a path. Its matcher is kept, since the levels of a whole vault's problems are read in one go.
+*/
+function isOverridden(path: string, override: SeverityOverride): boolean {
+  let isMatch = overrideMatchersCache.get(override);
+  if (!isMatch) {
+    isMatch = getPathMatcher([override.pattern]);
+    overrideMatchersCache.set(override, isMatch);
+  }
+  return isMatch(path);
 }
 
 function isPlainMapping(value: unknown): value is Record<string, unknown> {

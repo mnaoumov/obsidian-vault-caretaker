@@ -357,20 +357,16 @@ export class PathCompatibilityComponent extends ComponentEx {
 /**
 Whether two of the distinct names of one folder may collide on some platform; `false` only when they provably cannot.
 
-Plain ASCII is already NFC and its case fold is `toUpperCase`, so ASCII names that stay distinct upper-cased collide
-nowhere. Folding every name code point by code point was most of the path walk's own time on the owner's vault.
+Two names whose case folds are equal are equal upper-cased too, for every Unicode code point (the test checks each one),
+so names in NFC that stay distinct upper-cased collide nowhere. Folding every name code point by code point was most of
+the path walk's own time on the owner's vault, whose names are mostly not ASCII.
 */
-function canCollide(names: readonly string[]): boolean {
+export function canCollide(names: readonly string[]): boolean {
   if (names.length <= 1) {
     return false;
   }
-  const upperCasedNames = new Set<string>();
-  for (const name of names) {
-    if (!ASCII_REG_EXP.test(name)) {
-      return true;
-    }
-    upperCasedNames.add(name.toUpperCase());
-  }
+  // Plain ASCII is already NFC.
+  const upperCasedNames = new Set(names.map((name) => (ASCII_REG_EXP.test(name) ? name : name.normalize('NFC')).toUpperCase()));
   return upperCasedNames.size < names.length;
 }
 

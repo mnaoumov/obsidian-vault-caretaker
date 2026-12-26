@@ -149,7 +149,7 @@ async function fixture(data: object = ON_DEMAND_DATA): Promise<Fixture> {
 }
 
 function kinds(plugin: Plugin, path: string): string[] {
-  return plugin.getProblems().filter((problem) => problem.row.sourcePath === path).map((problem) => problem.row.kind);
+  return (plugin.linkEngine?.getAllProblems() ?? []).filter((problem) => problem.row.sourcePath === path).map((problem) => problem.row.kind);
 }
 
 function linkCache(link: string): CachedMetadata {
@@ -179,10 +179,10 @@ async function waitForLinkChanges(plugin: Plugin): Promise<void> {
 describe('On-demand mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
   it('checks nothing until asked, then the scope alone', async () => {
     const { app, plugin } = await fixture();
-    expect(plugin.getProblems()).toEqual([]);
+    expect(plugin.linkEngine?.getAllProblems() ?? []).toEqual([]);
     expect(plugin.lastCheck).toBeNull();
     await plugin.runCheck({ kind: 'file', path: 'Folder/Broken.md' });
-    expect(plugin.getProblems().map((problem) => problem.row.sourcePath)).toEqual(['Folder/Broken.md']);
+    expect((plugin.linkEngine?.getAllProblems() ?? []).map((problem) => problem.row.sourcePath)).toEqual(['Folder/Broken.md']);
     await plugin.runCheck({ kind: 'folder', path: 'Folder' });
     expect(kinds(plugin, 'Folder/Syntax.md')).toEqual(['syntax']);
     expect(kinds(plugin, 'Folder/Bad:name.md')).toContain('path');
@@ -258,7 +258,7 @@ describe('On-demand mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
       value.checkMode = CheckMode.OnDemand;
     });
     await settle();
-    expect(plugin.getProblems()).toEqual([]);
+    expect(plugin.linkEngine?.getAllProblems() ?? []).toEqual([]);
     plugin.unload();
   });
 
@@ -279,7 +279,7 @@ describe('On-demand mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
     });
     finishRead(UNCLOSED);
     await settle();
-    expect(plugin.getProblems()).toEqual([]);
+    expect(plugin.linkEngine?.getAllProblems() ?? []).toEqual([]);
     plugin.unload();
   });
 
@@ -429,7 +429,7 @@ describe('Misplaced attachments on demand', { timeout: TIMEOUT_IN_MILLISECONDS }
     expect(readCount).toBe(1);
     expect(app.metadataCache.getBacklinksForFile).not.toHaveBeenCalled();
     // A.png is homed by Other.md; B.png has no home, so both notes list it.
-    const misplaced = plugin.getProblems().filter((problem) => problem.row.kind === 'misplaced-attachment').map((problem) => `${problem.row.sourcePath} ${problem.row.link}`);
+    const misplaced = (plugin.linkEngine?.getAllProblems() ?? []).filter((problem) => problem.row.kind === 'misplaced-attachment').map((problem) => `${problem.row.sourcePath} ${problem.row.link}`);
     expect(misplaced.sort()).toEqual(['Folder/Broken.md B.png', 'Folder/Syntax.md B.png']);
     // The next check reads them afresh.
     await plugin.runCheck({ kind: 'folder', path: 'Folder' });
@@ -550,6 +550,17 @@ describe('Checked scope in the Problems view', { timeout: TIMEOUT_IN_MILLISECOND
     plugin.unload();
   });
 
+  it('exports an empty report when there is no engine', async () => {
+    const { app, plugin } = await fixture();
+    vi.spyOn(app.workspace, 'openLinkText').mockResolvedValue();
+    plugin.linkEngine?.checkLinks(['Other.md']);
+    plugin.linkEngine = null;
+    await plugin.exportProblems();
+    const report = ensureNonNullable(app.vault.getFileByPath('problems-report.md'));
+    expect(await app.vault.read(report)).not.toContain('Absent');
+    plugin.unload();
+  });
+
   it('does nothing before the plugin has loaded', async () => {
     const plugin = new Plugin(App.createConfigured__().asOriginalType__(), manifest);
     await plugin.runCheck(VAULT_SCOPE);
@@ -616,7 +627,7 @@ describe('Continuous mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
   it.each([CheckMode.Continuous, CheckMode.OnDemand])('offers a path fix that follows the settings, and reads the repair switch, in %s mode', async (checkMode) => {
     const { plugin } = await fixture({ checkMode, forbiddenCharacterReplacement: '_', isAutoRepairEnabled: checkMode === CheckMode.OnDemand, pathCompatibilityPlatforms: ['Windows'] });
     await plugin.runCheck({ kind: 'folder', path: 'Folder' });
-    const problem = ensureNonNullable(plugin.getProblems().find((item) => item.row.kind === 'path'));
+    const problem = ensureNonNullable((plugin.linkEngine?.getAllProblems() ?? []).find((item) => item.row.kind === 'path'));
     const fixes = await ensureNonNullable(plugin.problemFixes).getFixes(problem);
     expect(fixes.map((fix) => fix.label)).toEqual(['Rename to Bad_name.md']);
     castTo<RepairOwner>(plugin.problemFixes).params.repairs.observe('Other.md', EditorState.create({ doc: 'a' }).update({ changes: { from: 0, insert: 'b' } }));
@@ -630,7 +641,7 @@ describe('Continuous mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
     await app.vault.create('й.md', '');
     getDataAdapterEx(app).files['й.md'] = { realpath: 'й.md'.normalize('NFD'), type: 'file' };
     await plugin.runCheck({ kind: 'file', path: 'й.md' });
-    const problem = ensureNonNullable(plugin.getProblems().find((item) => item.row.kind === 'path'));
+    const problem = ensureNonNullable((plugin.linkEngine?.getAllProblems() ?? []).find((item) => item.row.kind === 'path'));
     const [fix] = await ensureNonNullable(plugin.problemFixes).getFixes(problem);
     const normalize = vi.spyOn(UnicodeNameNormalizer.prototype, 'normalize').mockResolvedValue(UnicodeNormalizationOutcome.Normalized);
     await ensureNonNullable(fix).run();
@@ -644,7 +655,7 @@ describe('Continuous mode', { timeout: TIMEOUT_IN_MILLISECONDS }, () => {
     expect(kinds(plugin, 'Other.md')).toEqual(['link']);
     await plugin.runCheck({ kind: 'file', path: 'Other.md' });
     await settle();
-    expect(plugin.getProblems().filter((problem) => problem.status === 'new')).toEqual([]);
+    expect((plugin.linkEngine?.getAllProblems() ?? []).filter((problem) => problem.status === 'new')).toEqual([]);
     expect(kinds(plugin, 'Folder/Broken.md')).toEqual(['link']);
     plugin.unload();
   });
@@ -664,7 +675,7 @@ describe('Web address check', () => {
     await plugin.runCheck({ kind: 'file', path: 'Web.md' });
     expect(kinds(plugin, 'Web.md')).toEqual(['external-url']);
     expect(plugin.getExternalUrlCheckSettings().options.timeoutInMilliseconds).toBe(10_000);
-    const problem = ensureNonNullable(plugin.getProblems().find((candidate) => candidate.row.kind === 'external-url'));
+    const problem = ensureNonNullable((plugin.linkEngine?.getAllProblems() ?? []).find((candidate) => candidate.row.kind === 'external-url'));
     const fixes = await ensureNonNullable(plugin.problemFixes).getFixes(problem);
     await ensureNonNullable(fixes.find((fix) => fix.label.startsWith('Ignore every address on example.com'))).run();
     await plugin.addExternalUrlIgnorePattern('example.com');

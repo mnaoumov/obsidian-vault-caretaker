@@ -22,7 +22,7 @@ export const SYNTAX_CHECK_VERSION = 1;
 /**
 The hash of the syntax checks' sources the current {@link SYNTAX_CHECK_VERSION} was confirmed against.
 */
-export const SYNTAX_CHECK_FINGERPRINT = '1c77fa020abe6bcf';
+export const SYNTAX_CHECK_FINGERPRINT = '69f2f6f0af840fa1';
 
 /**
 The version string a kept syntax result carries.

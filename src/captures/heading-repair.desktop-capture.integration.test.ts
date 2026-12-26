@@ -92,7 +92,7 @@ beforeAll(async () => {
   await applyObsidianTheme({ theme: 'dark', vaultPath: vaultPath() });
 
   await pollInObsidian({
-    poll: ({ app }) => (app.plugins.getPlugin('vault-caretaker') as null | Plugin)?.getProblems().length ?? 0,
+    poll: ({ app }) => (app.plugins.getPlugin('vault-caretaker') as null | Plugin)?.linkEngine?.getAllProblems().length ?? 0,
     timeoutInMilliseconds: WAIT_TIMEOUT_IN_MILLISECONDS,
     timeoutMessage: 'the showcase problems never appeared',
     until: (count) => count >= INITIAL_PROBLEM_COUNT,
@@ -314,7 +314,7 @@ async function showRoadmap(): Promise<void> {
       const editor = app.workspace.activeEditor?.editor;
       editor?.setCursor({ ch: 0, line: 0 });
       return text === roadmapText
-        && (plugin?.getProblems().length ?? 0) >= problemCount
+        && (plugin?.linkEngine?.getAllProblems().length ?? 0) >= problemCount
         && (editor?.cm.dom.querySelectorAll(underlineSelector).length ?? 0) > 0;
     },
     timeoutInMilliseconds: WAIT_TIMEOUT_IN_MILLISECONDS,

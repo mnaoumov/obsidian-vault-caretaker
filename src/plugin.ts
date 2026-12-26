@@ -126,14 +126,13 @@ import {
 import { PluginSettingsComponent } from './plugin-settings-component.ts';
 import { PluginSettingsTab } from './plugin-settings-tab.ts';
 import { PluginSettings } from './plugin-settings.ts';
-import { groupProblems } from './problem-filter.ts';
+import { orderProblems } from './problem-filter.ts';
 import { ProblemFixes } from './problem-fixes.ts';
 import { writeProblemReport } from './problem-report.ts';
 import {
   getProblemSeverity,
   isCheckEnabled,
-  ProblemSeverity,
-  readNoteSeverityLevels
+  ProblemSeverity
 } from './problem-severity.ts';
 import {
   PROBLEMS_VIEW_TYPE,
@@ -249,6 +248,7 @@ export class Plugin extends PluginBase {
   private checkFixer: CheckFixer | null = null;
   private incompatiblePathFixer: IncompatiblePathFixer | null = null;
   private linkEngineComponent: LinkEngineComponent | null = null;
+  private noteSeverityComponent: NoteSeverityComponent | null = null;
   private readonly pathRuleCache = new PathRuleCache();
   private readableBlockIdComponent: null | ReadableBlockIdComponent = null;
   private readonly sharedPathRuleCache = new PathRuleCache();
@@ -272,7 +272,7 @@ export class Plugin extends PluginBase {
   public async exportProblems(): Promise<void> {
     const { ignoredPaths, reportPath } = this.pluginSettings;
     const shown = this.getProblemsView()?.getShown() ?? {
-      problems: [...groupProblems(this.getProblems(), { folder: '', ignoredPaths, kind: '' }).values()].flat(),
+      problems: orderProblems(this.getProblems(), ignoredPaths),
       scope: VAULT_SCOPE
     };
     try {
@@ -334,15 +334,25 @@ export class Plugin extends PluginBase {
     };
   }
 
-  public getProblems(): readonly import('./link-model.ts').LinkProblem[] {
-    return this.linkEngine?.getAllProblems() ?? [];
+  /**
+  Every path that may list a problem, for {@link Plugin.getProblemsOfPath}.
+  */
+  public getProblemPaths(): Iterable<string> {
+    return this.linkEngine?.getProblemPaths() ?? [];
   }
 
   /**
   The level a problem is reported at under the current settings.
   */
   public getProblemSeverity(problem: LinkProblem): ProblemSeverity {
-    return getProblemSeverity(problem, this.pluginSettings, (sourcePath) => readNoteSeverityLevels(this.app.metadataCache.getCache(sourcePath)?.frontmatter));
+    return getProblemSeverity(problem, this.pluginSettings, (sourcePath) => this.noteSeverityComponent?.getLevels(sourcePath) ?? null);
+  }
+
+  /**
+  The problems listed on one path, under the current settings.
+  */
+  public getProblemsOfPath(path: string): readonly LinkProblem[] {
+    return this.linkEngine?.getProblems(path) ?? [];
   }
 
   /**
@@ -494,7 +504,7 @@ export class Plugin extends PluginBase {
     );
     this.linkEngineComponent = this.addChild(new LinkEngineComponent({ app: this.app, engine: linkEngine, scheduler }));
     this.addChild(new RenameHandlerBatchComponent({ app: this.app, engine: this.linkEngine }));
-    this.addChild(new NoteSeverityComponent({ app: this.app, engine: this.linkEngine }));
+    this.noteSeverityComponent = this.addChild(new NoteSeverityComponent({ app: this.app, engine: this.linkEngine }));
     const syntaxCheckComponent = this.addChild(
       new SyntaxCheckComponent({ app: this.app, engine: this.linkEngine, openResultCache: (): Promise<null | SyntaxResultCache> => this.openSyntaxResultCache(), scheduler })
     );
@@ -795,6 +805,10 @@ export class Plugin extends PluginBase {
     this.pluginNoticeComponent.showNotice(
       this.linkEngine?.isContinuous('syntax') ? 'The kept syntax results were dropped, so every note is read again now.' : 'The kept syntax results were dropped, so the next check reads every note.'
     );
+  }
+
+  private getProblems(): readonly import('./link-model.ts').LinkProblem[] {
+    return this.linkEngine?.getAllProblems() ?? [];
   }
 
   private getProblemsView(): null | ProblemsView {

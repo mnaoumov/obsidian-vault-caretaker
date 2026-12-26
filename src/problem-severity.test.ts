@@ -29,7 +29,7 @@ import { LinkEngine } from './link-engine.ts';
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { setCheckSeverity } from './plugin-settings-tab.ts';
 import { Plugin } from './plugin.ts';
-import { groupProblems } from './problem-filter.ts';
+import { groupListedProblems } from './problem-filter.ts';
 import {
   DEFAULT_CHECK_SEVERITIES,
   DEFAULT_SEVERITY_SETTINGS,
@@ -184,14 +184,13 @@ describe('Problem severity', () => {
     expect(getUnderlineClass(ProblemSeverity.Suggestion)).toBe('vault-caretaker-underline is-suggestion');
   });
 
-  it('shows only the chosen level when the filter knows the levels', () => {
+  it('shows only the chosen level', () => {
     const error = problem();
     const warning = problem({ misplacedAttachment: { attachmentPath: 'a.png', properAttachmentFolderPath: '/' } });
-    function getSeverity(candidate: LinkProblem): ProblemSeverity {
-      return getProblemSeverity(candidate, DEFAULT_SEVERITY_SETTINGS);
-    }
-    expect(groupProblems([error, warning], { folder: '', getSeverity, ignoredPaths: [], kind: '', severity: ProblemSeverity.Warning }).get('Note.md')).toEqual([warning]);
-    expect(groupProblems([error, warning], { folder: '', ignoredPaths: [], kind: '', severity: ProblemSeverity.Warning }).get('Note.md')).toHaveLength(2);
+    const problems = [error, warning].map((candidate) => ({ level: getProblemSeverity(candidate, DEFAULT_SEVERITY_SETTINGS), missingPath: null, problem: candidate }));
+    const paths = [{ isIgnored: false, path: 'Note.md', problems }];
+    expect(groupListedProblems(paths, { folder: '', kind: '', severity: ProblemSeverity.Warning }, 'file').get('Note.md')).toEqual([problems[1]]);
+    expect(groupListedProblems(paths, { folder: '', kind: '', severity: '' }, 'file').get('Note.md')).toEqual(problems);
   });
 });
 
@@ -263,7 +262,8 @@ describe('Severity in the plugin', () => {
     });
 
     const problems = [broken, problem({ misplacedAttachment: { attachmentPath: 'a.png', properAttachmentFolderPath: '/' } })];
-    vi.spyOn(plugin, 'getProblems').mockImplementation(() => problems);
+    vi.spyOn(plugin, 'getProblemPaths').mockImplementation(() => problems.map((candidate) => candidate.row.sourcePath));
+    vi.spyOn(plugin, 'getProblemsOfPath').mockImplementation((path) => problems.filter((candidate) => candidate.row.sourcePath === path));
     const view = new ProblemsView(ensureNonNullable(app.workspace.getRightLeaf(false)), plugin);
     view.load();
     await view.onOpen();
