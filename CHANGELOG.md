@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 3.3.0
+
+This release has 1 new feature, 2 fixes and 1 documentation change. 4 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **commands:** add `Request a feature` and `Start a discussion`
+
+### Fixed
+
+- 如果在深色模式下报错是白色的，看不清字 ([#4](https://github.com/mnaoumov/obsidian-vault-caretaker/issues/4))
+- **settings-import:** do not take a locked data.json for a missing one
+
+### Documentation
+
+- **agents:** say that a release is cut on CI first
+
 ## 3.2.0
 
 This release has 1 new feature, 2 fixes, 10 improvements and 2 documentation changes. 12 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
