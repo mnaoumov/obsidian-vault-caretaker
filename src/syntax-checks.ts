@@ -20,9 +20,8 @@ import {
 } from 'yaml';
 
 import {
-  isNoteSeverityError,
-  NOTE_SETTINGS_PROPERTY,
-  parseNoteSeverityProperty
+  findNoteSettingsError,
+  NOTE_SETTINGS_PROPERTY
 } from './problem-severity.ts';
 
 /**
@@ -427,7 +426,7 @@ function findFrontmatterIssues(content: string, lines: readonly Line[], locate: 
 }
 
 /**
-Reports a {@link NOTE_SETTINGS_PROPERTY} value that does not parse, at the key or level at fault, so a note that meant
+Reports a {@link NOTE_SETTINGS_PROPERTY} value that is not read in full, at the key or level at fault, so a note that meant
 to quiet a check is told why it did not.
 */
 function findInvalidSeverityProperty(document: Document, base: number, locate: (offset: number) => Loc): SyntaxIssue[] {
@@ -441,8 +440,8 @@ function findInvalidSeverityProperty(document: Document, base: number, locate: (
     return [];
   }
   const data = document.toJS() as Record<string, unknown>;
-  const error = parseNoteSeverityProperty(data[NOTE_SETTINGS_PROPERTY]);
-  if (!isNoteSeverityError(error)) {
+  const error = findNoteSettingsError(data[NOTE_SETTINGS_PROPERTY]);
+  if (!error) {
     return [];
   }
   const node = findNodeAtPath(value, error.path, error.isKey);
@@ -451,7 +450,7 @@ function findInvalidSeverityProperty(document: Document, base: number, locate: (
   return [{
     code: 'invalid-severity-property',
     fix: null,
-    message: `${NOTE_SETTINGS_PROPERTY} sets no level, so the settings apply to this note: ${error.message}`,
+    message: error.message,
     position: { end: locate(base + end), start: locate(base + start) }
   }];
 }

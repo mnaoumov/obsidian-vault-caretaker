@@ -38,7 +38,7 @@ vaultCaretaker:
 
 1. Each key is a check id, `external-url` for every web address, or `*` for every check, and each value a level in any letter case. Quote `*` in YAML, where a bare `*` starts an alias. A bare `off` needs no quotes.
 2. In the note, a named check wins over `*`.
-3. A value that does not parse is reported in the note as **Severity property that does not parse**, at the key or level at fault, and the note then takes the levels from the settings.
+3. A value that does not parse is reported in the note as **Severity property that does not parse**, at the key or level at fault, and the note then takes the levels from the settings. A name beside `checkSeverities` that is not a note setting is reported too, but it is only ignored: the levels still apply.
 4. The HTML and misplaced-attachment checks do not run at all while they are **Off** in settings and no override line turns them on, so a note property cannot turn them on.
 5. The Properties panel shows a nested property as read-only text, so edit it in Source mode.
 
