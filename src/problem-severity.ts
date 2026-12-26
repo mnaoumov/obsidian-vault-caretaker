@@ -2,6 +2,7 @@ import { PathCompatibilityViolationType } from '@mnaoumov/obsidian-lib/path-comp
 import { pathsValidator } from '@mnaoumov/obsidian-lib/path-settings';
 
 import type { LinkProblem } from './link-model.ts';
+import type { NameSpellingKind } from './name-spelling.ts';
 import type { PathMatcher } from './path-rule-cache.ts';
 import type { SyntaxIssueCode } from './syntax-checks.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
@@ -49,7 +50,10 @@ export type ProblemCheck =
   | 'misplaced-attachment'
   | 'missing-community-plugin'
   | 'missing-html-resource'
+  | 'misspelled-name'
+  | 'mixed-script-name'
   | 'name-collision'
+  | 'unaccented-name'
   | 'unicode-not-normalized'
   | SyntaxIssueCode;
 
@@ -98,7 +102,12 @@ export const DEFAULT_CHECK_SEVERITIES: Readonly<Record<ProblemCheck, ProblemSeve
   // An enabled id with no plugin may be one still syncing to this device.
   'missing-community-plugin': ProblemSeverity.Warning,
   'missing-html-resource': ProblemSeverity.Error,
+  // The spelling of names is a matter of taste to most vaults, and needs the languages chosen first.
+  'misspelled-name': ProblemSeverity.Off,
+  'mixed-script-name': ProblemSeverity.Off,
   'name-collision': ProblemSeverity.Error,
+  // Many people leave accents out of names on purpose.
+  'unaccented-name': ProblemSeverity.Off,
   'unclosed-code-fence': ProblemSeverity.Error,
   'unclosed-code-span': ProblemSeverity.Error,
   'unclosed-comment': ProblemSeverity.Error,
@@ -130,7 +139,10 @@ export const PROBLEM_CHECK_LABELS: Readonly<Record<ProblemCheck, string>> = {
   'misplaced-attachment': 'Misplaced attachment',
   'missing-community-plugin': 'Enabled community plugin that is not installed',
   'missing-html-resource': 'HTML image or media pointing at a missing file',
+  'misspelled-name': 'Misspelled word in a name',
+  'mixed-script-name': 'Name mixing Latin and Cyrillic look-alike letters',
   'name-collision': 'Names that collide',
+  'unaccented-name': 'Word in a name written without its accents',
   'unclosed-code-fence': 'Unclosed code fence',
   'unclosed-code-span': 'Unclosed code span',
   'unclosed-comment': 'Unclosed comment',
@@ -227,6 +239,15 @@ export interface NoteSeverityError {
 Reads the levels a note sets for its own problems, or `null` when it sets none.
 */
 export type NoteSeverityReader = (sourcePath: string) => null | SeverityLevels;
+
+/**
+The check each kind of spelling problem belongs to.
+*/
+const NAME_SPELLING_CHECKS: Readonly<Record<NameSpellingKind, ProblemCheck>> = {
+  'accent': 'unaccented-name',
+  'misspelled': 'misspelled-name',
+  'mixed-script': 'mixed-script-name'
+};
 
 const parsedOverridesCache = new WeakMap<readonly string[], readonly SeverityOverride[]>();
 const overrideMatchersCache = new WeakMap<SeverityOverride, PathMatcher>();
@@ -489,6 +510,9 @@ function getNonUrlCheck(problem: LinkProblem): ProblemCheck {
   }
   if (problem.pathViolation) {
     return getPathCheck(problem.pathViolation.type);
+  }
+  if (problem.nameSpelling) {
+    return NAME_SPELLING_CHECKS[problem.nameSpelling.kind];
   }
   return problem.row.targetPath === null ? 'broken-link' : 'broken-fragment';
 }

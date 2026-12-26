@@ -3,6 +3,7 @@ import type { Pos } from 'obsidian';
 
 import type { FrontmatterSchemaViolation } from './frontmatter-schema.ts';
 import type { HtmlFinding } from './html-resources.ts';
+import type { NameSpellingFinding } from './name-spelling.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
 import type { ReportableUrlStatus } from './url-checker.ts';
 
@@ -77,6 +78,10 @@ export interface LinkProblem {
   */
   readonly missingCommunityPluginId?: string;
   /**
+  Present only on a spelling problem, whose row names the file or folder and has no position.
+  */
+  readonly nameSpelling?: NameSpellingFinding;
+  /**
   Present only on a path problem, whose row names the file or folder and has no position.
   */
   readonly pathViolation?: PathCompatibilityViolation;
@@ -99,7 +104,7 @@ One metadata reference and its current resolution.
 export interface LinkRow {
   readonly id: string;
   readonly key: null | string;
-  readonly kind: 'community-plugin' | 'embed' | 'external-url' | 'frontmatter' | 'html' | 'link' | 'misplaced-attachment' | 'path' | 'reference' | 'schema' | 'syntax';
+  readonly kind: 'community-plugin' | 'embed' | 'external-url' | 'frontmatter' | 'html' | 'link' | 'misplaced-attachment' | 'path' | 'reference' | 'schema' | 'spelling' | 'syntax';
   readonly link: string;
   /**
   Frontmatter metadata supplies a key rather than an exact text range.

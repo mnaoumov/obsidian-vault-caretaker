@@ -61,6 +61,7 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<LinkProblem['row']['kind'], st
   'path': 'Path compatibility',
   'reference': 'Reference links',
   'schema': 'Property schemas',
+  'spelling': 'Spelling in names',
   'syntax': 'Syntax'
 };
 
@@ -77,7 +78,8 @@ export function describeLocation(row: LinkRow): string {
       // The row's link is the enabled id itself.
       return `Plugin ${row.link}`;
     }
-    case 'path': {
+    case 'path':
+    case 'spelling': {
       return 'Name';
     }
     case 'schema': {

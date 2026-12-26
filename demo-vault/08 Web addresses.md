@@ -66,4 +66,4 @@ The check follows redirects itself, so it can tell a permanent move from a tempo
 
 ## Network use
 
-With **Check web addresses** turned on, the plugin sends a `HEAD` request, and a `GET` request when `HEAD` is refused, to each website your checked notes link to. That uses data, and it tells each site which of its pages your notes link to. The body of each answer is not read and nothing is stored outside the current session. The plugin sends nothing over the network while this setting is off, and nothing to any other server.
+With **Check web addresses** turned on, the plugin sends a `HEAD` request, and a `GET` request when `HEAD` is refused, to each website your checked notes link to. That uses data, and it tells each site which of its pages your notes link to. The body of each answer is not read and nothing is stored outside the current session. This check sends nothing over the network while the setting is off, and nothing to any other server. The one other thing the plugin downloads is a dictionary, when you turn on [spelling checks of names](<./14 Spelling in names.md>).

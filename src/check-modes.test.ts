@@ -54,6 +54,7 @@ import { HtmlCheckComponent } from './html-check-component.ts';
 import { LinkEngine } from './link-engine.ts';
 import { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
+import { NameSpellingComponent } from './name-spelling-component.ts';
 import { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import { CheckMode } from './plugin-settings.ts';
 import { Plugin } from './plugin.ts';
@@ -62,6 +63,7 @@ import {
   ProblemSeverity
 } from './problem-severity.ts';
 import { ProblemsView } from './problems-view.ts';
+import { downloadText } from './spelling-dictionary-loader.ts';
 import { SyntaxCheckComponent } from './syntax-check-component.ts';
 import {
   UnicodeNameNormalizer,
@@ -76,6 +78,10 @@ vi.mock('@mnaoumov/obsidian-lib/modals/select-item', () => ({ selectItem }));
 const { webTransport } = vi.hoisted(() => ({ webTransport: vi.fn<() => Promise<unknown>>() }));
 vi.mock('./desktop-http-transport.ts', () => ({ createDesktopHttpTransport: (): unknown => webTransport }));
 vi.mock('./request-url-transport.ts', () => ({ createRequestUrlTransport: (): unknown => webTransport }));
+vi.mock('./spelling-dictionary-loader.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./spelling-dictionary-loader.ts')>()),
+  downloadText: vi.fn()
+}));
 vi.mock('./misplaced-attachment.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./misplaced-attachment.ts')>()),
   getAttachmentPlacement
@@ -685,6 +691,40 @@ describe('Web address check', () => {
     plugin.unload();
   });
 
+  it('checks the spelling of names once it is on, downloading each dictionary once, and accepts a word', async () => {
+    vi.mocked(downloadText).mockImplementation((url) => Promise.resolve(url.endsWith('.aff') ? 'TRY abdeglnorsy' : '6\nfolder\nbroken\nother\nsyntax\nbad\nmother'));
+    const showNotice = vi.spyOn(PluginNoticeComponent.prototype, 'showNotice');
+    const { plugin } = await fixture({ ...ON_DEMAND_DATA, pathCompatibilityPlatforms: [], spellingLanguages: ['en'] });
+    await plugin.runCheck(VAULT_SCOPE);
+    expect(downloadText).not.toHaveBeenCalled();
+    const settings = ensureNonNullable(plugin.settingsComponent);
+    await settings.editAndSave((value) => {
+      value.checkSeverities = { 'misspelled-name': ProblemSeverity.Warning };
+    });
+    await plugin.runCheck({ kind: 'folder', path: 'Folder' });
+    expect(downloadText).toHaveBeenCalledTimes(2);
+    expect(showNotice).toHaveBeenCalledWith('Downloading the English (US) spelling dictionary.');
+    expect(kinds(plugin, 'Folder/Bad:name.md')).toEqual(['spelling']);
+    expect(kinds(plugin, 'Folder')).toEqual([]);
+    const problem = ensureNonNullable((plugin.linkEngine?.getAllProblems() ?? []).find((candidate) => candidate.row.kind === 'spelling'));
+    const fixes = await ensureNonNullable(plugin.problemFixes).getFixes(problem);
+    expect(fixes.map((fix) => fix.label)).toEqual(['Add name to accepted words']);
+    await ensureNonNullable(fixes[0]).run();
+    await plugin.addAcceptedWord('name');
+    expect(settings.settings.acceptedWords).toEqual(['name']);
+    await vi.waitFor(() => {
+      expect(kinds(plugin, 'Folder/Bad:name.md')).toEqual([]);
+    });
+    vi.mocked(downloadText).mockRejectedValue(new Error('Offline.'));
+    vi.spyOn(console, 'warn').mockImplementation(noop);
+    await settings.editAndSave((value) => {
+      value.spellingLanguages = ['fr'];
+    });
+    await plugin.runCheck({ kind: 'folder', path: 'Folder' });
+    expect(showNotice).toHaveBeenCalledWith(expect.stringContaining('The French spelling dictionary could not be loaded'));
+    plugin.unload();
+  });
+
   it('keeps the last check when the plugin unloads while the sites are asked', async () => {
     const { app, plugin } = await fixture({ ...ON_DEMAND_DATA, isExternalUrlCheckEnabled: true });
     await app.vault.create('Web.md', 'See https://example.com/slow');
@@ -735,6 +775,7 @@ describe('Run mode per check group', { timeout: TIMEOUT_IN_MILLISECONDS }, () =>
       'misplaced-attachments': vi.spyOn(MisplacedAttachmentComponent.prototype, 'refresh'),
       'paths': vi.spyOn(PathCompatibilityComponent.prototype, 'refresh'),
       'schema': vi.spyOn(FrontmatterSchemaComponent.prototype, 'refresh'),
+      'spelling': vi.spyOn(NameSpellingComponent.prototype, 'refresh'),
       'syntax': vi.spyOn(SyntaxCheckComponent.prototype, 'refresh')
     };
     const reset = vi.spyOn(LinkEngine.prototype, 'reset');

@@ -67,7 +67,7 @@ async function fixture(content = '[[Missing|Label]]\n'): Promise<Fixture> {
   engine.initialize();
   const notify = vi.fn<(message: string, undo: () => Promise<void>) => void>();
   const repairs = new AutoRepairComponent({ app, engine, isEnabled: (): boolean => false, notify, resourceLockComponent: new ResourceLockComponent(app, 'vault-caretaker') });
-  const service = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
+  const service = new ProblemFixes({ addAcceptedWord: vi.fn(), addExternalUrlIgnorePattern: vi.fn(), app, getNameSuggestions: (): readonly string[] => [], getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, repairs });
   const problem = ensureNonNullable(engine.getProblems(source.path)[0]);
   async function run(prefix: string, item: LinkProblem = problem): Promise<void> {
     const fixes = await service.getFixes(item);
@@ -317,7 +317,7 @@ describe('Fix all unambiguous', () => {
     caches.set(renamed.path, { frontmatter: { aliases: ['Missing'] } });
     const onStaleProblem = vi.fn();
     const verifyLinkProblem = vi.fn((): Promise<LinkProblemVerdict> => Promise.resolve('link-changed'));
-    const service = new ProblemFixes({ addExternalUrlIgnorePattern: vi.fn(), app, getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, onStaleProblem, repairs, verifyLinkProblem });
+    const service = new ProblemFixes({ addAcceptedWord: vi.fn(), addExternalUrlIgnorePattern: vi.fn(), app, getNameSuggestions: (): readonly string[] => [], getPathRepairScope: noPathRules, getProblems: (): readonly LinkProblem[] => engine.getAllProblems(), normalizeUnicodeName: vi.fn(), notify, onStaleProblem, repairs, verifyLinkProblem });
     expect(await service.getFixes(problem)).toEqual([]);
     expect(onStaleProblem).toHaveBeenCalledWith(problem, 'link-changed');
     const plan = await service.planUnambiguousFixes([...engine.getAllProblems(), syntaxProblem(source.path, content)]);

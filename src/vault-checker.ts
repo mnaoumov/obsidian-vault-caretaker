@@ -19,6 +19,7 @@ import type { HtmlCheckComponent } from './html-check-component.ts';
 import type { LinkEngine } from './link-engine.ts';
 import type { LinkProblem } from './link-model.ts';
 import type { MisplacedAttachmentComponent } from './misplaced-attachment-component.ts';
+import type { NameSpellingComponent } from './name-spelling-component.ts';
 import type { PathCompatibilityComponent } from './path-compatibility-component.ts';
 import type { SyntaxCheckComponent } from './syntax-check-component.ts';
 
@@ -118,6 +119,10 @@ export interface VaultCheckerConstructorParams {
   readonly getSeverity: (problem: LinkProblem) => ProblemSeverity;
   readonly htmlCheckComponent: HtmlCheckComponent;
   readonly misplacedAttachmentComponent: MisplacedAttachmentComponent;
+  /**
+  Judges the spelling of file and folder names; no name's spelling is checked when absent.
+  */
+  readonly nameSpellingComponent?: NameSpellingComponent;
   readonly pathCompatibilityComponent: PathCompatibilityComponent;
   readonly pluginNoticeComponent: PluginNoticeComponent;
   /**
@@ -333,7 +338,7 @@ export class VaultChecker {
   }
 
   private async checkScope(scope: CheckScope, shouldStopAtFirstError: boolean, abortSignal: AbortSignal): Promise<boolean> {
-    const { app, communityPluginComponent, engine, pathCompatibilityComponent } = this.params;
+    const { app, communityPluginComponent, engine, nameSpellingComponent, pathCompatibilityComponent } = this.params;
     // A check stopped while saving finds its signal aborted in the loop, which then judges nothing.
     await this.saveOpenNotes(scope);
     // A check started while Obsidian indexes, such as right after a restart, would judge links against a half-built cache.
@@ -356,6 +361,9 @@ export class VaultChecker {
     }
     const root = scope.kind === 'vault' ? app.vault.getRoot() : app.vault.getAbstractFileByPath(scope.path);
     if (root && !await pathCompatibilityComponent.checkTreeInSlices(root, abortSignal)) {
+      return false;
+    }
+    if (root && nameSpellingComponent && !await nameSpellingComponent.checkTreeInSlices(root, abortSignal)) {
       return false;
     }
     if (scope.kind === 'vault') {

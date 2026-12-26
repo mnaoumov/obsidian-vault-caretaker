@@ -36,6 +36,7 @@ import type {
   LinkTarget,
   MisplacedAttachment
 } from './link-model.ts';
+import type { NameSpellingFinding } from './name-spelling.ts';
 import type { StartupScanScheduler } from './startup-scan-scheduler.ts';
 import type { SyntaxIssue } from './syntax-checks.ts';
 
@@ -155,6 +156,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   */
   private readonly linkpathResolver: LinkpathResolver;
   private readonly misplacedProblems = new Map<string, readonly LinkProblem[]>();
+  private readonly nameSpellingProblems = new Map<string, readonly LinkProblem[]>();
   private readonly notify: (problems: readonly LinkProblem[]) => void;
   private readonly now: () => number;
   private readonly pathProblems = new Map<string, readonly LinkProblem[]>();
@@ -237,6 +239,16 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   /**
+  Drops the spelling problems of a name and of every name under it, after a delete or before a rename is checked again.
+
+  @param path - The file or folder path, or `null` for every path.
+  @returns The paths that listed a spelling problem.
+  */
+  public clearNameSpellings(path: null | string): readonly string[] {
+    return this.clearStore(this.nameSpellingProblems, (key) => path === null || key === path || key.startsWith(`${path}/`));
+  }
+
+  /**
   Drops the path problems of a path and of everything under it, after a delete or before a rename is checked again.
 
   @param path - The file or folder path, or `null` for every path.
@@ -281,6 +293,13 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   */
   public getExternalUrlSourcePaths(): readonly string[] {
     return [...this.externalUrlProblems.keys()];
+  }
+
+  /**
+  Every path that lists a spelling problem, one whose problems are all `Off` included.
+  */
+  public getNameSpellingPaths(): readonly string[] {
+    return [...this.nameSpellingProblems.keys()];
   }
 
   /**
@@ -548,6 +567,32 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   /**
+  Replaces the spelling problems of one file or folder name, and publishes the change when it differs.
+
+  @param path - The file or folder path.
+  @param findings - The words of the name written wrong.
+  */
+  public setNameSpellings(path: string, findings: readonly NameSpellingFinding[]): void {
+    const problems = findings.map((finding): LinkProblem => ({
+      cause: null,
+      message: describeNameSpelling(finding),
+      nameSpelling: finding,
+      row: {
+        id: `spelling:${finding.word}`,
+        key: null,
+        kind: 'spelling',
+        link: path,
+        position: null,
+        sourcePath: path,
+        target: null,
+        targetPath: null
+      },
+      status: 'standing'
+    }));
+    this.replaceNoteProblems(this.nameSpellingProblems, path, problems, (problem) => problem.nameSpelling);
+  }
+
+  /**
   Replaces the path problems of one file or folder name, and publishes the change when it differs.
 
   @param path - The file or folder path.
@@ -752,7 +797,7 @@ export class LinkEngine extends AsyncEventsBase<LinkEngineEventMap> {
   }
 
   private getTextStores(): readonly Map<string, readonly LinkProblem[]>[] {
-    return [this.syntaxProblems, this.schemaProblems, this.htmlProblems, this.externalUrlProblems, this.misplacedProblems, this.pathProblems, this.communityPluginProblems];
+    return [this.syntaxProblems, this.schemaProblems, this.htmlProblems, this.externalUrlProblems, this.misplacedProblems, this.pathProblems, this.nameSpellingProblems, this.communityPluginProblems];
   }
 
   private isReported(problem: LinkProblem): boolean {
@@ -1132,6 +1177,17 @@ function describeHtmlDiagnostic(diagnostic: HtmlFinding): string {
       return `Obsidian's sanitizer changes or removes ${html} when it renders this note`;
     }
   }
+}
+
+/**
+Names what is wrong with one word of a name.
+*/
+function describeNameSpelling(finding: NameSpellingFinding): string {
+  const word = JSON.stringify(finding.word);
+  if (finding.kind === 'accent') {
+    return `${word} is written without its accents: ${finding.replacements.join(', ')}`;
+  }
+  return finding.kind === 'misspelled' ? `No chosen dictionary knows ${word}` : `${word} mixes Latin and Cyrillic letters that look alike`;
 }
 
 /**

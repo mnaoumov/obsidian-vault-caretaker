@@ -134,7 +134,10 @@ describe('Plugin settings', () => {
     ['maxVaultRootPathLength', -1],
     ['pathCompatibilityPlatforms', ['Amiga']],
     ['reportPath', 'report.txt'],
-    ['reportPath', 'a/../report.md']
+    ['reportPath', 'a/../report.md'],
+    ['spellingExcludePaths', ['/(/']],
+    ['spellingIncludePaths', ['/(/']],
+    ['spellingLanguages', ['klingon']]
   ])('falls back to the default for an invalid %s', async (propertyName, value) => {
     const component = await load({ [propertyName]: value });
     const key = castTo<keyof PluginSettings>(propertyName);
@@ -195,6 +198,20 @@ describe('Settings tab', () => {
     expect(webSettings.map((definition) => castTo<Record<'visible', () => boolean>>(definition).visible())).toEqual(Array.from({ length: 9 }, () => false));
     await component.setProperty('isExternalUrlCheckEnabled', true);
     expect(webSettings.map((definition) => castTo<Record<'visible', () => boolean>>(definition).visible())).toEqual(Array.from({ length: 9 }, () => true));
+    tab.hide();
+  });
+
+  it('shows the settings of the spelling checks only while one of those checks is on', async () => {
+    const component = await load({});
+    const plugin = new Plugin(App.createConfigured__().asOriginalType__(), manifest);
+    const tab = new PluginSettingsTab({ plugin, pluginSettingsComponent: component });
+    const definitions = tab.getSettingDefinitions().filter((definition) => 'name' in definition && definition.name.startsWith('Spelling: '));
+    function getVisibilities(): boolean[] {
+      return definitions.map((definition) => castTo<Record<'visible', () => boolean>>(definition).visible());
+    }
+    expect(getVisibilities()).toEqual(Array.from({ length: 5 }, () => false));
+    await component.setProperty('checkSeverities', { 'mixed-script-name': ProblemSeverity.Warning });
+    expect(getVisibilities()).toEqual(Array.from({ length: 5 }, () => true));
     tab.hide();
   });
 

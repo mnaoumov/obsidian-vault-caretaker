@@ -16,6 +16,7 @@ import {
 } from 'vitest';
 
 import type { LinkProblem } from './link-model.ts';
+import type { NameSpellingKind } from './name-spelling.ts';
 import type { PathRepairScope } from './problem-fixes.ts';
 import type { ProblemCheck } from './problem-severity.ts';
 import type { SyntaxIssueCode } from './syntax-checks.ts';
@@ -55,6 +56,13 @@ const SYNTAX_SAMPLES: Readonly<Record<SyntaxIssueCode, string>> = {
   'unquoted-frontmatter-link': '---\nrelated: [[Note]]\n---\nBody\n',
   'unterminated-quote': '---\ntitle: "Unclosed\ntags: [a]\nrelated: "[[Note]]"\n---\nBody\n'
 };
+
+function nameSpellingSample(kind: NameSpellingKind): Sample {
+  return async (app) => {
+    await app.vault.create('Plna.md', '');
+    return castTo<LinkProblem>({ cause: null, message: '', nameSpelling: { kind, offsets: [0], replacements: ['Plan'], word: 'Plna' }, row: { id: 'spelling:Plna', key: null, kind: 'spelling', link: 'Plna.md', position: null, sourcePath: 'Plna.md', target: null, targetPath: null }, status: 'standing' });
+  };
+}
 
 function pathSample(path: string, type: PathCompatibilityViolationType): Sample {
   return async (app) => {
@@ -123,7 +131,10 @@ const SAMPLES: Readonly<Record<ProblemCheck, Sample>> = {
     await noopAsync();
     return castTo<LinkProblem>({ cause: null, html: { kind: 'missing', src: 'gone.png' }, message: '', row: { id: 'html', key: null, kind: 'html', link: '<img src="gone.png">', position: null, sourcePath: 'Note.md', target: null, targetPath: null }, status: 'standing' });
   },
+  'misspelled-name': nameSpellingSample('misspelled'),
+  'mixed-script-name': nameSpellingSample('mixed-script'),
   'name-collision': pathSample('Collide.md', PathCompatibilityViolationType.NameCollision),
+  'unaccented-name': nameSpellingSample('accent'),
   'unclosed-code-fence': syntaxSample('unclosed-code-fence'),
   'unclosed-code-span': syntaxSample('unclosed-code-span'),
   'unclosed-comment': syntaxSample('unclosed-comment'),
@@ -141,8 +152,10 @@ async function setup(): Promise<Setup> {
   vi.spyOn(app.metadataCache, 'getFileCache').mockReturnValue({});
   vi.spyOn(app.metadataCache, 'getFirstLinkpathDest').mockImplementation((path) => app.vault.getFileByPath(path) ?? app.vault.getFileByPath(`${path}.md`));
   const fixes = new ProblemFixes({
+    addAcceptedWord: vi.fn(),
     addExternalUrlIgnorePattern: vi.fn(),
     app,
+    getNameSuggestions: (): readonly string[] => ['Plan'],
     getPathRepairScope: (): PathRepairScope => WINDOWS,
     getProblems: (): readonly LinkProblem[] => [],
     normalizeUnicodeName: vi.fn().mockResolvedValue(UnicodeNormalizationOutcome.Normalized),
