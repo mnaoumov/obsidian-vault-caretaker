@@ -150,6 +150,13 @@
   }
 }
 
+// CodeMirror paints the box around the tooltip in its light colors in every Obsidian color scheme.
+.cm-tooltip.cm-tooltip-hover:has(> .vault-caretaker-tooltip) {
+  border-color: var(--background-modifier-border);
+  background-color: var(--background-primary);
+  color: var(--text-normal);
+}
+
 .vault-caretaker-tooltip {
   padding: var(--size-4-2);
 
