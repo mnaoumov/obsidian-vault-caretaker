@@ -1,6 +1,9 @@
 // Cspell:words lyst tablytsia tsin Лист Таблиця
 import type { StateField } from '@codemirror/state';
-import type { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
+import type {
+  PluginNoticeComponent,
+  PluginNoticeComponentShowNoticeOptions
+} from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import type {
   App as AppOriginal,
   CachedMetadata,
@@ -16,6 +19,7 @@ import {
 } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { prompt } from '@mnaoumov/obsidian-lib/modals/prompt';
+import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { editorInfoField } from 'obsidian';
@@ -341,8 +345,11 @@ describe('The offer after Obsidian writes a random id', () => {
   }
 
   function clickRename(fixture: Fixture): void {
-    const fragment = castTo<DocumentFragment>(fixture.showNotice.mock.calls.at(-1)?.[0]);
-    ensureNonNullable(fragment.querySelector('button')).click();
+    const options = castTo<PluginNoticeComponentShowNoticeOptions>(fixture.showNotice.mock.calls.at(-1)?.[1]);
+    const button = ensureNonNullable(options.buttons?.[0]);
+    invokeAsyncSafely(async () => {
+      await button.onClick();
+    });
   }
 
   it('offers the rename, renames the id and copies the link', async () => {
@@ -390,7 +397,7 @@ describe('The offer after Obsidian writes a random id', () => {
     fixture.isOfferEnabled.mockReturnValue(false);
     view.dispatch({ changes: { from: 0, insert: ' ^ab12cd' } });
     createView(fixture, 'Text', false).dispatch({ changes: { from: 4, insert: ' ^ab12cd' } });
-    expect(fixture.showNotice.mock.calls.filter(([message]) => typeof message !== 'string')).toEqual([]);
+    expect(fixture.showNotice.mock.calls.filter(([, options]) => options !== undefined)).toEqual([]);
   });
 });
 

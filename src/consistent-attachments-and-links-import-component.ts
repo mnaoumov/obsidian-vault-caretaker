@@ -93,20 +93,13 @@ export class ConsistentAttachmentsAndLinksImportComponent extends ComponentEx {
     appendCodeBlock(fragment, getConsistentAttachmentsAndLinksDataPath(this.app.vault.configDir));
     fragment.appendText(`? ${String(Object.keys(imported.settings).length)} setting(s) carry over.`);
     appendUnsupported(fragment, imported);
-    const buttons = fragment.createDiv();
-    buttons.createEl('button', { attr: { 'data-answer': 'import' }, cls: 'mod-cta', text: 'Import' });
-    buttons.createEl('button', { attr: { 'data-answer': 'dismiss' }, text: 'Dismiss' });
-    const notice = this.pluginNoticeComponent.showNotice(fragment, { shouldHideOnClick: false });
-    // The notice may render a copy of the fragment, so the buttons are wired where they are shown.
-    notice.messageEl.querySelector('[data-answer="import"]')?.addEventListener('click', () => {
-      notice.hide();
-      invokeAsyncSafely(() => this.importAndReport());
+    return this.pluginNoticeComponent.showNotice(fragment, {
+      buttons: [
+        { isCta: true, onClick: (): Promise<void> => this.importAndReport(), text: 'Import' },
+        { onClick: (): Promise<void> => this.dismiss(), text: 'Dismiss' }
+      ],
+      shouldHideOnClick: false
     });
-    notice.messageEl.querySelector('[data-answer="dismiss"]')?.addEventListener('click', () => {
-      notice.hide();
-      invokeAsyncSafely(() => this.dismiss());
-    });
-    return notice;
   }
 
   public override onload(): void {

@@ -18,7 +18,7 @@ describe('Repair notice', () => {
     const show = vi.spyOn(notices, 'showNotice');
     const undo = vi.fn<() => Promise<void>>().mockResolvedValue();
     const button = showRepairNotice(notices, 'Original → Replacement', undo);
-    expect(button.parentElement?.textContent).toContain('Original → Replacement');
+    expect(button.getRootNode().textContent).toContain('Original → Replacement');
     button.click();
     await vi.waitFor(() => {
       expect(show).toHaveBeenCalledWith('Link repair undone.');

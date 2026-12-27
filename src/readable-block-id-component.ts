@@ -16,7 +16,6 @@ import { EditorView } from '@codemirror/view';
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
 import { prompt } from '@mnaoumov/obsidian-lib/modals/prompt';
 import { readSafe } from '@mnaoumov/obsidian-lib/vault';
-import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { editorInfoField } from 'obsidian';
@@ -261,22 +260,21 @@ export class ReadableBlockIdComponent extends ComponentEx {
     if (this.ownIds.delete(id) || !this.params.isOfferEnabled()) {
       return;
     }
-    const fragment = createFragment();
-    fragment.append(`Obsidian wrote the random block id ^${id}. `);
-    const button = fragment.createEl('button', { text: 'Rename to readable words' });
-    const notice = this.params.pluginNoticeComponent.showNotice(fragment, { shouldHideOnClick: false });
-    button.addEventListener('click', () => {
-      notice.hide();
-      invokeAsyncSafely(async () => {
-        const file = this.params.app.vault.getFileByPath(path);
-        if (!file) {
-          return;
-        }
-        const newId = await this.renameBlockIdInteractively(file, id);
-        if (newId !== null) {
-          await this.copyLink(file, `#^${newId}`);
-        }
-      });
+    this.params.pluginNoticeComponent.showNotice(`Obsidian wrote the random block id ^${id}.`, {
+      buttons: [{
+        onClick: async (): Promise<void> => {
+          const file = this.params.app.vault.getFileByPath(path);
+          if (!file) {
+            return;
+          }
+          const newId = await this.renameBlockIdInteractively(file, id);
+          if (newId !== null) {
+            await this.copyLink(file, `#^${newId}`);
+          }
+        },
+        text: 'Rename to readable words'
+      }],
+      shouldHideOnClick: false
     });
   }
 
