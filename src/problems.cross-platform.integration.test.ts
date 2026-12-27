@@ -113,6 +113,8 @@ describe('Live Problems view and quick fixes', () => {
           }
           await remove.run();
           await waitUntil({ predicate: () => plugin.linkEngine?.getProblems(source.path).length === 0, timeoutInMilliseconds: 8000 });
+          // On a phone, opening the note closed the drawer the view is in, and a hidden view does not follow changes.
+          await app.workspace.revealLeaf(leaf);
           // The view renders a change within its throttle window at the end of that window.
           await waitUntil({ predicate: () => view.contentEl.textContent.includes('0 problem(s)'), timeoutInMilliseconds: 2000 });
           return { after: await app.vault.read(source), filtered, selection, shown, text: view.contentEl.textContent };
