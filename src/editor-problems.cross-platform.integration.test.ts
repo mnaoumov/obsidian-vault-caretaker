@@ -33,6 +33,15 @@ describe('Editor problem command', () => {
           if (!remove) {
             throw new Error('Missing unlink action');
           }
+          // On a phone the menu slides up from below the screen, so its item exists before it can be tapped.
+          await waitUntil({
+            message: 'the fix menu is on screen',
+            predicate: () => {
+              const { height, left, top, width } = remove.getBoundingClientRect();
+              return remove.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+            },
+            timeoutInMilliseconds: 4000
+          });
           await clickElement({ element: remove });
           await waitUntil({ message: 'the editor and diagnostics reflect the fix', predicate: () => view.editor.getValue() === 'Caption\n' && cm.dom.querySelector('.vault-caretaker-underline') === null, timeoutInMilliseconds: fixTimeoutInMilliseconds });
           return {
