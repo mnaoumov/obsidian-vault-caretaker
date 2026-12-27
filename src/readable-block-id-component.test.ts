@@ -18,6 +18,7 @@ import {
   Transaction
 } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { PluginNoticeMode } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import { prompt } from '@mnaoumov/obsidian-lib/modals/prompt';
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
@@ -359,7 +360,10 @@ describe('The offer after Obsidian writes a random id', () => {
     view.dispatch({ changes: { from: 0, insert: 'x' } });
     view.dispatch({ changes: { from: 0, to: 1 } });
     view.dispatch({ changes: { from: 'House photo'.length, insert: ' ^k3x9q2' } });
-    expect(fixture.showNotice).toHaveBeenCalledOnce();
+    expect(fixture.showNotice).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('^k3x9q2'),
+      { buttons: [expect.objectContaining({ text: 'Rename to readable words' })], mode: PluginNoticeMode.Separate }
+    );
     vi.mocked(prompt).mockImplementation((params) => Promise.resolve(params.defaultValue ?? null));
     clickRename(fixture);
     await vi.waitFor(() => {

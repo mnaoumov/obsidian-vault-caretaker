@@ -14,6 +14,7 @@ import type {
 
 import { EditorView } from '@codemirror/view';
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
+import { PluginNoticeMode } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import { prompt } from '@mnaoumov/obsidian-lib/modals/prompt';
 import { readSafe } from '@mnaoumov/obsidian-lib/vault';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
@@ -274,7 +275,8 @@ export class ReadableBlockIdComponent extends ComponentEx {
         },
         text: 'Rename to readable words'
       }],
-      shouldHideOnClick: false
+      // The offer is optional: the `Rename block id` command renames the block later.
+      mode: PluginNoticeMode.Separate
     });
   }
 
