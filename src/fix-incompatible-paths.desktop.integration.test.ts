@@ -7,7 +7,7 @@ note's `aliases` and `title`.
 
 The fixture is a 100-character CJK name with only Android's rules on. A name Windows itself rejects cannot be created on
 the NTFS volume this runs on, while 100 CJK characters are 300 UTF-8 bytes: over ext4's 255-byte limit, and within every
-Windows limit.
+Windows limit. Linux cannot hold that name either, so the suite is skipped there.
 */
 
 import type { PathCompatibilityPlatform } from '@mnaoumov/obsidian-lib/path-compatibility';
@@ -28,7 +28,7 @@ const ANDROID = castTo<PathCompatibilityPlatform>('Android');
 // 100 × 3 bytes = 300, over the 255-byte per-name limit; 100 UTF-16 units, under every Windows limit.
 const LONG_CJK_BASENAME = '文'.repeat(100);
 
-describe('Fix incompatible paths', () => {
+describe.skipIf(process.platform === 'linux')('Fix incompatible paths', () => {
   it('reviews, renames a name too long in bytes, keeps the link resolved and preserves the original name', async () => {
     const result = await evalInObsidian({
       async callback({ android, app, lib: { waitUntil }, longBasename }) {
