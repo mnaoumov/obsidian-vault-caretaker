@@ -235,12 +235,12 @@ describe('ConsistentAttachmentsAndLinksImportComponent', () => {
     return result.value.messageEl;
   }
 
-  function buttonOf(message: HTMLElement, text: string): HTMLButtonElement {
-    const button = [...message.querySelectorAll('button')].find((candidate) => candidate.textContent === text);
+  async function clickButton(show: MockInstance<PluginNoticeComponent['showNotice']>, text: string): Promise<void> {
+    const button = show.mock.calls[0]?.[1]?.buttons?.find((candidate) => candidate.text === text);
     if (!button) {
       throw new Error(`No ${text} button`);
     }
-    return button;
+    await button.onClick();
   }
 
   it('offers the import at layout ready, and Import writes the mapped settings and remembers the answer', async () => {
@@ -250,13 +250,13 @@ describe('ConsistentAttachmentsAndLinksImportComponent', () => {
     await vi.waitFor(() => {
       expect(show).toHaveBeenCalledOnce();
     });
-    expect(show.mock.calls[0]?.[1]).toEqual({ shouldHideOnClick: false });
+    expect(show.mock.calls[0]?.[1]).toMatchObject({ buttons: [{ isCta: true, text: 'Import' }, { text: 'Dismiss' }], shouldHideOnClick: false });
     const offer = messageOf(show, 0);
     const offerText = offer.textContent;
     expect(offerText).toContain('Consistent Attachments and Links');
     expect(offerText).toContain('19 setting(s) carry over.');
     expect(offerText).toContain('Include paths:');
-    buttonOf(offer, 'Import').click();
+    await clickButton(show, 'Import');
     await vi.waitFor(() => {
       expect(show).toHaveBeenCalledTimes(2);
     });
@@ -272,7 +272,7 @@ describe('ConsistentAttachmentsAndLinksImportComponent', () => {
     const { component, notices, settingsComponent } = await fixture(JSON.stringify(FULL_DATA));
     const show = vi.spyOn(notices, 'showNotice');
     await component.offer();
-    buttonOf(messageOf(show, 0), 'Dismiss').click();
+    await clickButton(show, 'Dismiss');
     await vi.waitFor(() => {
       expect(settingsComponent.settings.isConsistentAttachmentsAndLinksImportAnswered).toBe(true);
     });
@@ -286,7 +286,7 @@ describe('ConsistentAttachmentsAndLinksImportComponent', () => {
     const show = vi.spyOn(notices, 'showNotice');
     await component.offer();
     await app.vault.adapter.remove(getConsistentAttachmentsAndLinksDataPath(app.vault.configDir));
-    buttonOf(messageOf(show, 0), 'Import').click();
+    await clickButton(show, 'Import');
     await vi.waitFor(() => {
       expect(show).toHaveBeenCalledTimes(2);
     });
@@ -305,7 +305,7 @@ describe('ConsistentAttachmentsAndLinksImportComponent', () => {
     vi.spyOn(app.vault.adapter, 'exists').mockResolvedValue(false);
     const stat = vi.spyOn(app.vault.adapter, 'stat').mockRejectedValue(new Error('EBUSY: resource busy or locked'));
     await expect(component.offer()).rejects.toThrow('EBUSY');
-    buttonOf(messageOf(show, 0), 'Import').click();
+    await clickButton(show, 'Import');
     await vi.waitFor(() => {
       expect(show).toHaveBeenCalledTimes(2);
     });

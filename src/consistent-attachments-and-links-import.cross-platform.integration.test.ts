@@ -42,7 +42,7 @@ describe('Consistent Attachments and Links settings import', () => {
           });
           const notice = await importComponent.offer();
           const offerText = notice?.messageEl.textContent ?? '';
-          notice?.messageEl.querySelector<HTMLButtonElement>('[data-answer="import"]')?.click();
+          [...(notice?.messageEl.querySelectorAll('button') ?? [])].find((buttonEl) => buttonEl.textContent === 'Import')?.click();
           await waitUntil({ predicate: () => settingsComponent.settings.isConsistentAttachmentsAndLinksImportAnswered, timeoutInMilliseconds: 8000 });
           const { ignoredPaths, reportPath, shouldCheckEveryPlatform, shouldUseGitHistory, treatAsAttachmentExtensions } = settingsComponent.settings;
           const oldDataAfter = JSON.parse(await app.vault.adapter.read(dataPath)) as Record<string, unknown>;
