@@ -130,6 +130,37 @@ describe('VaultCaretaker', () => {
     plugin.unload();
   });
 
+  it('imports the settings of Consistent Attachments and Links only when its command runs', async () => {
+    const mockApp = App.createConfigured__();
+    const app = mockApp.asOriginalType__();
+    const sourceFolder = `${app.vault.configDir}/plugins/consistent-attachments-and-links`;
+    await app.vault.adapter.mkdir(sourceFolder);
+    await app.vault.adapter.write(`${sourceFolder}/data.json`, JSON.stringify({ consistencyReportFile: 'Reports/consistency.md' }));
+    const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vault-caretaker', minAppVersion: '1.14.5', name: 'Vault Caretaker', version: '0.0.0' };
+    const plugin = new Plugin(app, manifest);
+    vi.spyOn(plugin, 'loadData').mockResolvedValue({});
+    vi.spyOn(plugin, 'saveData').mockResolvedValue();
+    const notice = vi.spyOn(PluginNoticeComponent.prototype, 'showNotice');
+    function getTexts(): string[] {
+      return notice.mock.results.map((result) => castTo<Notice>(result.value).messageEl.textContent);
+    }
+    await plugin.onload();
+    mockApp.workspace.setLayoutReady__();
+    await new Promise<void>((resolve) => {
+      window.setTimeout(resolve, 0);
+    });
+    expect(getTexts().filter((text) => text.includes('Consistent Attachments and Links'))).toEqual([]);
+    expect(plugin.pluginSettings.reportPath).toBe('problems-report.md');
+
+    PluginHost.fromOriginalType2__(plugin).commands__.get('import-consistent-attachments-and-links-settings')?.checkCallback?.(false);
+    await vi.waitFor(() => {
+      expect(getTexts().some((text) => text.includes('Imported 1 setting(s) from Consistent Attachments and Links.'))).toBe(true);
+    });
+    expect(plugin.pluginSettings.reportPath).toBe('Reports/consistency.md');
+    notice.mockRestore();
+    plugin.unload();
+  });
+
   it.each([
     { checkMode: CheckMode.Continuous, expectedNoticeCount: 1 },
     { checkMode: CheckMode.OnDemand, expectedNoticeCount: 0 }

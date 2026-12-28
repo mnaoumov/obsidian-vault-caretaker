@@ -96,3 +96,5 @@ A broken link's quick fixes match a moved folder note by its folder's name when 
 **Per-character replacements** in **Forbidden character replacements** win over the single **Forbidden character replacement**, one `<character>=<replacement>` line each, such as `:= -` or `?=`, which deletes `?`. **Keep names unchanged in these paths** takes folders, globs or `/regular expressions/` whose names the path checks leave alone, such as a Calibre library whose database stores each path; their links are still checked.
 
 With **Commit bulk operations** on, on desktop, in a vault inside a `git` repository, each run of `Fix incompatible paths` and of **Fix all unambiguous** is committed on its own: `chore: before OP<n>` with whatever was pending, then `OP<n>: <summary>` with what the run changed. One `git revert`, or `Vault Caretaker: Undo a bulk operation...`, undoes the run.
+
+`Vault Caretaker: Import settings from Consistent Attachments and Links` reads that plugin's settings file in this vault and writes each setting both plugins have over its value here. A notice says how many were imported and names each one that cannot carry over.

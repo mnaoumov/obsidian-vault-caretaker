@@ -102,8 +102,9 @@ import {
   StopCheckCommandHandler
 } from './command-handlers/check-command-handlers.ts';
 import { FixIncompatiblePathsCommandHandler } from './command-handlers/fix-incompatible-paths-command-handler.ts';
+import { ImportConsistentAttachmentsAndLinksSettingsCommandHandler } from './command-handlers/import-consistent-attachments-and-links-settings-command-handler.ts';
 import { CommunityPluginComponent } from './community-plugin-component.ts';
-import { ConsistentAttachmentsAndLinksImportComponent } from './consistent-attachments-and-links-import-component.ts';
+import { ConsistentAttachmentsAndLinksSettingsImporter } from './consistent-attachments-and-links-settings-importer.ts';
 import { EditorProblems } from './editor-problems.ts';
 import { ExternalUrlCheckComponent } from './external-url-check-component.ts';
 import { FrontmatterSchemaComponent } from './frontmatter-schema-component.ts';
@@ -210,10 +211,6 @@ type CheckComponents = Pick<VaultCheckerConstructorParams, 'communityPluginCompo
 const GITHUB_REPO = 'mnaoumov/obsidian-vault-caretaker';
 
 export class Plugin extends PluginBase {
-  /**
-  Offers to import the settings of `Consistent Attachments and Links`.
-  */
-  public consistentAttachmentsAndLinksImportComponent: ConsistentAttachmentsAndLinksImportComponent | null = null;
   /**
   The HTML checks, whose status the Problems view shows while HTML is not fully checked.
   */
@@ -491,9 +488,6 @@ export class Plugin extends PluginBase {
     await settingsComponent.whenLoadedFromFile();
     this.settingsComponent = settingsComponent;
     await this.rememberWindowsVaultRoot(settingsComponent);
-    this.consistentAttachmentsAndLinksImportComponent = this.addChild(
-      new ConsistentAttachmentsAndLinksImportComponent({ app: this.app, pluginNoticeComponent: this.pluginNoticeComponent, settingsComponent })
-    );
     const isContinuous = (group: CheckGroup): boolean => isGroupContinuous(group, this.pluginSettings);
     let brokenLinkNoticeComponent: BrokenLinkNoticeComponent | null = null;
     const linkEngine = new LinkEngine({
@@ -747,6 +741,7 @@ export class Plugin extends PluginBase {
       invokeAsyncSafely(() => this.openProblems());
     });
     const runCheck = (scope: CheckScope): Promise<void> => this.runCheck(scope);
+    const settingsImporter = new ConsistentAttachmentsAndLinksSettingsImporter({ app: this.app, pluginNoticeComponent: this.pluginNoticeComponent, settingsComponent });
 
     // `OpenDemoVaultCommandHandler` is what makes the README's first demo-vault route real: it downloads
     // The `<plugin-id>-demo-vault.zip` attached to the GitHub release and opens it as a vault in
@@ -769,6 +764,7 @@ export class Plugin extends PluginBase {
       new ExportProblemsCommandHandler(() => this.exportProblems()),
       new FixIncompatiblePathsCommandHandler(() => this.fixIncompatiblePaths()),
       new ForgetSyntaxResultsCommandHandler(() => this.forgetSyntaxResults(syntaxCheckComponent)),
+      new ImportConsistentAttachmentsAndLinksSettingsCommandHandler(() => settingsImporter.importSettings()),
       new RenameBlockIdCommandHandler(readableBlockIdComponent),
       new RenameBlockIdsFromListCommandHandler(() => this.renameBlockIdsFromList()),
       new StopCheckCommandHandler(() => this.vaultChecker),

@@ -33,7 +33,7 @@ import {
 const CONSISTENT_ATTACHMENTS_AND_LINKS_REPO = 'dy-sh/obsidian-consistent-attachments-and-links';
 
 /**
- * The last release that still checks anything; 6.0.0 is the deprecation build.
+ * The release every reference time in `docs/speed-budget.md` was measured with, pinned so the runs stay comparable.
  */
 const CONSISTENT_ATTACHMENTS_AND_LINKS_VERSION = '5.6.0';
 

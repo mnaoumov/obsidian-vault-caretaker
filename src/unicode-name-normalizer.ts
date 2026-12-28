@@ -15,8 +15,7 @@ there, and its retry 100 ms later calls `removeFile` on the NFC path, which dele
 sits on disk under its new name. So the rename runs inside the adapter's own queue, the adapter entries are rewritten
 in the same step, and watcher events for the retired real paths are dropped for a short while afterwards.
 
-Ported from `Consistent Attachments and Links` (`src/path-compatibility/unicode-name-normalizer.ts`), which this plugin
-takes over.
+Ported from `Consistent Attachments and Links` (`src/path-compatibility/unicode-name-normalizer.ts`, MIT).
 */
 
 import type { DisposableEx } from '@mnaoumov/typescript-lib/disposable';

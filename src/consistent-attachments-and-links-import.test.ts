@@ -1,9 +1,9 @@
 import type { PluginEventMap } from '@mnaoumov/obsidian-lib/plugin/plugin-event-source';
 import type {
+  Notice,
   App as ObsidianApp,
   Stat
 } from 'obsidian';
-import type { MockInstance } from 'vitest';
 
 import { PluginNoticeComponent } from '@mnaoumov/obsidian-lib/components/plugin-notice-component';
 import { PathCompatibilityPlatform } from '@mnaoumov/obsidian-lib/path-compatibility';
@@ -12,6 +12,7 @@ import {
   noop,
   noopAsync
 } from '@mnaoumov/typescript-lib/function';
+import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { App } from 'obsidian-test-mocks/obsidian';
 import {
   describe,
@@ -20,12 +21,12 @@ import {
   vi
 } from 'vitest';
 
-import { ConsistentAttachmentsAndLinksImportComponent } from './consistent-attachments-and-links-import-component.ts';
 import {
   getConsistentAttachmentsAndLinksDataPath,
   mapConsistentAttachmentsAndLinksSettings,
   readConsistentAttachmentsAndLinksData
 } from './consistent-attachments-and-links-import.ts';
+import { ConsistentAttachmentsAndLinksSettingsImporter } from './consistent-attachments-and-links-settings-importer.ts';
 import { ExternalAttachmentLinkMode } from './misplaced-attachment.ts';
 import { PluginSettingsComponent } from './plugin-settings-component.ts';
 
@@ -180,26 +181,22 @@ describe('readConsistentAttachmentsAndLinksData', () => {
   });
 });
 
-describe('ConsistentAttachmentsAndLinksImportComponent', () => {
+describe('ConsistentAttachmentsAndLinksSettingsImporter', () => {
   interface Fixture {
     readonly app: ObsidianApp;
-    readonly component: ConsistentAttachmentsAndLinksImportComponent;
+    readonly getTexts: () => string[];
+    readonly importer: ConsistentAttachmentsAndLinksSettingsImporter;
     readonly notices: PluginNoticeComponent;
-    readonly ready: () => void;
     readonly saved: unknown[];
     readonly settingsComponent: PluginSettingsComponent;
   }
 
-  async function fixture(oldData: null | string, ownData: unknown = {}): Promise<Fixture> {
+  async function fixture(sourceData: null | string, ownData: unknown = {}): Promise<Fixture> {
     const app = App.createConfigured__().asOriginalType__();
-    if (oldData !== null) {
+    if (sourceData !== null) {
       await app.vault.adapter.mkdir(`${app.vault.configDir}/plugins/consistent-attachments-and-links`);
-      await app.vault.adapter.write(getConsistentAttachmentsAndLinksDataPath(app.vault.configDir), oldData);
+      await app.vault.adapter.write(getConsistentAttachmentsAndLinksDataPath(app.vault.configDir), sourceData);
     }
-    let ready: (() => void) | undefined;
-    vi.spyOn(app.workspace, 'onLayoutReady').mockImplementation((callback) => {
-      ready = callback;
-    });
     const saved: unknown[] = [];
     const settingsComponent = new PluginSettingsComponent({
       dataHandler: {
@@ -212,122 +209,71 @@ describe('ConsistentAttachmentsAndLinksImportComponent', () => {
       pluginEventSource: new AsyncEvents<PluginEventMap>()
     });
     await settingsComponent.loadWithPromises();
+    saved.length = 0;
     const notices = new PluginNoticeComponent({ app, pluginName: 'Vault Caretaker' });
-    const component = new ConsistentAttachmentsAndLinksImportComponent({ app, pluginNoticeComponent: notices, settingsComponent });
-    component.load();
+    const show = vi.spyOn(notices, 'showNotice');
     return {
       app,
-      component,
+      // A fragment is emptied into the notice, so its text is read from the notice that shows it.
+      getTexts: (): string[] => show.mock.results.map((result) => castTo<Notice>(result.value).messageEl.textContent),
+      importer: new ConsistentAttachmentsAndLinksSettingsImporter({ app, pluginNoticeComponent: notices, settingsComponent }),
       notices,
-      ready: (): void => {
-        ready?.();
-      },
       saved,
       settingsComponent
     };
   }
 
-  function messageOf(show: MockInstance<PluginNoticeComponent['showNotice']>, index: number): HTMLElement {
-    const result = show.mock.results[index];
-    if (result?.type !== 'return') {
-      throw new Error(`No notice ${String(index)}`);
-    }
-    return result.value.messageEl;
-  }
-
-  async function clickButton(show: MockInstance<PluginNoticeComponent['showNotice']>, text: string): Promise<void> {
-    const button = show.mock.calls[0]?.[1]?.buttons?.find((candidate) => candidate.text === text);
-    if (!button) {
-      throw new Error(`No ${text} button`);
-    }
-    await button.onClick();
-  }
-
-  it('offers the import at layout ready, and Import writes the mapped settings and remembers the answer', async () => {
-    const { notices, ready, settingsComponent } = await fixture(JSON.stringify({ ...FULL_DATA, includePaths: ['Notes'] }));
-    const show = vi.spyOn(notices, 'showNotice');
-    ready();
-    await vi.waitFor(() => {
-      expect(show).toHaveBeenCalledOnce();
-    });
-    expect(show.mock.calls[0]?.[1]).toMatchObject({ buttons: [{ isCta: true, text: 'Import' }, { text: 'Dismiss' }], shouldHideOnClick: false });
-    const offer = messageOf(show, 0);
-    const offerText = offer.textContent;
-    expect(offerText).toContain('Consistent Attachments and Links');
-    expect(offerText).toContain('19 setting(s) carry over.');
-    expect(offerText).toContain('Include paths:');
-    await clickButton(show, 'Import');
-    await vi.waitFor(() => {
-      expect(show).toHaveBeenCalledTimes(2);
-    });
-    expect(messageOf(show, 1).textContent).toContain('Imported 19 setting(s)');
+  it('writes the mapped settings, keeps the others and names what cannot carry over', async () => {
+    const { getTexts, importer, notices, saved, settingsComponent } = await fixture(JSON.stringify({ ...FULL_DATA, includePaths: ['Notes'] }), { isAutoRepairEnabled: false });
+    await importer.importSettings();
     expect(settingsComponent.settings.reportPath).toBe('Reports/consistency.md');
     expect(settingsComponent.settings.ignoredPaths).toEqual(['Archive', 'Templates/**/*.md']);
     expect(settingsComponent.settings.shouldUseGitHistory).toBe(false);
-    expect(settingsComponent.settings.isConsistentAttachmentsAndLinksImportAnswered).toBe(true);
+    expect(settingsComponent.settings.isAutoRepairEnabled).toBe(false);
+    expect(saved).toHaveLength(1);
+    expect(getTexts()).toHaveLength(1);
+    expect(getTexts()[0]).toContain('Imported 19 setting(s) from Consistent Attachments and Links.');
+    expect(getTexts()[0]).toContain('Not imported:Include paths:');
     notices.unload();
   });
 
-  it('remembers Dismiss without importing anything', async () => {
-    const { component, notices, settingsComponent } = await fixture(JSON.stringify(FULL_DATA));
-    const show = vi.spyOn(notices, 'showNotice');
-    await component.offer();
-    await clickButton(show, 'Dismiss');
-    await vi.waitFor(() => {
-      expect(settingsComponent.settings.isConsistentAttachmentsAndLinksImportAnswered).toBe(true);
-    });
-    expect(settingsComponent.settings.reportPath).toBe('problems-report.md');
-    await expect(component.offer()).resolves.toBeNull();
+  it('lists nothing as not imported when every setting carries over', async () => {
+    const { getTexts, importer, notices } = await fixture('{"shouldCommitBulkOperations":true}');
+    await importer.importSettings();
+    expect(getTexts()[0]).toContain('Imported 1 setting(s) from Consistent Attachments and Links.');
+    expect(getTexts()[0]).not.toContain('Not imported');
     notices.unload();
   });
 
-  it('says nothing was imported when the file went away before Import', async () => {
-    const { app, component, notices, settingsComponent } = await fixture('{"shouldCommitBulkOperations":true}');
-    const show = vi.spyOn(notices, 'showNotice');
-    await component.offer();
-    await app.vault.adapter.remove(getConsistentAttachmentsAndLinksDataPath(app.vault.configDir));
-    await clickButton(show, 'Import');
-    await vi.waitFor(() => {
-      expect(show).toHaveBeenCalledTimes(2);
-    });
-    expect(messageOf(show, 1).textContent).toContain('Nothing imported');
-    expect(settingsComponent.settings.shouldCommitBulkOperations).toBe(false);
-    expect(settingsComponent.settings.isConsistentAttachmentsAndLinksImportAnswered).toBe(true);
+  it('saves nothing when that plugin has no settings file in this vault', async () => {
+    const { getTexts, importer, notices, saved } = await fixture(null);
+    await importer.importSettings();
+    expect(getTexts()[0]).toContain('Nothing imported: this vault has no settings of Consistent Attachments and Links.');
+    expect(saved).toEqual([]);
     notices.unload();
   });
 
-  it('does not take a locked file for a missing one: the offer fails, and a click on Import leaves the question open', async () => {
-    const { app, component, notices, saved, settingsComponent } = await fixture('{"shouldCommitBulkOperations":true}');
-    const show = vi.spyOn(notices, 'showNotice');
+  it('does not take a locked file for a missing one, and saves nothing', async () => {
+    const { app, getTexts, importer, notices, saved } = await fixture('{"shouldCommitBulkOperations":true}');
     const consoleError = vi.spyOn(console, 'error').mockImplementation(noop);
-    await component.offer();
-    const savedCount = saved.length;
     vi.spyOn(app.vault.adapter, 'exists').mockResolvedValue(false);
-    const stat = vi.spyOn(app.vault.adapter, 'stat').mockRejectedValue(new Error('EBUSY: resource busy or locked'));
-    await expect(component.offer()).rejects.toThrow('EBUSY');
-    await clickButton(show, 'Import');
-    await vi.waitFor(() => {
-      expect(show).toHaveBeenCalledTimes(2);
-    });
-    expect(messageOf(show, 1).textContent).toContain('Could not import the settings of Consistent Attachments and Links. The import will be offered again');
+    vi.spyOn(app.vault.adapter, 'stat').mockRejectedValue(new Error('EBUSY: resource busy or locked'));
+    await importer.importSettings();
+    expect(getTexts()[0]).toContain('Nothing imported: could not read .obsidian/plugins/consistent-attachments-and-links/data.json. Try again.');
     expect(consoleError).toHaveBeenCalledOnce();
-    expect(settingsComponent.settings.isConsistentAttachmentsAndLinksImportAnswered).toBe(false);
-    expect(saved).toHaveLength(savedCount);
-
-    stat.mockRestore();
-    await expect(component.offer()).resolves.not.toBeNull();
+    expect(saved).toEqual([]);
     consoleError.mockRestore();
     notices.unload();
   });
 
-  it('offers nothing when the other plugin has no data or the offer was answered', async () => {
-    const missing = await fixture(null);
-    await expect(missing.component.offer()).resolves.toBeNull();
-    await expect(missing.component.importSettings()).resolves.toBeNull();
-    expect(missing.settingsComponent.settings.isConsistentAttachmentsAndLinksImportAnswered).toBe(true);
-    missing.notices.unload();
-    const answered = await fixture('{}', { isConsistentAttachmentsAndLinksImportAnswered: true });
-    await expect(answered.component.offer()).resolves.toBeNull();
-    answered.notices.unload();
+  it('drops the answer to the import offer that 3.4.0 saved, and keeps the other settings', async () => {
+    const { notices, saved, settingsComponent } = await fixture(null, { ignoredPaths: ['Archive'], isConsistentAttachmentsAndLinksImportAnswered: true });
+    await settingsComponent.editAndSave((settings) => {
+      settings.isAutoRepairEnabled = false;
+    });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ ignoredPaths: ['Archive'], isAutoRepairEnabled: false });
+    expect(saved[0]).not.toHaveProperty('isConsistentAttachmentsAndLinksImportAnswered');
+    notices.unload();
   });
 });

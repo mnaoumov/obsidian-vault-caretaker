@@ -27,7 +27,7 @@ The documentation is an interactive demo vault, with buttons that break and repa
 2. Running the `Vault Caretaker: Open demo vault` command, on desktop.
 3. Downloading `vault-caretaker-demo-vault.zip` from the [Releases](https://github.com/mnaoumov/obsidian-vault-caretaker/releases).
 
-Coming from `Vault Problems` or `Consistent Attachments and Links`? Your settings carry over: see [Moving from other plugins](https://mnaoumov.dev/obsidian-vault-caretaker/guides/moving-from-other-plugins/).
+Coming from `Vault Problems`, the former name of this plugin? Your settings carry over on the first start.
 
 ## Feature tour
 
@@ -83,8 +83,6 @@ More: [Path and attachment checks](https://mnaoumov.dev/obsidian-vault-caretaker
 - [Community plugin check](https://mnaoumov.dev/obsidian-vault-caretaker/guides/community-plugin-check/): enabled plugin ids with no installed plugin.
 - [Web addresses](https://mnaoumov.dev/obsidian-vault-caretaker/guides/web-addresses/#network-use): what the web address check sends, and to whom.
 - [Spelling in names](https://mnaoumov.dev/obsidian-vault-caretaker/guides/spelling-in-names/#dictionaries-and-network-use): which dictionaries the spelling check downloads, and from where.
-- [Moving from other plugins](https://mnaoumov.dev/obsidian-vault-caretaker/guides/moving-from-other-plugins/): settings imported from `Vault Problems` and `Consistent Attachments and Links`.
-- [Parity with `Consistent Attachments and Links`](https://github.com/mnaoumov/obsidian-vault-caretaker/blob/HEAD/docs/consistent-attachments-and-links-parity.md): each of its commands and settings, mapped here.
 - [Debugging](https://mnaoumov.dev/obsidian-lib/guides/debugging/): debug messages for this plugin (id: `vault-caretaker`) are hidden by default.
 - [Changelog](https://github.com/mnaoumov/obsidian-vault-caretaker/blob/HEAD/CHANGELOG.md)
 - [Contributing](https://github.com/mnaoumov/obsidian-vault-caretaker/blob/HEAD/CONTRIBUTING.md)
@@ -101,7 +99,7 @@ More: [Path and attachment checks](https://mnaoumov.dev/obsidian-vault-caretaker
 | [`Broken Link Cleaner`](https://community.obsidian.md/plugins/broken-link-cleaner) | On-demand scan for broken wikilinks; closest-note suggestion with a confidence threshold; removes selected links in bulk | Same goal as `Broken Link Cleaner`; live instead of on demand; adds headings, blocks, Markdown links and links in properties, causes and one-step Undo; no bulk removal |
 | [`Broken Links`](https://community.obsidian.md/plugins/broken-links) | Lists links to notes that do not exist | Same goal as `Broken Links`; adds headings, blocks, embeds, properties and reference links; ties each break to its cause; quick fixes |
 | [`Cairn Vault Linter`](https://community.obsidian.md/plugins/cairn-vault-linter) | Offline vault health report: broken links, duplicate references, block ids, dangling stubs | Same goal as `Cairn Vault Linter`; live instead of a report; repairs unambiguous breaks; quick fixes |
-| [`Consistent Attachments and Links`](https://community.obsidian.md/plugins/consistent-attachments-and-links) (maintained by me) | Moves attachments with notes; batch consistency check; broken-links view | Covers every category of its consistency report live (broken links, path compatibility, misplaced attachments), from the same shared library, including the Unicode-normalization check and name collisions; adds editor underlines, heading and block repairs, syntax checks |
+| [`Consistent Attachments and Links`](https://community.obsidian.md/plugins/consistent-attachments-and-links) | Moves and deletes attachments with their note and updates links on rename and move; collects attachments; reorganizes the vault; converts links and paths; consistency report on demand | Different scope from `Consistent Attachments and Links`: it keeps attachments beside their notes and links in one format, while `Vault Caretaker` finds and repairs broken links, names and syntax live, as they break; no attachment collecting, vault reorganizing or link conversion |
 | [`Dangling links`](https://community.obsidian.md/plugins/obsidian-dangling-links) | Sidebar of links that point at nothing | Same goal as `Dangling links`; adds headings, blocks and properties; the cause of each break; quick fixes; automatic repairs |
 | [`Dangling links with replace`](https://community.obsidian.md/plugins/dangling-links-with-replace) | Lists dangling links in the vault and replaces them | Same goal as `Dangling links with replace`; adds headings, blocks and properties, the cause of each break, automatic repairs and editor underlines |
 | [`Find orphaned files and broken links`](https://community.obsidian.md/plugins/find-unlinked-files) | Lists files with no backlinks and links to missing files, on demand | Same goal as `Find orphaned files and broken links` for broken links; live instead of on demand; adds headings, blocks, causes and repairs; omits orphaned files |

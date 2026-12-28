@@ -44,7 +44,7 @@ Open [13 Readable block ids](<./13 Readable block ids.md>) to give blocks ids ma
 
 Open [14 Spelling in names](<./14 Spelling in names.md>) to check the spelling of file and folder names, in several languages at once.
 
-Open [11 Moving from other plugins](<./11 Moving from other plugins.md>) if you used `Vault Problems` or `Consistent Attachments and Links`.
+Open [11 Moving from Vault Problems](<./11 Moving from Vault Problems.md>) if you used this plugin under its former name, `Vault Problems`.
 
 ## Materials
 
