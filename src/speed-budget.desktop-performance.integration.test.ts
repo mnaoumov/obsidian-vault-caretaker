@@ -426,7 +426,7 @@ async function measurePhase(phaseKind: PhaseKind, phaseArgument = ''): Promise<P
         // The notes an earlier set renamed: a source among them is read at its new path.
         const renamedPaths = (Reflect.get(window, renamedKey) as Set<string> | undefined) ?? new Set<string>();
         Reflect.set(window, renamedKey, renamedPaths);
-        const fsPromises = (window.require('fs') as FileSystemModule).promises;
+        const fsPromises = (window.require('node:fs') as FileSystemModule).promises;
         const adapter = app.vault.adapter as FileSystemAdapter;
         function renamed(path: string): string {
           return `${path.slice(0, -'.md'.length)}${batchSuffix}.md`;
