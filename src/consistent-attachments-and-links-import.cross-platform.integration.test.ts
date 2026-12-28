@@ -8,19 +8,24 @@ import {
 import type { Plugin } from './plugin.ts';
 
 describe('Consistent Attachments and Links settings import', () => {
-  it('offers the import of a seeded data.json, and Import carries its settings over', async () => {
+  it('leaves a seeded data.json alone at a start, and the command carries its settings over', async () => {
     const result = await evalInObsidian({
       async callback({ app, lib: { waitUntil } }) {
-        const plugin = app.plugins.getPlugin('vault-caretaker') as Plugin;
-        const settingsComponent = plugin.settingsComponent;
-        const importComponent = plugin.consistentAttachmentsAndLinksImportComponent;
-        if (!settingsComponent || !importComponent) {
-          throw new Error('Plugin not loaded');
+        const pluginId = 'vault-caretaker';
+        function getSettingsComponent(): NonNullable<Plugin['settingsComponent']> {
+          const component = (app.plugins.getPlugin(pluginId) as null | Plugin)?.settingsComponent;
+          if (!component) {
+            throw new Error('Plugin not loaded');
+          }
+          return component;
+        }
+        function findNoticeText(): string {
+          return [...document.querySelectorAll('.notice')].map((notice) => notice.textContent).find((text) => text.includes('Consistent Attachments and Links')) ?? '';
         }
         const folder = `${app.vault.configDir}/plugins/consistent-attachments-and-links`;
         const dataPath = `${folder}/data.json`;
         const wasFolderPresent = await app.vault.adapter.exists(folder);
-        const savedSettings = await settingsComponent.exportToJson();
+        const savedSettings = await getSettingsComponent().exportToJson();
         try {
           if (!wasFolderPresent) {
             await app.vault.adapter.mkdir(folder);
@@ -37,41 +42,45 @@ describe('Consistent Attachments and Links settings import', () => {
               treatAsAttachmentExtensions: ['.excalidraw.md', '.canvas.md']
             })
           );
-          await settingsComponent.editAndSave((settings) => {
-            settings.isConsistentAttachmentsAndLinksImportAnswered = false;
-          });
-          const notice = await importComponent.offer();
-          const offerText = notice?.messageEl.textContent ?? '';
-          [...(notice?.messageEl.querySelectorAll('button') ?? [])].find((buttonEl) => buttonEl.textContent === 'Import')?.click();
-          await waitUntil({ predicate: () => settingsComponent.settings.isConsistentAttachmentsAndLinksImportAnswered, timeoutInMilliseconds: 8000 });
+          await app.plugins.disablePlugin(pluginId);
+          await app.plugins.enablePlugin(pluginId);
+          // The start is over once its scans are; a notice shown at the start would be up by then.
+          await waitUntil({ predicate: () => (app.plugins.getPlugin(pluginId) as null | Plugin)?.pendingScanCount === 0, timeoutInMilliseconds: 8000 });
+          const startText = findNoticeText();
+          const settingsComponent = getSettingsComponent();
+          const reportPathAfterStart = settingsComponent.settings.reportPath;
+          app.commands.executeCommandById(`${pluginId}:import-consistent-attachments-and-links-settings`);
+          await waitUntil({ predicate: () => findNoticeText() !== '', timeoutInMilliseconds: 8000 });
+          const importText = findNoticeText();
           const { ignoredPaths, reportPath, shouldCheckEveryPlatform, shouldUseGitHistory, treatAsAttachmentExtensions } = settingsComponent.settings;
           const oldDataAfter = JSON.parse(await app.vault.adapter.read(dataPath)) as Record<string, unknown>;
-          const offeredAgain = await importComponent.offer();
           return {
             ignoredPaths: [...ignoredPaths],
-            offeredAgain: offeredAgain !== null,
-            offerText,
+            importText,
             oldDataKeptHandover: 'proposedRenameDeleteSettings' in oldDataAfter,
             reportPath,
+            reportPathAfterStart,
             shouldCheckEveryPlatform,
             shouldUseGitHistory,
+            startText,
             treatAsAttachmentExtensions: [...treatAsAttachmentExtensions]
           };
         } finally {
-          await settingsComponent.importFromJson(savedSettings);
+          await getSettingsComponent().importFromJson(savedSettings);
           await (wasFolderPresent ? app.vault.adapter.remove(dataPath) : app.vault.adapter.rmdir(folder, true));
         }
       }
     });
-    expect(result.offerText).toContain('Consistent Attachments and Links');
-    expect(result.offerText).toContain('Include paths');
-    expect(result.offerText).not.toContain('Exclude paths');
+    expect(result.startText).toBe('');
+    expect(result.reportPathAfterStart).not.toBe('Reports/consistency.md');
+    expect(result.importText).toContain('setting(s) from Consistent Attachments and Links.');
+    expect(result.importText).toContain('Include paths');
+    expect(result.importText).not.toContain('Exclude paths');
     expect(result.reportPath).toBe('Reports/consistency.md');
     expect(result.ignoredPaths).toEqual(['Archive', String.raw`/consistency\-report\.md$/`, String.raw`/.+\.tldraw\.md$/`]);
     expect(result.shouldCheckEveryPlatform).toBe(true);
     expect(result.shouldUseGitHistory).toBe(false);
     expect(result.treatAsAttachmentExtensions).toEqual(['.excalidraw.md', '.canvas.md']);
     expect(result.oldDataKeptHandover).toBe(true);
-    expect(result.offeredAgain).toBe(false);
   });
 });

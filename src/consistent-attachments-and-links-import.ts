@@ -13,7 +13,7 @@ import { readOldPluginData } from './old-plugin-data.ts';
 import { escapePathSettingsEntry } from './path-rule-cache.ts';
 
 /**
-The id of `Consistent Attachments and Links`, whose settings a user who switches may import.
+The id of `Consistent Attachments and Links`, whose settings the user can import with a command.
 */
 export const CONSISTENT_ATTACHMENTS_AND_LINKS_PLUGIN_ID = 'consistent-attachments-and-links';
 
