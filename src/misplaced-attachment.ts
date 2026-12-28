@@ -11,8 +11,8 @@
  *   match a rename template. That is a different defect. So the comparison is folder against folder, through
  *   `getAttachmentFolderPathForAttachment`, which also skips the name generation that dominates the cost of
  *   the question when `Custom Attachment Location` answers it.
- * - **The proper folder is asked for the REAL attachment, never a dummy.** A folder template may read the
- *   attachment's own name, extension or stats, so `getAttachmentFolderPath`'s dummy-file route can answer
+ * - **The proper folder is asked for the REAL attachment, never a placeholder.** A folder template may read the
+ *   attachment's own name, extension or stats, so `getAttachmentFolderPath`'s placeholder-file route can answer
  *   about a file that does not exist.
  *
  * A reference is judged from the note that makes it: `A.md` linking `B/image.png`, which sits in `B.md`'s folder,
