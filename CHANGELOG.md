@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 3.5.0
+
+This release has 1 new feature, 3 fixes and 4 documentation changes. 6 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **commands:** import settings from `Consistent Attachments and Links` with a command
+
+### Fixed
+
+- **notices:** let the offer to rename a random block id hide by itself
+- **notices:** keep notice buttons apart and their labels whole
+- **severity:** apply the levels of a note when an unknown name sits beside them
+
+### Documentation
+
+- **agents:** say that a CI release runs both integration suites
+- add .env.example with every key of .env
+- **changelog:** translate a 3.3.0 entry into English
+- **readme:** link the Spelling in names guide
+
 ## 3.4.0
 
 This release has 1 new feature and 1 improvement. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
