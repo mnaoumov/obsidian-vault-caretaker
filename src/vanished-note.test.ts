@@ -27,7 +27,7 @@ interface NoteFixture {
 }
 
 async function createNote(): Promise<NoteFixture> {
-  const app: AppOriginal = App.createConfigured__().asOriginalType__();
+  const app = App.createConfigured__().asOriginalType__();
   await app.vault.createFolder('Folder');
   const note = await app.vault.create('Folder/Note.md', '');
   return { app, note };

@@ -1,7 +1,6 @@
 import type {
   App,
-  TAbstractFile,
-  TFile
+  TAbstractFile
 } from 'obsidian';
 
 import { ComponentEx } from '@mnaoumov/obsidian-lib/components/component-ex';
@@ -268,7 +267,7 @@ export class FrontmatterSchemaComponent extends ComponentEx {
 
   private async readSchemaFile(path: string, filePaths: Set<string>): Promise<unknown> {
     filePaths.add(path);
-    const file: null | TFile = this.app.vault.getFileByPath(path);
+    const file = this.app.vault.getFileByPath(path);
     if (!file) {
       throw new Error(`The schema file ${path} does not exist.`);
     }

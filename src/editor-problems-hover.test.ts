@@ -1,7 +1,4 @@
-import type {
-  Tooltip,
-  TooltipView
-} from '@codemirror/view';
+import type { Tooltip } from '@codemirror/view';
 
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -43,7 +40,7 @@ describe('Diagnostic hover', () => {
     const hover = ensureNonNullable(captured.hover.at(-1));
     expect(hover(view, 12)).toBeNull();
     const tooltip = ensureNonNullable(hover(view, 1));
-    const content: TooltipView = tooltip.create(view);
+    const content = tooltip.create(view);
     expect(content.dom.textContent).toContain('Missing note');
     const button = ensureNonNullable(content.dom.querySelector('button'));
     button.click();

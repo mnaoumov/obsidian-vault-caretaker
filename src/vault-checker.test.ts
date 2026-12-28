@@ -42,7 +42,7 @@ interface NotePathHolder {
 }
 
 async function fixture(syntaxCheck: (path: string) => Promise<void>, overrides: Partial<VaultCheckerConstructorParams> = {}): Promise<Fixture> {
-  const app: AppOriginal = App.createConfigured__().asOriginalType__();
+  const app = App.createConfigured__().asOriginalType__();
   await app.vault.create('A.md', '');
   await app.vault.create(HUNG_NOTE, '');
   await app.vault.create('C.md', '');

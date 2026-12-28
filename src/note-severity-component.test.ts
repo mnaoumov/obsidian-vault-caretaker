@@ -1,7 +1,4 @@
-import type {
-  App as AppOriginal,
-  PluginManifest
-} from 'obsidian';
+import type { PluginManifest } from 'obsidian';
 
 import { noop } from '@mnaoumov/typescript-lib/function';
 import { App } from 'obsidian-test-mocks/obsidian';
@@ -21,7 +18,7 @@ const manifest: PluginManifest = { author: 'test', description: 'test', id: 'vau
 
 describe('NoteSeverityComponent', () => {
   it('reads a note\'s levels once, until its metadata changes', async () => {
-    const app: AppOriginal = App.createConfigured__().asOriginalType__();
+    const app = App.createConfigured__().asOriginalType__();
     const note = await app.vault.create('Note.md', '');
     const engine = new LinkEngine({ app, notify: noop });
     const refreshSeverities = vi.spyOn(engine, 'refreshSeverities');
