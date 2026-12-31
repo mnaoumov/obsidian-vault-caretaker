@@ -125,7 +125,7 @@ Neither build holds a task over budget: `8c36a81` already judged a large settled
 
 ### On the owner vault
 
-Measured on 2026-12-19 inside the owner's running Obsidian (38,104 notes, 3.0.0 installed, window hidden, the bulk runner's idle window), with the `88dd573` bundle (before) and the `d10a727` bundle (after), each loaded from memory as the Speed budget section of `AGENTS.md` describes, so every write to the plugin folder (each run-mode change saves `data.json`) was dropped. A plugin update is the next enable with the version that `getPluginManifest` answers bumped in memory: `enablePlugin` reads `manifest.json` again, so bumping `app.plugins.manifests[id].version` alone does not reach the plugin there. A phase ends once nothing was pending for 5 s.
+Measured on 2026-12-19 inside the owner's running Obsidian (38,104 notes, 3.0.0 installed, window hidden, the bulk runner's idle window), with the `88dd573` bundle (before) and the `d10a727` bundle (after), each loaded from memory as [the speed budget notes](agents/speed-budget.md) describe, so every write to the plugin folder (each run-mode change saves `data.json`) was dropped. A plugin update is the next enable with the version that `getPluginManifest` answers bumped in memory: `enablePlugin` reads `manifest.json` again, so bumping `app.plugins.manifests[id].version` alone does not reach the plugin there. A phase ends once nothing was pending for 5 s.
 
 | Change | Before | After |
 | --- | --- | --- |
