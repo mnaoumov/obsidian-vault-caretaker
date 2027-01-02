@@ -6,7 +6,7 @@
 
 The [syntax note](<./Materials/04 Syntax checks/Note.md>) holds mistakes on purpose. Check its folder:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Check the syntax materials folder
 ---
@@ -21,7 +21,7 @@ The Problems view opens and shows only that folder. **Show all problems** brings
 
 For one note, run `Vault Caretaker: Check current file`, or choose **Check for problems** in its file menu or in the editor menu. For everything:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Check the entire vault
 ---
@@ -36,7 +36,7 @@ Open the settings of `Vault Caretaker` and set **Check mode** to **On demand**. 
 
 ## Export the problems
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Export problems to a note
 ---

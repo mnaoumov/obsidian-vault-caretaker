@@ -6,7 +6,7 @@ Some typing mistakes change what a note means without any visible error. `Vault 
 
 The [fixture note](<./Materials/04 Syntax checks/Note.md>) has a quoted `title` and a `tags` list. Drop the closing quote of its title:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Drop the closing quote
 ---
@@ -17,7 +17,7 @@ Manual equivalent: open the fixture note in Source mode and delete the `"` at th
 
 The quoted value now runs into the next lines, so Obsidian no longer reads the note's properties, and its `tags` silently disappear. Open [03 Problems](<./03 Problems.md>): the problem names the line and how many property lines it swallowed. Choose **Quick fixes**, then **Close the quote at the end of line 2**. The notice offers **Undo**. Or restore the note with this button:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Restore the closing quote
 ---

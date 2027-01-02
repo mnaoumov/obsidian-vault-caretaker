@@ -6,7 +6,7 @@
 
 The [source note](<./Materials/01 Live links/Source.md>) links to the original heading of the [target note](<./Materials/01 Live links/Target.md>). Change that heading with this button:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Change the linked heading
 ---
@@ -15,7 +15,7 @@ await require('/demoSetup.ts').setHeading(app, 'Replacement');
 
 The plugin shows a notice naming the heading link that just broke. Manual equivalent: open the target note and change its heading from `Original` to `Replacement`.
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Restore the linked heading
 ---
