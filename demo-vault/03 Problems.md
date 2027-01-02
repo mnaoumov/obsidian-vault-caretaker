@@ -2,7 +2,7 @@
 
 `Vault Caretaker` keeps a live list of unresolved links. First press **Change the linked heading** in [01 Live links](<./01 Live links.md>), then open the panel:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Open problems
 ---

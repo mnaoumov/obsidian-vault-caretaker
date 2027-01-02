@@ -6,7 +6,7 @@
 
 The [links note](<./Materials/08 Web addresses/Links.md>) holds one address of each kind. This button turns the check on and checks that folder:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Turn on web address checks and check the links note
 ---

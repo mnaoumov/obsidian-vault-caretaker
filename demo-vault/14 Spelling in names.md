@@ -6,7 +6,7 @@ Obsidian checks the spelling of what you write in a note, but not of the names o
 
 The [plan](<./Materials/14 Spelling in names/Plan.md>) links to a note whose name is misspelled. This button turns the check on with the English dictionary, which it downloads (about 0.5 MB), and checks that folder:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Turn on the spelling check and check the sample folder
 ---
@@ -32,7 +32,7 @@ Which word was meant is your choice, so no spelling is ever corrected by itself 
 
 A Latin `C` and a Cyrillic `С` look the same, but a search for one never finds the other. Such a mix comes from typing with the wrong keyboard layout. This check needs no dictionary:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Create a note whose first letter is Latin and the rest Cyrillic
 ---
@@ -43,7 +43,7 @@ Manual equivalent: create a note in `Materials/14 Spelling in names`, type a Lat
 
 Its quick fix renames the note to the word written in one alphabet. Remove the note when you are done:
 
-```code-button
+```codescript-toolkit-button
 ---
 caption: Remove the notes with that name
 ---
